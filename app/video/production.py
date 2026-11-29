@@ -22,7 +22,12 @@ from app.video.service import VideoService, compile_captions
 logger = logging.getLogger(__name__)
 
 ACTIVE = ("PENDING", "RUNNING")
-RENDER_STAGES = {"rendering": "RENDERING", "validation": "VALIDATING", "storage": "VALIDATING"}
+RENDER_STAGES = {
+    "rendering": "RENDERING",
+    "validation": "VALIDATING",
+    "storage": "VALIDATING",
+    "finished": "VALIDATING",
+}
 
 
 def production_view(job, session):
@@ -324,12 +329,21 @@ class ProductionWorker:
                 if job is None:
                     return True
                 video = VideoService(session, self.settings)
+                options = dict(inputs["options"])
                 if previous_plan:
                     video.current(previous_plan)
+                elif background and job.mode in {"INITIAL", "RETRY"}:
+                    asset = video.asset(
+                        UUID(handoff["brand_id"]), background, "VIDEO", "BACKGROUND"
+                    )
+                    details = asset.details.get("normalized") or asset.details
+                    # Keep the whole landscape scene when object locations are unknown.
+                    if details["width"] > details["height"]:
+                        options["fit"] = "contain"
                 spec = video.create_spec(
                     job.concept_id,
                     CreateVideoSpec(
-                        **inputs["options"],
+                        **options,
                         expected_concept_revision=job.concept_revision,
                         template=template,
                         background_asset_id=background,

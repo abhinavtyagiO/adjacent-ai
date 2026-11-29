@@ -40,7 +40,7 @@ def media_client(media_settings, monkeypatch):
         yield client
 
 
-def create_clip(path, duration=16, codec="libx264"):
+def create_clip(path, duration=16, codec="libx264", size="360x640"):
     run_local(
         [
             "ffmpeg",
@@ -50,7 +50,7 @@ def create_clip(path, duration=16, codec="libx264"):
             "-f",
             "lavfi",
             "-i",
-            f"testsrc2=s=360x640:r=30:d={duration}",
+            f"testsrc2=s={size}:r=30:d={duration}",
             "-c:v",
             codec,
             "-threads",

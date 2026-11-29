@@ -60,7 +60,7 @@ async def test_production_linked_render_and_explicit_retry(
     media_client, factory, tmp_path, monkeypatch
 ):
     brand, concept = await approve_fixture(factory, media_client, get_settings())
-    clip = create_clip(tmp_path / "background.mp4")
+    clip = create_clip(tmp_path / "background.mp4", size="640x360")
     asset = upload(media_client, brand, clip).json()
     path = f"/v1/concepts/{concept['id']}/productions"
     body = {"expected_concept_revision": concept["revision"], "confirm_media_use": True}
@@ -99,6 +99,7 @@ async def test_production_linked_render_and_explicit_retry(
         assert render.inputs["brand_label"] == "Opal"
         assert render.inputs["cta_overlay"] == concept["content"]["cta"]
         assert render.inputs["audio"] == "SILENT"
+        assert render.inputs["fit"] == "contain"
         render.status, render.finished_at = "FAILED", now()
         render.error = {"code": "RENDER_FAILED", "message": "Fixture render failed"}
         render.diagnostics = {"stage": "rendering", "failure_stage": "rendering"}
