@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     render_package_path: Path = Path("video-renderer")
     render_browser_executable: Path | None = None
     render_concurrency: int = Field(2, ge=1, le=4)
+    production_lease_seconds: int = Field(420, ge=60, le=1800)
 
     database_url: str = "postgresql+psycopg://brand:brand@localhost:5432/brand_intelligence"
     extraction_mode: Literal["draft_first", "strict"] = "draft_first"

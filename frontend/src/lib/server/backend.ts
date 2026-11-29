@@ -6,6 +6,7 @@ const campaign = `/campaigns/${uuid}`;
 const concept = `/concepts/${uuid}`;
 const spec = `/video-specs/${uuid}`;
 const render = `/renders/${uuid}`;
+const production = `/productions/${uuid}`;
 const pagination = ['limit', 'offset'];
 const mediaFilters = [
   'q', 'media_type', 'orientation', 'min_width', 'min_height', 'min_duration', 'purpose', 'search_pixabay',
@@ -38,6 +39,9 @@ const policies = [
   allow(concept, ['GET', 'PATCH']),
   allow(`${concept}/approve`, ['POST']),
   allow(`${concept}/handoff`, ['GET']),
+  allow(`${concept}/productions`, ['GET', 'POST'], pagination),
+  allow(production, ['GET']),
+  allow(`${production}/regenerate`, ['POST']),
   allow(`${brand}/media`, ['GET'], pagination),
   allow(`${brand}/media`, ['POST'], ['purpose', 'confirm_rights', 'description', 'tags'], {upload: true}),
   allow(`${brand}/media/search`, ['GET'], mediaFilters),

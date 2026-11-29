@@ -1,12 +1,11 @@
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
-import {expect, test} from '@playwright/test';
+import {expect, test, type Page} from '@playwright/test';
 import {fixturePassphrase} from '../playwright.config';
 
-test('a local session can research a brand and render an approved advertisement', async ({page}, testInfo) => {
-  test.setTimeout(180_000);
-  const sideEffects = {extraction: 0, generation: 0, render: 0};
+function observeWorkflow(page: Page) {
+  const sideEffects = {extraction: 0, generation: 0, render: 0, production: 0, regenerate: 0};
   const browserErrors: string[] = [];
   page.on('pageerror', error => browserErrors.push(error.message));
   page.on('request', request => {
@@ -15,8 +14,13 @@ test('a local session can research a brand and render an approved advertisement'
     if (path.endsWith('/extractions')) sideEffects.extraction++;
     if (path.endsWith('/generations')) sideEffects.generation++;
     if (path.endsWith('/renders')) sideEffects.render++;
+    if (path.endsWith('/productions')) sideEffects.production++;
+    if (path.endsWith('/regenerate')) sideEffects.regenerate++;
   });
+  return {sideEffects, browserErrors};
+}
 
+async function prepareApprovedConcept(page: Page, duration: number) {
   await page.goto('/sign-in');
   await page.getByLabel('Workspace passphrase').fill(fixturePassphrase);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
@@ -44,10 +48,9 @@ test('a local session can research a brand and render an approved advertisement'
   await page.getByLabel('Objective').fill('Awareness');
   await page.getByLabel('Audience', {exact: true}).fill('Students');
   await page.getByLabel('Platform (optional)').fill('Instagram Reels');
-  await page.getByLabel('Duration (seconds)').fill('5');
+  await page.getByLabel('Duration (seconds)').fill(String(duration));
   await page.getByRole('button', {name: 'Save campaign'}).click();
   await expect(page.getByText('Your brief is saved', {exact: true})).toBeVisible();
-  expect(sideEffects.generation).toBe(0);
   await page.getByRole('button', {name: 'Generate ideas', exact: true}).click();
   await expect(page).toHaveURL(/\?generation=[a-f0-9-]{36}$/);
   const ideasUrl = page.url();
@@ -69,7 +72,25 @@ test('a local session can research a brand and render an approved advertisement'
     await page.getByRole('checkbox', {name: label}).check();
   }
   await page.getByRole('button', {name: /Approve/}).click();
-  await page.getByRole('link', {name: 'Open video studio'}).click();
+  await expect(page.getByRole('button', {name: 'Generate video', exact: true})).toBeVisible();
+  const [, , brandId, , , , conceptId] = new URL(page.url()).pathname.split('/');
+  return {brandId, conceptId, newCaption};
+}
+
+function checkVideo(path: string, duration: number) {
+  const probe = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-show_streams', '-show_format', '-of', 'json', path,
+  ], {encoding: 'utf8'}));
+  expect(probe.streams).toHaveLength(1);
+  expect(probe.streams[0]).toMatchObject({codec_name: 'h264', width: 1080, height: 1920, pix_fmt: 'yuv420p', r_frame_rate: '30/1'});
+  expect(Number(probe.format.duration)).toBeCloseTo(duration);
+}
+
+test('the manual studio remains available for an approved concept', async ({page}, testInfo) => {
+  test.setTimeout(180_000);
+  const {sideEffects, browserErrors} = observeWorkflow(page);
+  const {brandId, conceptId, newCaption} = await prepareApprovedConcept(page, 5);
+  await page.goto(`/workspace/${brandId}/studio/${conceptId}`);
   await expect(page.getByText(newCaption, {exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Select background'}).click();
   await page.getByPlaceholder('Search by keyword').fill('study desk fixture');
@@ -130,13 +151,8 @@ test('a local session can research a brand and render an approved advertisement'
   await page.getByRole('link', {name: 'Download MP4'}).click();
   const artifact = testInfo.outputPath('focus-map-ad.mp4');
   await (await downloaded).saveAs(artifact);
-  const probe = JSON.parse(execFileSync('ffprobe', [
-    '-v', 'error', '-show_streams', '-show_format', '-of', 'json', artifact,
-  ], {encoding: 'utf8'}));
-  expect(probe.streams).toHaveLength(1);
-  expect(probe.streams[0]).toMatchObject({codec_name: 'h264', width: 1080, height: 1920, pix_fmt: 'yuv420p', r_frame_rate: '30/1'});
-  expect(Number(probe.format.duration)).toBeCloseTo(5);
-  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 1});
+  checkVideo(artifact, 5);
+  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 1, production: 0, regenerate: 0});
   expect(browserErrors).toEqual([]);
   await expect.poll(() => playback.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThan(0);
   await playback.evaluate(async (video: HTMLVideoElement) => {
@@ -147,4 +163,94 @@ test('a local session can research a brand and render an approved advertisement'
   await page.screenshot({path: testInfo.outputPath('rendered-video.png')});
   await page.setViewportSize({width: 390, height: 844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+async function readSavedVideo(page: Page) {
+  const productionId = new URL(page.url()).pathname.split('/').at(-1);
+  const productionResponse = await page.request.get(`/api/backend/v1/productions/${productionId}`);
+  expect(productionResponse.ok()).toBe(true);
+  const production = await productionResponse.json();
+  expect(production.status).toBe('SUCCEEDED');
+  const [specResponse, renderResponse] = await Promise.all([
+    page.request.get(`/api/backend/v1/video-specs/${production.video_spec_id}`),
+    page.request.get(`/api/backend/v1/renders/${production.render_job_id}`),
+  ]);
+  expect(specResponse.ok()).toBe(true);
+  expect(renderResponse.ok()).toBe(true);
+  const {payload} = await specResponse.json();
+  const render = await renderResponse.json();
+  expect(render).toMatchObject({status: 'SUCCEEDED', artifact: {metadata: {validated: true}}});
+  return {id: production.id, renderId: production.render_job_id, payload, diagnostics: production.diagnostics};
+}
+
+test('an approved idea automatically gets a playable 10-second ad and an appearance rerender', async ({page}, testInfo) => {
+  test.setTimeout(300_000);
+  const {sideEffects, browserErrors} = observeWorkflow(page);
+  const {newCaption} = await prepareApprovedConcept(page, 10);
+  expect(sideEffects.production).toBe(0);
+
+  await page.getByRole('button', {name: 'Generate video', exact: true}).click();
+  const consent = page.getByRole('dialog', {name: 'Generate video'});
+  const authorize = consent.getByRole('checkbox', {name: /authorize Adjacent AI/i});
+  const generate = consent.getByRole('button', {name: 'Generate video', exact: true});
+  await expect(generate).toBeDisabled();
+  await expect(authorize).not.toBeChecked();
+  await authorize.check();
+  await generate.click();
+  await expect(page).toHaveURL(/\/productions\/[a-f0-9-]{36}$/);
+  const productionUrl = page.url();
+  const generating = page.getByRole('heading', {name: 'Generating your video'});
+  await expect(generating).toBeVisible();
+  await page.screenshot({path: testInfo.outputPath('automatic-progress.png')});
+  await page.reload();
+  await expect(page).toHaveURL(productionUrl);
+  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: 125_000});
+
+  const original = await readSavedVideo(page);
+  expect(original.diagnostics.media_plan.queries.length).toBeGreaterThan(0);
+  expect(original.diagnostics.media_searches[0]).toMatchObject({source: 'INTERNAL', eligible_count: 0});
+  expect(original.diagnostics.media_searches).toContainEqual(expect.objectContaining({
+    source: 'PIXABAY', eligible_count: 1, cache_hit: expect.any(Boolean),
+  }));
+  expect(original.payload.duration_frames).toBe(300);
+  expect(original.payload.captions.map((caption: {text: string}) => caption.text)).toEqual([newCaption]);
+  expect(original.payload.brand_label).toBe('Focus Map');
+  expect(original.payload.cta_overlay).toBe('Learn more');
+  const playback = page.getByLabel('Rendered video');
+  await expect(playback).toBeVisible();
+  await expect.poll(() => playback.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThan(0);
+  await playback.evaluate(async (video: HTMLVideoElement) => {
+    video.muted = true;
+    await video.play();
+  });
+  await expect.poll(() => playback.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0.25);
+  await playback.evaluate((video: HTMLVideoElement) => video.pause());
+  const firstDownload = page.waitForEvent('download');
+  await page.getByRole('link', {name: 'Download MP4'}).click();
+  const artifact = testInfo.outputPath('automatic-ad.mp4');
+  await (await firstDownload).saveAs(artifact);
+  checkVideo(artifact, 10);
+
+  const position = page.getByLabel('Caption position');
+  const newPosition = original.payload.style.position === 'TOP' ? 'BOTTOM' : 'TOP';
+  await position.selectOption(newPosition);
+  await page.getByRole('button', {name: 'Apply changes and render again'}).click();
+  await expect(page).not.toHaveURL(productionUrl);
+  await expect(page).toHaveURL(/\/productions\/[a-f0-9-]{36}$/);
+  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: 125_000});
+  const updated = await readSavedVideo(page);
+  expect(updated.id).not.toBe(original.id);
+  expect(updated.renderId).not.toBe(original.renderId);
+  expect(updated.diagnostics.media_searches).toBeUndefined();
+  expect(updated.payload.background).toEqual(original.payload.background);
+  expect(updated.payload.captions).toEqual(original.payload.captions);
+  expect(updated.payload.style.position).toBe(newPosition);
+  const secondDownload = page.waitForEvent('download');
+  await page.getByRole('link', {name: 'Download MP4'}).click();
+  const customized = testInfo.outputPath('automatic-ad-customized.mp4');
+  await (await secondDownload).saveAs(customized);
+  checkVideo(customized, 10);
+  await page.screenshot({path: testInfo.outputPath('automatic-ready.png')});
+  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 0, production: 1, regenerate: 1});
+  expect(browserErrors).toEqual([]);
 });

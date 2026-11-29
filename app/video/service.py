@@ -227,7 +227,7 @@ class VideoService:
         if audio == "BACKGROUND" and not details["audio_streams"]:
             raise DomainError("BACKGROUND_AUDIO_MISSING", "The chosen background has no audio", 422)
 
-    def create_spec(self, concept_id, request):
+    def create_spec(self, concept_id, request, *, commit=True):
         handoff = self.approved_handoff(concept_id, request.expected_concept_revision)
         if not request.confirm_media_use:
             raise DomainError(
@@ -286,7 +286,9 @@ class VideoService:
             payload=plan.model_dump(mode="json"),
         )
         self.session.add(row)
-        self.session.commit()
+        self.session.flush()
+        if commit:
+            self.session.commit()
         logger.info("video_spec_compiled spec_id=%s template=%s", row.id, plan.template)
         return row
 
@@ -370,7 +372,7 @@ class VideoService:
         self.session.commit()
         return row
 
-    def enqueue(self, spec_id, expected):
+    def enqueue(self, spec_id, expected, *, commit=True):
         spec = require(self.session, VideoSpec, spec_id, True)
         revision(spec, expected)
         plan = VideoPlan.model_validate(spec.payload)
@@ -391,5 +393,7 @@ class VideoService:
             diagnostics={"stage": "queued"},
         )
         self.session.add(job)
-        self.session.commit()
+        self.session.flush()
+        if commit:
+            self.session.commit()
         return job

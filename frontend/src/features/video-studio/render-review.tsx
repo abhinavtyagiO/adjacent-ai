@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import type {ReactNode} from 'react';
 import {privateMediaUrl, type WorkspaceApiError} from '@/api/client';
 import {
   useGetConcept, useGetJob, useListRendersV1BrandsBrandIdRendersGet,
-  type BrandRecord, type RenderJobRecord,
+  type BrandRecord, type RenderJobRecord, type RenderOutput,
 } from '@/api/generated/workspace';
 import {EmptyState, LoadingCards} from '@/components/shared/feedback';
 import {PageHead} from '@/components/shared/page-head';
@@ -12,6 +13,14 @@ import {JobBadge, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {renderStatus, workspaceHref} from '@/features/brands/labels';
 import {dateLabel, isActive, pollJob, prettyStatus} from '@/lib/workflow';
+
+export function RenderPlayback({output, children}: {output?: RenderOutput | null; children?: ReactNode}) {
+  return <section className="studio-canvas render-review-canvas" aria-label="Render playback">
+    {output ? <video controls playsInline preload="metadata" src={privateMediaUrl(output.play_url)}
+      poster={privateMediaUrl(output.preview_url)} aria-label="Rendered video" />
+      : <div className="studio-preview-empty">{children}</div>}
+  </section>;
+}
 
 export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}) {
   const query = useGetJob<RenderJobRecord, WorkspaceApiError>(jobId, {
@@ -38,14 +47,10 @@ export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}
       {query.data && !job && <EmptyState title="This render belongs to a different brand" />}
       {job && <>
         <div className="workflow-columns render-review-columns">
-          <section className="studio-canvas render-review-canvas" aria-label="Render playback">
-            {output ? <video controls playsInline preload="metadata" src={privateMediaUrl(output.play_url)}
-              poster={privateMediaUrl(output.preview_url)} aria-label="Rendered video" />
-              : <div className="studio-preview-empty">
-                <JobBadge status={job.status} />
-                <p>{isActive(job.status) ? 'The finished video will appear here.' : 'No completed video is available for this job.'}</p>
-              </div>}
-          </section>
+          <RenderPlayback output={output}>
+            <JobBadge status={job.status} />
+            <p>{isActive(job.status) ? 'The finished video will appear here.' : 'No completed video is available for this job.'}</p>
+          </RenderPlayback>
           <div className="workflow-stack">
             <Panel>
               <JobBadge status={job.status} />
@@ -59,8 +64,9 @@ export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}
               <Problem error={job.error?.message} />
               <div className="workflow-actions">
                 {output && <Button asChild><a href={privateMediaUrl(output.download_url)}>Download MP4</a></Button>}
-                <Button variant="outline" asChild><Link href={workspaceHref(brand.id, `studio/${job.inputs.concept_id}?spec=${job.spec_id}`)}>
-                  {isActive(job.status) ? 'Open video setup' : 'Edit and render again'}
+                <Button variant="outline" asChild><Link href={workspaceHref(brand.id, job.production_id
+                  ? `productions/${job.production_id}` : `studio/${job.inputs.concept_id}?spec=${job.spec_id}`)}>
+                  {job.production_id ? 'View video generation' : isActive(job.status) ? 'Open video setup' : 'Edit and render again'}
                 </Link></Button>
               </div>
             </Panel>

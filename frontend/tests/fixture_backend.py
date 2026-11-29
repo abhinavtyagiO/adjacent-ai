@@ -26,6 +26,7 @@ from app.models import Brand, ExtractionJob, Profile, now
 from app.schemas import BIP, DraftFactualResult, DraftMarketingResult
 from app.video.models import RenderJob, VideoArtifact, VideoSpec
 from app.video.pixabay import PixabayMediaProvider, parse_candidates
+from app.video.production import ProductionWorker
 from app.video.worker import RenderWorker
 from app.worker import ExtractionWorker
 from tests.creative_helpers import MockCreativeTransport
@@ -198,14 +199,14 @@ def fixture_stock(provider, _query, media_type):
                     "id": 190326,
                     "pageURL": "https://pixabay.com/videos/study-desk-190326/",
                     "user": "Fixture contributor",
-                    "tags": "study desk, fixture",
-                    "duration": 6,
+                    "tags": "study desk, desk, studying, study, book, notebook, phone, education",
+                    "duration": 12,
                     "videos": {
                         "medium": {
                             "url": "https://cdn.pixabay.com/video/fixture.mp4",
                             "size": 100000,
-                            "width": 360,
-                            "height": 640,
+                            "width": 720,
+                            "height": 1280,
                         },
                     },
                 },
@@ -225,7 +226,7 @@ def prepare_stock(clip):
             "-f",
             "lavfi",
             "-i",
-            "color=0x334454:s=360x640:r=30:d=6",
+            "color=0x334454:s=720x1280:r=30:d=12",
             "-c:v",
             "libx264",
             "-pix_fmt",
@@ -245,17 +246,29 @@ async def drain(process_once, stop):
         await asyncio.sleep(0.15)
 
 
+def specify_visual_direction(result):
+    result.candidates[0].b_roll = [
+        "Close-up of a study desk with an open book, notebook and phone."
+    ]
+
+
 def offline_app(database, stock):
     from app.main import create_app
 
     settings = get_settings()
     factory = session_factory(database)
     extraction = ExtractionWorker(factory, settings, FixtureWebsite(), FixtureOnboarding())
-    creative = CreativeWorker(factory, settings, MockCreativeTransport(settings))
+    creative = CreativeWorker(
+        factory, settings, MockCreativeTransport(settings, on_generate=specify_visual_direction)
+    )
     render = RenderWorker(factory, settings)
+    production = ProductionWorker(factory, settings)
 
     async def render_once():
         await asyncio.to_thread(render.process_once)
+
+    async def produce_once():
+        await asyncio.to_thread(production.process_once)
 
     def download_stock(_provider, _candidate, destination):
         shutil.copyfile(stock, destination)
@@ -271,7 +284,12 @@ def offline_app(database, stock):
         ):
             tasks = [
                 asyncio.create_task(drain(run, stop))
-                for run in (extraction.process_once, creative.process_once, render_once)
+                for run in (
+                    extraction.process_once,
+                    creative.process_once,
+                    produce_once,
+                    render_once,
+                )
             ]
             try:
                 yield

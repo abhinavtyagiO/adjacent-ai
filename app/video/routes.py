@@ -29,7 +29,15 @@ from app.creative.service import require, view
 from app.db import get_session
 from app.errors import DomainError
 from app.models import Brand, now
-from app.video.models import MediaAsset, MediaSearchCache, RenderJob, VideoArtifact, VideoSpec
+from app.video.automatic_media import acquire_stock
+from app.video.models import (
+    MediaAsset,
+    MediaSearchCache,
+    ProductionJob,
+    RenderJob,
+    VideoArtifact,
+    VideoSpec,
+)
 from app.video.pixabay import PixabayMediaProvider, canonical_query, existing_stock
 from app.video.schemas import CreateVideoSpec, ImportStock, RenderRequest, VideoPlan, VideoSpecPatch
 from app.video.service import VideoService
@@ -249,29 +257,8 @@ def import_stock(brand_id: UUID, request: ImportStock, session: DB):
     )
     if not candidate:
         raise DomainError("PIXABAY_SELECTION_INVALID", "Select a result from the stock search", 422)
-    session.rollback()
     settings = get_settings()
-    with tempfile.TemporaryDirectory(prefix="adjacent-stock-") as temp:
-        path = Path(temp) / "download"
-        PixabayMediaProvider(settings).download(candidate, path)
-        asset = VideoService(session, settings).ingest(
-            brand_id,
-            path,
-            "BACKGROUND",
-            ", ".join(candidate["tags"])[:500],
-            candidate["tags"],
-            source={
-                "source_type": "PIXABAY",
-                "provider": "PIXABAY",
-                "source_identity": f"{request.media_type}:{request.provider_asset_id}",
-                "provider_asset_id": request.provider_asset_id,
-                "expected_media_type": request.media_type,
-                "source_url": candidate["source_url"],
-                "creator": candidate["creator"],
-                "license_name": candidate["license_name"],
-                "license_url": candidate["license_url"],
-            },
-        )
+    asset = acquire_stock(session, settings, brand_id, candidate, PixabayMediaProvider(settings))
     logger.info("media_acquired source=pixabay reused=false asset_id=%s", asset.id)
     return asset_view(asset)
 
@@ -334,6 +321,11 @@ def job_view(job, session):
         key: val for key, val in view(job).items() if key not in {"lease_token", "lease_until"}
     }
     artifact = session.get(VideoArtifact, job.id)
+    production = session.scalar(
+        select(ProductionJob.id).where(ProductionJob.render_job_id == job.id)
+    )
+    if production:
+        values["production_id"] = production
     if artifact:
         values["artifact"] = {
             "metadata": artifact.metadata_json,
