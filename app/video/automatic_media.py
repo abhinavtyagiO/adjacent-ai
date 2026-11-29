@@ -79,6 +79,8 @@ PRODUCT_VISUAL = re.compile(
 )
 MIN_CROP_WIDTH = 240
 LIBRARY_LIMIT = 120
+NOTEBOOK_COMPUTER_TERMS = {"laptop", "ultrabook", "macbook", "chromebook", "computer"}
+PAPER_NOTEBOOK_TERMS = {"paper", "pen", "pencil", "book", "stationery", "notepad", "journal"}
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,11 @@ def background_result(details: dict, plan: MediaPlan) -> dict:
     duration = technical.get("duration_seconds") or 0
     crop_width = min(width, height * 9 / 16)
     terms = candidate_terms(details)
+    if "notebook" in terms and terms.intersection(NOTEBOOK_COMPUTER_TERMS):
+        raw_tags = " ".join([details.get("description") or "", *details.get("tags", [])])
+        if not PAPER_NOTEBOOK_TERMS.intersection(re.findall(r"[a-z]+", raw_tags.casefold())):
+            # A notebook-computer tag is insufficient evidence of a paper prop.
+            terms.remove("notebook")
     matched = [term for term in plan.visual_terms if term in terms]
     context = [term for term in plan.context_terms if term in terms]
     reasons = []
@@ -268,7 +275,7 @@ def background_result(details: dict, plan: MediaPlan) -> dict:
             + 8 * len(context)
             + {"PORTRAIT": 15, "SQUARE": 6, "LANDSCAPE": 0}[orientation]
             + min(crop_width / 120, 8)
-            + min((duration - plan.duration_seconds) / 8, 2),
+            + max(0, 4 - (duration - plan.duration_seconds) / 5),
             2,
         )
     )

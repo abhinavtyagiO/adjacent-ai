@@ -285,20 +285,18 @@ class ProductionWorker:
             previous_plan = (
                 VideoPlan.model_validate(inputs["reuse_plan"]) if inputs["reuse_plan"] else None
             )
+            preparation = {}
             if previous_plan:
                 template = previous_plan.template
                 background = previous_plan.background.asset_id if previous_plan.background else None
                 products = [scene.asset.asset_id for scene in previous_plan.products]
-                report(
-                    "MEDIA_DISCOVERY",
-                    {
-                        "selected_media": {
-                            "background_asset_id": str(background) if background else None,
-                            "product_asset_ids": [str(asset) for asset in products],
-                            "rationale": "Reuse the exact assets from the earlier render.",
-                        }
-                    },
-                )
+                preparation["selected_media"] = {
+                    "background_asset_id": str(background) if background else None,
+                    "product_asset_ids": [str(asset) for asset in products],
+                    "rationale": "Reuse the exact assets from the earlier render.",
+                    "reused": True,
+                }
+                preparation["acquisition_seconds"] = 0
             else:
                 plan = plan_media(handoff)
                 report("MEDIA_DISCOVERY", {"media_plan": plan.as_diagnostics()})
@@ -317,7 +315,8 @@ class ProductionWorker:
                     template, background = plan.template, selected.background_asset_id
                     products = list(selected.product_asset_ids)
 
-            report("COMPILING", {"media_preparation_seconds": round(time.monotonic() - started, 3)})
+            preparation["media_preparation_seconds"] = round(time.monotonic() - started, 3)
+            report("COMPILING", preparation)
             compiling = time.monotonic()
             with self.factory.begin() as session:
                 self.check_inputs(session, inputs)
@@ -380,6 +379,9 @@ class ProductionWorker:
 def main():
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
+    # Pixabay passes its credential as a query parameter.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     factory = session_factory(settings.database_url)
     worker = ProductionWorker(factory, settings)
     stop = threading.Event()

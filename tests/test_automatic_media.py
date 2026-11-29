@@ -126,6 +126,23 @@ def test_library_first_prefers_portrait_and_checks_permissions(monkeypatch, scen
     assert candidates[-1]["rejection_reasons"] == ["PERMISSION_REQUIRED"]
 
 
+def test_phone_and_notebook_requires_paper_context_for_notebook_computers(scene):
+    plan = automatic_media.plan_media(scene)
+    ambiguous = clip(tags="phone, notebook, ultrabook, macbook", duration=36)
+    paper = clip(tags="phone, notebook, laptop, paper, pen", duration=11)
+    desk = clip(tags="phone, desk, laptop, coffee, pen, book", duration=10)
+    assert automatic_media.background_result(ambiguous, plan)["rejection_reasons"] == [
+        "LOW_VISUAL_RELEVANCE"
+    ]
+    assert automatic_media.background_result(paper, plan)["matched_terms"] == ["phone", "notebook"]
+    assert automatic_media.background_result(desk, plan)["score"] is not None
+    longer = dict(desk, duration_seconds=36)
+    assert (
+        automatic_media.background_result(desk, plan)["score"]
+        > (automatic_media.background_result(longer, plan)["score"])
+    )
+
+
 def test_stock_fallback_rejects_short_or_irrelevant_and_downloads_only_winner(monkeypatch, scene):
     monkeypatch.setattr(automatic_media, "internal_candidates", lambda *_: [])
     monkeypatch.setattr(automatic_media, "existing_stock", lambda *_: None)

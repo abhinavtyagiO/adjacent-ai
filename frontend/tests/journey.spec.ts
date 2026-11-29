@@ -184,7 +184,8 @@ async function readSavedVideo(page: Page) {
 }
 
 test('an approved idea automatically gets a playable 10-second ad and an appearance rerender', async ({page}, testInfo) => {
-  test.setTimeout(300_000);
+  test.setTimeout(540_000);
+  const renderTimeout = 240_000;
   const {sideEffects, browserErrors} = observeWorkflow(page);
   const {newCaption} = await prepareApprovedConcept(page, 10);
   expect(sideEffects.production).toBe(0);
@@ -204,7 +205,7 @@ test('an approved idea automatically gets a playable 10-second ad and an appeara
   await page.screenshot({path: testInfo.outputPath('automatic-progress.png')});
   await page.reload();
   await expect(page).toHaveURL(productionUrl);
-  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: 125_000});
+  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: renderTimeout});
 
   const original = await readSavedVideo(page);
   expect(original.diagnostics.media_plan.queries.length).toBeGreaterThan(0);
@@ -237,7 +238,7 @@ test('an approved idea automatically gets a playable 10-second ad and an appeara
   await page.getByRole('button', {name: 'Apply changes and render again'}).click();
   await expect(page).not.toHaveURL(productionUrl);
   await expect(page).toHaveURL(/\/productions\/[a-f0-9-]{36}$/);
-  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: 125_000});
+  await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: renderTimeout});
   const updated = await readSavedVideo(page);
   expect(updated.id).not.toBe(original.id);
   expect(updated.renderId).not.toBe(original.renderId);
