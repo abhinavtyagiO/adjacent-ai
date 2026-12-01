@@ -52,6 +52,21 @@ services:
     restart: unless-stopped
     depends_on:
       migrate: {condition: service_completed_successfully}
+  production-worker:
+    build: .
+    env_file:
+      - path: .env
+      - path: .env.local
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://brand:brand@db:5432/brand_intelligence
+      MEDIA_STORAGE_PATH: /srv/media
+    volumes: ["media_data:/srv/media"]
+    command: ["python", "-m", "app.video.production"]
+    restart: unless-stopped
+    stop_grace_period: 8m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
   render-worker:
     build:
       context: .

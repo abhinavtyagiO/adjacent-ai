@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import math
 import tempfile
 import uuid
 from pathlib import Path
@@ -14,9 +13,10 @@ from app.creative.schemas import Candidate, SingleCaption
 from app.creative.service import CampaignService, require, revision, validate
 from app.errors import DomainError
 from app.models import Brand, now
+from app.video.captions import caption_ranges, minimum_frames, social_white_layout
 from app.video.models import MediaAsset, RenderJob, VideoSpec
 from app.video.process import MediaProcessor
-from app.video.schemas import AssetRef, DisplayOptions, VideoPlan
+from app.video.schemas import RENDERER_VERSION, AssetRef, DisplayOptions, VideoPlan
 from app.video.storage import LocalStorage, StorageProvider
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ def compile_captions(copy, duration):
             lines.append(copy.closing_brand_message)
     else:
         lines = [beat.text for beat in copy.captions]
-    minimums = [math.ceil(30 * max(1.4, len(line) / 21, len(line.split()) / 3.2)) for line in lines]
+    minimums = [minimum_frames(line) for line in lines]
     if sum(minimums) > duration:
         raise DomainError("CAPTION_TOO_LONG", "The approved captions need more reading time", 422)
     slack, remainder = divmod(duration - sum(minimums), len(lines))
@@ -227,7 +227,8 @@ class VideoService:
         if audio == "BACKGROUND" and not details["audio_streams"]:
             raise DomainError("BACKGROUND_AUDIO_MISSING", "The chosen background has no audio", 422)
 
-    def create_spec(self, concept_id, request):
+    def create_spec(self, concept_id, request, *, commit=True, social_default=None, layout=None):
+        """Compile the approved track and optionally attach a layered presentation."""
         handoff = self.approved_handoff(concept_id, request.expected_concept_revision)
         if not request.confirm_media_use:
             raise DomainError(
@@ -266,6 +267,11 @@ class VideoService:
                         "end_frame": (i + 1) * frames // count,
                     }
                 )
+        captions = compile_captions(copy, frames)
+        if social_default is None:
+            social_default = "style" not in request.model_fields_set
+        if layout is None and social_default:
+            layout = social_white_layout(captions)
         plan = VideoPlan(
             **options.model_dump(),
             template=request.template,
@@ -278,7 +284,9 @@ class VideoService:
             products=products,
             duration_frames=frames,
             caption_treatment=copy.treatment,
-            captions=compile_captions(copy, frames),
+            captions=captions,
+            caption_layout=layout,
+            renderer_version=RENDERER_VERSION if layout else "1.0.0",
         )
         row = VideoSpec(
             concept_id=concept_id,
@@ -286,7 +294,9 @@ class VideoService:
             payload=plan.model_dump(mode="json"),
         )
         self.session.add(row)
-        self.session.commit()
+        self.session.flush()
+        if commit:
+            self.session.commit()
         logger.info("video_spec_compiled spec_id=%s template=%s", row.id, plan.template)
         return row
 
@@ -359,6 +369,10 @@ class VideoService:
         row = require(self.session, VideoSpec, spec_id, True)
         revision(row, request.expected_revision)
         changes = request.changes.model_dump(exclude_unset=True)
+        if row.payload.get("caption_layout") and "style" in changes:
+            raise DomainError(
+                "CAPTION_EDITOR_REQUIRED", "Use the caption editor for this video", 422
+            )
         if changes.get("audio") == "BACKGROUND" and not request.confirm_media_use:
             raise DomainError(
                 "MEDIA_PERMISSION_REQUIRED", "Confirm permission to use the audio", 422
@@ -370,16 +384,47 @@ class VideoService:
         self.session.commit()
         return row
 
-    def enqueue(self, spec_id, expected):
+    def render_captions(self, spec_id, request):
+        """Save a layout revision and queue it atomically against the existing frozen media."""
         spec = require(self.session, VideoSpec, spec_id, True)
-        revision(spec, expected)
-        plan = VideoPlan.model_validate(spec.payload)
-        self.current(plan)
-        active = self.session.scalar(
+        revision(spec, request.expected_revision)
+        if self.active_render(spec_id):
+            raise DomainError("RENDER_ACTIVE", "Wait for the current render to finish", 409)
+        prior = VideoPlan.model_validate(spec.payload)
+        updated = validate(
+            VideoPlan,
+            {
+                **spec.payload,
+                "caption_layout": request.layout,
+                "fit": request.fit or prior.fit,
+                "renderer_version": RENDERER_VERSION,
+            },
+        )
+        if caption_ranges(prior) != caption_ranges(updated) and not request.confirm_timing_changes:
+            raise DomainError(
+                "CAPTION_TIMING_CONFIRMATION_REQUIRED", "Confirm the new caption timing", 422
+            )
+        if updated == prior:
+            raise DomainError("CAPTION_LAYOUT_UNCHANGED", "Make a change before rendering", 422)
+        spec.payload, spec.updated_at = updated.model_dump(mode="json"), now()
+        spec.revision += 1
+        job = self.enqueue(spec.id, spec.revision, commit=False)
+        self.session.commit()
+        return job
+
+    def active_render(self, spec_id):
+        return self.session.scalar(
             select(RenderJob).where(
                 RenderJob.spec_id == spec_id, RenderJob.status.in_(["PENDING", "RUNNING"])
             )
         )
+
+    def enqueue(self, spec_id, expected, *, commit=True):
+        spec = require(self.session, VideoSpec, spec_id, True)
+        revision(spec, expected)
+        plan = VideoPlan.model_validate(spec.payload)
+        self.current(plan)
+        active = self.active_render(spec_id)
         if active:
             if active.spec_revision != expected:
                 raise DomainError("RENDER_ACTIVE_STALE", "Wait for the prior render to stop", 409)
@@ -391,5 +436,7 @@ class VideoService:
             diagnostics={"stage": "queued"},
         )
         self.session.add(job)
-        self.session.commit()
+        self.session.flush()
+        if commit:
+            self.session.commit()
         return job

@@ -259,3 +259,4 @@ class RenderJobRecord(WorkflowJob):
     spec_revision: int
     inputs: VideoPlan
     artifact: RenderOutput | None = None
+    production_id: UUID | None = None

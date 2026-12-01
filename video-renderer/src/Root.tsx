@@ -1,4 +1,7 @@
-import {Composition, registerRoot} from "remotion";
+import {useEffect, useState} from "react";
+import {Composition, registerRoot, useDelayRender} from "remotion";
+import {loadCaptionFonts} from "./caption-fonts";
+import {captionCollisions} from "./caption-layout";
 import {ProductReveal} from "./templates/ProductReveal";
 import {TextOverBroll} from "./templates/TextOverBroll";
 import type {RenderProps} from "./types";
@@ -14,13 +17,33 @@ const defaults: RenderProps = {
   product_files: [],
 };
 
+/** Hold the render until local fonts are ready and simultaneous captions have been checked. */
+function RenderComposition(props: RenderProps) {
+  const {delayRender, continueRender, cancelRender} = useDelayRender();
+  const [ready, setReady] = useState(!props.caption_layout);
+  const [handle] = useState(() => props.caption_layout ? delayRender("Loading caption fonts") : null);
+  useEffect(() => {
+    if (handle === null) return;
+    void loadCaptionFonts().then(() => {
+      if (captionCollisions(props).length) throw new Error("Simultaneous caption boxes overlap");
+      setReady(true);
+    }).catch(() => cancelRender(new Error("Check caption fonts and simultaneous layer placement")));
+  }, [handle, props, cancelRender]);
+  useEffect(() => {
+    if (ready && handle !== null) continueRender(handle);
+  }, [ready, handle, continueRender]);
+
+  if (!ready) return null;
+  return props.template === "TEXT_OVER_BROLL" ? <TextOverBroll {...props}/> : <ProductReveal {...props}/>;
+}
+
 function Root() {
   const metadata = ({props}: {props: RenderProps}) => ({durationInFrames: props.duration_frames});
   return <>
-    <Composition id="TextOverBroll" component={TextOverBroll}
+    <Composition id="TextOverBroll" component={RenderComposition}
       width={1080} height={1920} fps={30} durationInFrames={450}
       defaultProps={defaults} calculateMetadata={metadata}/>
-    <Composition id="ProductReveal" component={ProductReveal}
+    <Composition id="ProductReveal" component={RenderComposition}
       width={1080} height={1920} fps={30} durationInFrames={450}
       defaultProps={{...defaults, template: "PRODUCT_REVEAL", background_file: null}}
       calculateMetadata={metadata}/>

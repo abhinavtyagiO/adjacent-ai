@@ -17,6 +17,7 @@ import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {brandName, workspaceHref} from '@/features/brands/labels';
+import {GenerateVideoAction} from '@/features/video-studio/production-action';
 import {nullable, prettyStatus, splitLines} from '@/lib/workflow';
 
 const beats = [
@@ -125,7 +126,7 @@ function ConceptContent({brand, idea, reload}: {brand: BrandRecord; idea: Concep
             Optional video brand label · {approved ? idea.review.approved_brand_label ?? 'Reapprove to use the brand name' : brandName(brand)}
           </small>}
           {approved && caption
-            ? <Button asChild><Link href={workspaceHref(brand.id, `studio/${idea.id}`)}>Open video studio</Link></Button>
+            ? <GenerateVideoAction brandId={brand.id} idea={idea} reload={reload} />
             : !approved && <Button disabled={!caption || checked.length !== checkLabels.length
                 || !idea.validation.eligible || approve.isPending} onClick={() => approve.mutate()}>
                 {approve.isPending ? 'Approving…' : 'Approve concept'}

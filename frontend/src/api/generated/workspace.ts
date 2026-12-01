@@ -1131,6 +1131,65 @@ export interface ProductionHandoff {
   validation: ConceptValidation;
 }
 
+export type ProductionRecordStage = typeof ProductionRecordStage[keyof typeof ProductionRecordStage];
+
+
+export const ProductionRecordStage = {
+  QUEUED: 'QUEUED',
+  MEDIA_PLANNING: 'MEDIA_PLANNING',
+  MEDIA_DISCOVERY: 'MEDIA_DISCOVERY',
+  MEDIA_ACQUISITION: 'MEDIA_ACQUISITION',
+  COMPILING: 'COMPILING',
+  RENDER_QUEUED: 'RENDER_QUEUED',
+  RENDERING: 'RENDERING',
+  VALIDATING: 'VALIDATING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+} as const;
+
+export type ProductionRecordStatus = typeof ProductionRecordStatus[keyof typeof ProductionRecordStatus];
+
+
+export const ProductionRecordStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+} as const;
+
+export type ProductionRecordDiagnostics = { [key: string]: unknown };
+
+export interface ProductionRecord {
+  brand_id: string;
+  campaign_id: string;
+  concept_id: string;
+  concept_revision: number;
+  created_at: string;
+  diagnostics: ProductionRecordDiagnostics;
+  error: JobError | null;
+  finished_at: string | null;
+  id: string;
+  parent_id: string | null;
+  poll_url: string;
+  render_job_id: string | null;
+  stage: ProductionRecordStage;
+  started_at: string | null;
+  status: ProductionRecordStatus;
+  video_spec_id: string | null;
+}
+
+export interface PageProductionRecord {
+  items: ProductionRecord[];
+  limit: number;
+  offset: number;
+}
+
+export interface ProductionRequest {
+  confirm_media_use: boolean;
+  /** @minimum 1 */
+  expected_concept_revision: number;
+}
+
 export type CreateVideoSpecAudio = typeof CreateVideoSpecAudio[keyof typeof CreateVideoSpecAudio];
 
 
@@ -1228,6 +1287,136 @@ export interface AssetRef {
   render_hash: string;
 }
 
+export interface CaptionPosition {
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  x: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  y: number;
+}
+
+export type CaptionLayerStyleAlignment = typeof CaptionLayerStyleAlignment[keyof typeof CaptionLayerStyleAlignment];
+
+
+export const CaptionLayerStyleAlignment = {
+  LEFT: 'LEFT',
+  CENTER: 'CENTER',
+  RIGHT: 'RIGHT',
+} as const;
+
+export type CaptionLayerStyleFontFamily = typeof CaptionLayerStyleFontFamily[keyof typeof CaptionLayerStyleFontFamily];
+
+
+export const CaptionLayerStyleFontFamily = {
+  TIKTOK_SANS: 'TIKTOK_SANS',
+  PUBLIC_SANS: 'PUBLIC_SANS',
+  ARIAL: 'ARIAL',
+} as const;
+
+export type CaptionLayerStyleFontWeight = typeof CaptionLayerStyleFontWeight[keyof typeof CaptionLayerStyleFontWeight];
+
+
+export const CaptionLayerStyleFontWeight = {
+  NUMBER_400: 400,
+  NUMBER_600: 600,
+  NUMBER_700: 700,
+  NUMBER_800: 800,
+} as const;
+
+export type CaptionLayerStylePreset = typeof CaptionLayerStylePreset[keyof typeof CaptionLayerStylePreset];
+
+
+export const CaptionLayerStylePreset = {
+  SOCIAL_WHITE: 'SOCIAL_WHITE',
+  SOCIAL_OUTLINE: 'SOCIAL_OUTLINE',
+  SOCIAL_DARK: 'SOCIAL_DARK',
+  LEGACY: 'LEGACY',
+} as const;
+
+export interface CaptionLayerStyle {
+  alignment?: CaptionLayerStyleAlignment;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  background?: string;
+  background_enabled?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 64
+     */
+  border_radius?: number;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  color?: string;
+  font_family?: CaptionLayerStyleFontFamily;
+  /**
+     * @minimum 32
+     * @maximum 96
+     */
+  font_size?: number;
+  font_weight?: CaptionLayerStyleFontWeight;
+  /**
+     * @minimum 1.05
+     * @maximum 1.5
+     */
+  line_height?: number;
+  /**
+     * @minimum 0.4
+     * @maximum 0.94
+     */
+  max_width?: number;
+  preset?: CaptionLayerStylePreset;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  stroke_color?: string;
+  /**
+     * @minimum 0
+     * @maximum 8
+     */
+  stroke_width?: number;
+}
+
+/**
+ * A stable reference to one caption in the frozen approved track.
+ */
+export interface CaptionLayer {
+  anchor?: 'CENTER';
+  /**
+     * @minimum 1
+     * @maximum 1800
+     */
+  end_frame: number;
+  /** @pattern ^caption-00[1-4]$ */
+  id: string;
+  position: CaptionPosition;
+  /**
+     * @minimum 0
+     * @maximum 1799
+     */
+  start_frame: number;
+  style?: CaptionLayerStyle;
+  type?: 'TEXT';
+}
+
+export type CaptionLayoutTiming = typeof CaptionLayoutTiming[keyof typeof CaptionLayoutTiming];
+
+
+export const CaptionLayoutTiming = {
+  APPROVED: 'APPROVED',
+  CUSTOM: 'CUSTOM',
+} as const;
+
+export interface CaptionLayout {
+  /**
+     * @minItems 1
+     * @maxItems 4
+     */
+  layers: CaptionLayer[];
+  timing?: CaptionLayoutTiming;
+  version?: 1;
+}
+
 export type VideoPlanCaptionTreatment = typeof VideoPlanCaptionTreatment[keyof typeof VideoPlanCaptionTreatment];
 
 
@@ -1264,6 +1453,14 @@ export interface ProductScene {
   start_frame: number;
 }
 
+export type VideoPlanRendererVersion = typeof VideoPlanRendererVersion[keyof typeof VideoPlanRendererVersion];
+
+
+export const VideoPlanRendererVersion = {
+  '100': '1.0.0',
+  '110': '1.1.0',
+} as const;
+
 export type VideoPlanTemplate = typeof VideoPlanTemplate[keyof typeof VideoPlanTemplate];
 
 
@@ -1280,6 +1477,7 @@ export interface VideoPlan {
   campaign_id: string;
   /** @minimum 1 */
   campaign_revision: number;
+  caption_layout?: CaptionLayout | null;
   caption_treatment: VideoPlanCaptionTreatment;
   /**
      * @minItems 1
@@ -1303,7 +1501,7 @@ export interface VideoPlan {
   pixel_format?: 'yuv420p';
   /** @maxItems 5 */
   products?: ProductScene[];
-  renderer_version?: '1.0.0';
+  renderer_version?: VideoPlanRendererVersion;
   schema_version?: 1;
   style?: CaptionStyle;
   template: VideoPlanTemplate;
@@ -1317,6 +1515,34 @@ export interface VideoSpecRecord {
   id: string;
   payload: VideoPlan;
   revision: number;
+}
+
+export type ProductionRegenerateMode = typeof ProductionRegenerateMode[keyof typeof ProductionRegenerateMode];
+
+
+export const ProductionRegenerateMode = {
+  APPEARANCE: 'APPEARANCE',
+  ALTERNATIVE: 'ALTERNATIVE',
+  RETRY: 'RETRY',
+} as const;
+
+export type AppearanceChangesFit = typeof AppearanceChangesFit[keyof typeof AppearanceChangesFit] | null;
+
+
+export const AppearanceChangesFit = {
+  cover: 'cover',
+  contain: 'contain',
+} as const;
+
+export interface AppearanceChanges {
+  fit?: AppearanceChangesFit;
+  style?: CaptionStyle | null;
+}
+
+export interface ProductionRegenerate {
+  changes?: AppearanceChanges | null;
+  mode: ProductionRegenerateMode;
+  source_render_id?: string | null;
 }
 
 export type RenderJobRecordDiagnostics = { [key: string]: unknown };
@@ -1350,6 +1576,7 @@ export interface RenderJobRecord {
   id: string;
   inputs: VideoPlan;
   poll_url: string;
+  production_id?: string | null;
   spec_id: string;
   spec_revision: number;
   started_at: string | null;
@@ -1385,6 +1612,22 @@ export interface VideoSpecPatch {
   confirm_media_use?: boolean;
   /** @minimum 1 */
   expected_revision: number;
+}
+
+export type CaptionRenderRequestFit = typeof CaptionRenderRequestFit[keyof typeof CaptionRenderRequestFit] | null;
+
+
+export const CaptionRenderRequestFit = {
+  cover: 'cover',
+  contain: 'contain',
+} as const;
+
+export interface CaptionRenderRequest {
+  confirm_timing_changes?: boolean;
+  /** @minimum 1 */
+  expected_revision: number;
+  fit?: CaptionRenderRequestFit;
+  layout: CaptionLayout;
 }
 
 export interface RenderRequest {
@@ -1560,6 +1803,16 @@ export type ListGenerationsParams = {
 
 export type ShortlistParams = {
   job_id?: string | null;
+};
+
+export type ListProductionsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /** @minimum 0 */
+  offset?: number;
 };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -4621,6 +4874,195 @@ export function useProductionHandoff<TData = Awaited<ReturnType<typeof productio
 
 
 
+export const getListProductionsUrl = (conceptId: string,
+    params?: ListProductionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/concepts/${conceptId}/productions?${stringifiedParams}` : `/v1/concepts/${conceptId}/productions`
+}
+
+/**
+ * @summary List Productions
+ */
+export const listProductions = async (conceptId: string,
+    params?: ListProductionsParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<PageProductionRecord> => {
+
+  return gatewayFetch<PageProductionRecord>(getListProductionsUrl(conceptId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListProductionsQueryKey = (conceptId: string,
+    params?: ListProductionsParams,) => {
+    return [
+    `/v1/concepts/${conceptId}/productions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListProductionsQueryOptions = <TData = Awaited<ReturnType<typeof listProductions>>, TError = HTTPValidationError>(conceptId: string,
+    params?: ListProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductionsQueryKey(conceptId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductions>>> = ({ signal }) => listProductions(conceptId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: conceptId !== null && conceptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListProductionsQueryResult = NonNullable<Awaited<ReturnType<typeof listProductions>>>
+export type ListProductionsQueryError = HTTPValidationError
+
+
+/** @summary List Productions */
+export function useListProductions<TData = Awaited<ReturnType<typeof listProductions>>, TError = HTTPValidationError>(
+ conceptId: string,
+    params: undefined |  ListProductionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductions>>,
+          TError,
+          Awaited<ReturnType<typeof listProductions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Productions */
+export function useListProductions<TData = Awaited<ReturnType<typeof listProductions>>, TError = HTTPValidationError>(
+ conceptId: string,
+    params?: ListProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductions>>,
+          TError,
+          Awaited<ReturnType<typeof listProductions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Productions */
+export function useListProductions<TData = Awaited<ReturnType<typeof listProductions>>, TError = HTTPValidationError>(
+ conceptId: string,
+    params?: ListProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Productions */
+export function useListProductions<TData = Awaited<ReturnType<typeof listProductions>>, TError = HTTPValidationError>(
+ conceptId: string,
+    params?: ListProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductions>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProductionsQueryOptions(conceptId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateProductionUrl = (conceptId: string,) => {
+
+
+
+
+  return `/v1/concepts/${conceptId}/productions`
+}
+
+/**
+ * @summary Create Production
+ */
+export const createProduction = async (conceptId: string,
+    productionRequest: ProductionRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<ProductionRecord> => {
+
+  return gatewayFetch<ProductionRecord>(getCreateProductionUrl(conceptId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productionRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateProductionMutationKey = () => ['createProduction'] as const;
+
+export const getCreateProductionMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProduction>>, TError,CreateProductionMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createProduction>>, TError,CreateProductionMutationVariables, TContext> => {
+
+const mutationKey = getCreateProductionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createProduction>>, CreateProductionMutationVariables> = (props) => {
+          const {conceptId,data} = props ?? {};
+
+          return  createProduction(conceptId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateProductionMutationResult = NonNullable<Awaited<ReturnType<typeof createProduction>>>
+    export type CreateProductionMutationBody = ProductionRequest
+    export type CreateProductionMutationError = HTTPValidationError
+    export type CreateProductionMutationVariables = {conceptId: string;data: ProductionRequest}
+
+    /** @summary Create Production */
+export const useCreateProduction = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProduction>>, TError,CreateProductionMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createProduction>>,
+        TError,
+        CreateProductionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateProductionMutationOptions(options), queryClient);
+    }
+
 export const getCreateSpecUrl = (conceptId: string,) => {
 
 
@@ -4997,6 +5439,180 @@ export function useGetMarketingEnrichment<TData = Awaited<ReturnType<typeof getM
 
 
 
+export const getGetProductionUrl = (jobId: string,) => {
+
+
+
+
+  return `/v1/productions/${jobId}`
+}
+
+/**
+ * @summary Get Production
+ */
+export const getProduction = async (jobId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<ProductionRecord> => {
+
+  return gatewayFetch<ProductionRecord>(getGetProductionUrl(jobId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProductionQueryKey = (jobId: string,) => {
+    return [
+    `/v1/productions/${jobId}`
+    ] as const;
+    }
+
+
+export const getGetProductionQueryOptions = <TData = Awaited<ReturnType<typeof getProduction>>, TError = HTTPValidationError>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProductionQueryKey(jobId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProduction>>> = ({ signal }) => getProduction(jobId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: jobId !== null && jobId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProductionQueryResult = NonNullable<Awaited<ReturnType<typeof getProduction>>>
+export type GetProductionQueryError = HTTPValidationError
+
+
+/** @summary Get Production */
+export function useGetProduction<TData = Awaited<ReturnType<typeof getProduction>>, TError = HTTPValidationError>(
+ jobId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProduction>>,
+          TError,
+          Awaited<ReturnType<typeof getProduction>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Production */
+export function useGetProduction<TData = Awaited<ReturnType<typeof getProduction>>, TError = HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProduction>>,
+          TError,
+          Awaited<ReturnType<typeof getProduction>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Production */
+export function useGetProduction<TData = Awaited<ReturnType<typeof getProduction>>, TError = HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get Production */
+export function useGetProduction<TData = Awaited<ReturnType<typeof getProduction>>, TError = HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProduction>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProductionQueryOptions(jobId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRegenerateProductionUrl = (jobId: string,) => {
+
+
+
+
+  return `/v1/productions/${jobId}/regenerate`
+}
+
+/**
+ * @summary Regenerate Production
+ */
+export const regenerateProduction = async (jobId: string,
+    productionRegenerate: ProductionRegenerate, options?: Parameters<typeof gatewayFetch>[1]): Promise<ProductionRecord> => {
+
+  return gatewayFetch<ProductionRecord>(getRegenerateProductionUrl(jobId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productionRegenerate)
+  }
+);}
+
+
+
+
+
+export const getRegenerateProductionMutationKey = () => ['regenerateProduction'] as const;
+
+export const getRegenerateProductionMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof regenerateProduction>>, TError,RegenerateProductionMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof regenerateProduction>>, TError,RegenerateProductionMutationVariables, TContext> => {
+
+const mutationKey = getRegenerateProductionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof regenerateProduction>>, RegenerateProductionMutationVariables> = (props) => {
+          const {jobId,data} = props ?? {};
+
+          return  regenerateProduction(jobId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegenerateProductionMutationResult = NonNullable<Awaited<ReturnType<typeof regenerateProduction>>>
+    export type RegenerateProductionMutationBody = ProductionRegenerate
+    export type RegenerateProductionMutationError = HTTPValidationError
+    export type RegenerateProductionMutationVariables = {jobId: string;data: ProductionRegenerate}
+
+    /** @summary Regenerate Production */
+export const useRegenerateProduction = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof regenerateProduction>>, TError,RegenerateProductionMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof regenerateProduction>>,
+        TError,
+        RegenerateProductionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRegenerateProductionMutationOptions(options), queryClient);
+    }
+
 export const getGetJobUrl = (jobId: string,) => {
 
 
@@ -5270,6 +5886,83 @@ export const useUpdateSpec = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getUpdateSpecMutationOptions(options), queryClient);
+    }
+
+export const getRenderCaptionsUrl = (specId: string,) => {
+
+
+
+
+  return `/v1/video-specs/${specId}/caption-render`
+}
+
+/**
+ * Render a new layout of the same caption copy and frozen media.
+ * @summary Render Captions
+ */
+export const renderCaptions = async (specId: string,
+    captionRenderRequest: CaptionRenderRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<RenderJobRecord> => {
+
+  return gatewayFetch<RenderJobRecord>(getRenderCaptionsUrl(specId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(captionRenderRequest)
+  }
+);}
+
+
+
+
+
+export const getRenderCaptionsMutationKey = () => ['renderCaptions'] as const;
+
+export const getRenderCaptionsMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext> => {
+
+const mutationKey = getRenderCaptionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renderCaptions>>, RenderCaptionsMutationVariables> = (props) => {
+          const {specId,data} = props ?? {};
+
+          return  renderCaptions(specId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenderCaptionsMutationResult = NonNullable<Awaited<ReturnType<typeof renderCaptions>>>
+    export type RenderCaptionsMutationBody = CaptionRenderRequest
+    export type RenderCaptionsMutationError = HTTPValidationError
+    export type RenderCaptionsMutationVariables = {specId: string;data: CaptionRenderRequest}
+
+    /**
+ * Render a new layout of the same caption copy and frozen media.
+ * @summary Render Captions
+ */
+export const useRenderCaptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renderCaptions>>,
+        TError,
+        RenderCaptionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenderCaptionsMutationOptions(options), queryClient);
     }
 
 export const getEnqueueUrl = (specId: string,) => {

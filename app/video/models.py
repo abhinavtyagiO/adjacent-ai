@@ -97,6 +97,50 @@ class VideoArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ProductionJob(Base):
+    """Freeze the approved creative and media authorization for an automatic video."""
+
+    __tablename__ = "production_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING','RUNNING','SUCCEEDED','FAILED')", name="production_job_status"
+        ),
+        Index("ix_production_concept", "concept_id", "created_at"),
+        Index("ix_production_claim", "status", "created_at"),
+        Index(
+            "uq_active_production",
+            "concept_id",
+            unique=True,
+            postgresql_where=text("status IN ('PENDING','RUNNING')"),
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True, default=uuid.uuid4)
+    concept_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("creative_concepts.id", ondelete="CASCADE")
+    )
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID, ForeignKey("production_jobs.id", ondelete="SET NULL")
+    )
+    video_spec_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID, ForeignKey("video_specs.id", ondelete="SET NULL")
+    )
+    render_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID, ForeignKey("render_jobs.id", ondelete="SET NULL"), unique=True
+    )
+    concept_revision: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="PENDING")
+    stage: Mapped[str] = mapped_column(String(24), default="QUEUED")
+    mode: Mapped[str] = mapped_column(String(16))
+    inputs: Mapped[dict] = mapped_column(JSONB)
+    diagnostics: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error: Mapped[dict | None] = mapped_column(JSONB)
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class MediaSearchCache(Base):
     """Shared Pixabay results and request limits survive worker restarts."""
 

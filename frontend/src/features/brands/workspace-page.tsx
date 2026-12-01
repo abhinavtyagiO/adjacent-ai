@@ -21,6 +21,8 @@ import {IdeaDetail} from '@/features/creatives/concept';
 import {MediaPage} from '@/features/media/library';
 import {VideoStudio} from '@/features/video-studio/studio';
 import {RenderReview} from '@/features/video-studio/render-review';
+import {ProductionReview} from '@/features/video-studio/production-review';
+import {CaptionEditor} from '@/features/video-studio/caption-editor';
 import {brandName, workspaceHref} from './labels';
 
 export function WorkspacePage({brandId, section = 'overview', detail = []}: {
@@ -80,7 +82,11 @@ function BrandSection({brand, section, detail}: {brand: BrandRecord; section: st
     if (campaignId) return <IdeaGallery brand={brand} campaignId={campaignId} />;
     return <History brand={brand} section="campaigns" />;
   }
-  if (section === 'videos') return detail[0] ? <RenderReview brand={brand} jobId={detail[0]} /> : <History brand={brand} section="videos" />;
+  if (section === 'videos') {
+    if (detail[0] === 'production') return <ProductionReview brand={brand} productionId={detail[1]} />;
+    if (detail[0] === 'captions') return <CaptionEditor brand={brand} specId={detail[1]} />;
+    return detail[0] ? <RenderReview brand={brand} jobId={detail[0]} /> : <History brand={brand} section="videos" />;
+  }
   return <Dashboard brand={brand} />;
 }
 

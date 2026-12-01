@@ -1,6 +1,7 @@
 """Media and render tests use locally generated files and no model or stock requests."""
 
 import os
+import subprocess
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -13,8 +14,9 @@ from app.creative.schemas import SingleCaption
 from app.creative.service import require
 from app.errors import DomainError
 from app.main import create_app
-from app.models import Brand
-from app.video.models import VideoSpec
+from app.models import Brand, now
+from app.video.captions import social_white_layout
+from app.video.models import RenderJob, VideoSpec
 from app.video.process import MediaProcessor, run_local
 from app.video.service import compile_captions
 from app.video.storage import LocalStorage
@@ -40,7 +42,8 @@ def media_client(media_settings, monkeypatch):
         yield client
 
 
-def create_clip(path, duration=16, codec="libx264"):
+def create_clip(path, duration=16, codec="libx264", size="360x640", background=None):
+    source = f"color=c={background}:s={size}" if background else f"testsrc2=s={size}"
     run_local(
         [
             "ffmpeg",
@@ -50,7 +53,7 @@ def create_clip(path, duration=16, codec="libx264"):
             "-f",
             "lavfi",
             "-i",
-            f"testsrc2=s=360x640:r=30:d={duration}",
+            f"{source}:r=30:d={duration}",
             "-c:v",
             codec,
             "-threads",
@@ -269,10 +272,119 @@ async def test_spec_permissions_stale_claim_and_worker_failure(
 
 
 @pytest.mark.integration
+async def test_caption_edit_preserves_legacy_render_and_review(
+    media_client, factory, settings, tmp_path, monkeypatch
+):
+    brand, concept = await approve_fixture(factory, media_client, settings)
+    asset = upload(media_client, brand, create_clip(tmp_path / "legacy.mp4")).json()
+    target = f"/v1/concepts/{concept['id']}"
+    response = media_client.post(
+        target + "/video-specs",
+        json={
+            "expected_concept_revision": concept["revision"],
+            "confirm_media_use": True,
+            "background_asset_id": asset["id"],
+            "brand_label": "Opal",
+            "style": {"position": "TOP"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    spec = response.json()
+    prior = spec["payload"]
+    assert prior["renderer_version"] == "1.0.0" and prior["caption_layout"] is None
+    spec_route = f"/v1/video-specs/{spec['id']}"
+    old_job = media_client.post(spec_route + "/renders", json={"expected_revision": 1}).json()
+    caption_route = spec_route + "/caption-render"
+    layout = social_white_layout(prior["captions"]).model_dump(mode="json")
+    layer = layout["layers"][0]
+    layer["position"] = {"x": 0.35, "y": 0.41}
+    body = {"expected_revision": 1, "layout": layout}
+    assert media_client.post(caption_route, json=body).json()["error"]["code"] == "RENDER_ACTIVE"
+    with factory.begin() as session:
+        job = session.get(RenderJob, UUID(old_job["id"]))
+        job.status, job.finished_at = "SUCCEEDED", now()
+    monkeypatch.setattr(
+        "app.video.automatic_media.select_media",
+        lambda *_a, **_kw: pytest.fail("Media must be reused"),
+    )
+    for invalid in (
+        {**layer, "text": "Unreviewed promise"},
+        {**layer, "position": {"x": -0.1, "y": 1}},
+        {**layer, "style": {"font_family": "ARIAL", "font_weight": 800}},
+        {**layer, "style": {"color": "red", "font_size": 200}},
+        {**layer, "end_frame": 1800},
+    ):
+        rejected_layout = {**layout, "layers": [invalid, *layout["layers"][1:]]}
+        assert (
+            media_client.post(caption_route, json={**body, "layout": rejected_layout}).status_code
+            == 422
+        )
+    timed = {
+        **layout,
+        "timing": "CUSTOM",
+        "layers": [{**layer, "end_frame": layer["end_frame"] - 1}, *layout["layers"][1:]],
+    }
+    assert (
+        media_client.post(caption_route, json={**body, "layout": timed}).json()["error"]["code"]
+        == "CAPTION_TIMING_CONFIRMATION_REQUIRED"
+    )
+    update = media_client.post(caption_route, json=body)
+    assert update.status_code == 202, update.text
+    updated = update.json()
+    assert updated["spec_revision"] == 2
+    assert updated["inputs"]["caption_layout"] == layout
+    assert updated["inputs"]["renderer_version"] == "1.1.0"
+    for field in ("background", "brand_label", "cta_overlay", "captions", "concept_revision"):
+        assert updated["inputs"][field] == prior[field]
+    assert media_client.get(old_job["poll_url"]).json()["inputs"] == prior
+    assert media_client.get(spec_route).json()["payload"] == updated["inputs"]
+    assert media_client.get(target + "/productions").json()["items"] == []
+    assert media_client.post(caption_route, json=body).status_code == 409
+
+    with factory.begin() as session:
+        session.get(RenderJob, UUID(updated["id"])).status = "FAILED"
+        session.get(CreativeConcept, UUID(concept["id"])).revision += 1
+    layer["position"]["x"] = 0.6
+    assert (
+        media_client.post(caption_route, json={**body, "expected_revision": 2}).status_code == 409
+    )
+    assert media_client.get(spec_route).json()["revision"] == 2
+
+
+def rendered_rgb(path, second, crop):
+    """Read a representative region at the actual 1080 × 1920 export resolution."""
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-ss",
+            str(second),
+            "-i",
+            str(path),
+            "-frames:v",
+            "1",
+            "-vf",
+            f"crop={crop}",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+        timeout=25,
+    ).stdout
+
+
+@pytest.mark.integration
 @pytest.mark.skipif(os.environ.get("RUN_REAL_RENDER") != "1", reason="Set RUN_REAL_RENDER=1")
 async def test_real_text_over_broll_render_and_seek(media_client, factory, settings, tmp_path):
     brand, concept = await approve_fixture(factory, media_client, settings)
-    asset = upload(media_client, brand, create_clip(tmp_path / "fixture.mp4")).json()
+    asset = upload(
+        media_client, brand, create_clip(tmp_path / "fixture.mp4", background="0x396079")
+    ).json()
     response = media_client.post(
         f"/v1/concepts/{concept['id']}/video-specs",
         json={
@@ -292,6 +404,15 @@ async def test_real_text_over_broll_render_and_seek(media_client, factory, setti
     assert done["artifact"]["metadata"]["decoded"]
     assert done["artifact"]["metadata"]["media"]["duration_seconds"] == 15
     assert done["artifact"]["metadata"]["media"]["audio_streams"] == 0
+    assert done["diagnostics"]["caption_fonts"] == ["TIKTOK_SANS:700"]
+    path = tmp_path / "portrait-clip-export.mp4"
+    path.write_bytes(media_client.get(done["artifact"]["download_url"]).content)
+    center = rendered_rgb(path, 1, "140:100:470:468")
+    assert len(center) == 140 * 100 * 3
+    assert sum(min(center[i : i + 3]) > 235 for i in range(0, len(center), 3)) > 5000
+    # The background reaches an edge of the portrait frame.
+    corner = rendered_rgb(path, 1, "4:4:0:0")[:3]
+    assert corner[2] > corner[1] > corner[0] > 30
     played = media_client.get(done["artifact"]["play_url"], headers={"Range": "bytes=0-31"})
     assert played.status_code == 206 and len(played.content) == 32
     assert media_client.get(done["artifact"]["preview_url"]).status_code == 200
@@ -400,13 +521,40 @@ async def test_real_product_reveal_with_sequential_captions(
     assert response.status_code == 201, response.text
     spec = response.json()
     assert len(spec["payload"]["captions"]) == 4 and len(spec["payload"]["products"]) == 2
-    job = media_client.post(
-        f"/v1/video-specs/{spec['id']}/renders", json={"expected_revision": 1}
-    ).json()
+    layout = spec["payload"]["caption_layout"]
+    layout["timing"] = "CUSTOM"
+    opening, support = layout["layers"][:2]
+    opening["end_frame"] = support["start_frame"] + 60
+    support["position"] = {"x": 0.54, "y": 0.55}
+    support["style"].update(font_family="PUBLIC_SANS", font_weight=800, background="#FFF284")
+    request = {"expected_revision": 1, "layout": layout, "confirm_timing_changes": True}
+    overlap = {
+        **layout,
+        "layers": [opening, {**support, "position": opening["position"]}, *layout["layers"][2:]],
+    }
+    endpoint = f"/v1/video-specs/{spec['id']}/caption-render"
+    assert media_client.post(endpoint, json={**request, "layout": overlap}).status_code == 422
+    queued = media_client.post(endpoint, json=request)
+    assert queued.status_code == 202, queued.text
+    job = queued.json()
     assert RenderWorker(factory, get_settings()).process_once()
     done = media_client.get(job["poll_url"]).json()
     assert done["status"] == "SUCCEEDED", done.get("error")
     assert done["artifact"]["metadata"]["decoded"]
+    assert done["diagnostics"]["caption_fonts"] == ["PUBLIC_SANS:800", "TIKTOK_SANS:700"]
+    path = tmp_path / "portrait-product-export.mp4"
+    path.write_bytes(media_client.get(done["artifact"]["download_url"]).content)
+    second = (support["start_frame"] + 10) / 30
+    top = rendered_rgb(path, second, "160:110:460:464")
+    lower = rendered_rgb(path, second, "200:112:480:1000")
+    assert sum(min(top[i : i + 3]) > 235 for i in range(0, len(top), 3)) > 5000
+    assert (
+        sum(
+            lower[i] > 225 and lower[i + 1] > 210 and 90 < lower[i + 2] < 160
+            for i in range(0, len(lower), 3)
+        )
+        > 5000
+    )
     assert (
         media_client.get(done["artifact"]["download_url"])
         .headers["content-disposition"]

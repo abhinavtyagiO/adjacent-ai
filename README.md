@@ -22,6 +22,9 @@ render with Remotion, and download a validated MP4.
 Phase 2C connects brand research, campaign ideas, media selection, and video production
 in a local workspace. Use the [frontend setup guide](docs/phase2c.md) to run it.
 
+The [caption editor guide](docs/caption-editor.md) covers editing captions on finished
+videos, applying a new render and testing the preview against the exported frames.
+
 ## Quick start with Docker Compose
 
 Requires Docker with Compose v2.24+ (for the optional private environment file).
@@ -30,13 +33,13 @@ Requires Docker with Compose v2.24+ (for the optional private environment file).
 cp -n .env.example .env.local
 # Set a strong API_ACCESS_TOKEN in .env.local; OAuth does not need an OpenAI API key.
 docker compose up --build -d
-docker compose logs -f api worker render-worker
+docker compose logs -f api worker production-worker render-worker
 ```
 
 The repository includes a credential-free `.env` with `LLM_PROVIDER=openai_chatgpt`. Private
 overrides belong in the ignored `.env.local`, which Compose loads after `.env` for the
 API, worker and migrations. Compose starts PostgreSQL 16, runs Alembic migrations once,
-then starts the API and separate extraction and render workers. API: <http://localhost:8000>, Swagger review/testing UI:
+then starts the API and separate workers for extraction, video preparation, and rendering. API: <http://localhost:8000>, Swagger review/testing UI:
 <http://localhost:8000/docs>. `GET /health/ready` checks the database and migration table.
 Ports bind to localhost. Database data persists in the `postgres_data` volume.
 Open <http://127.0.0.1:8000/v1/chatgpt/connect>, enter the local access token, explicitly

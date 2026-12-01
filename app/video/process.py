@@ -236,7 +236,7 @@ class MediaProcessor:
                     "-threads",
                     "2",
                     "-preset",
-                    "fast",
+                    "veryfast",
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
