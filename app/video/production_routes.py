@@ -39,12 +39,15 @@ class AppearanceChanges(Schema):
 class ProductionRegenerate(Schema):
     mode: Literal["APPEARANCE", "ALTERNATIVE", "RETRY"]
     changes: AppearanceChanges | None = None
+    source_render_id: UUID | None = None
 
     @model_validator(mode="after")
     def check_changes(self):
         changes = self.changes and self.changes.model_dump(exclude_none=True)
         if bool(changes) != (self.mode == "APPEARANCE"):
             raise ValueError("Supply appearance changes only when applying a new appearance")
+        if self.source_render_id and self.mode != "ALTERNATIVE":
+            raise ValueError("Choose a source render only when replacing its background")
         return self
 
 

@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import {useRouter} from 'next/navigation';
+import {useMutation, useQueryClient} from '@tanstack/react-query';
 import type {ReactNode} from 'react';
 import {privateMediaUrl, type WorkspaceApiError} from '@/api/client';
 import {
-  useGetConcept, useGetJob, useListRendersV1BrandsBrandIdRendersGet,
+  getGetProductionQueryKey, regenerateProduction, useGetConcept, useGetJob, useListRendersV1BrandsBrandIdRendersGet,
   type BrandRecord, type RenderJobRecord, type RenderOutput,
 } from '@/api/generated/workspace';
 import {EmptyState, LoadingCards} from '@/components/shared/feedback';
@@ -22,6 +24,26 @@ export function RenderPlayback({output, children}: {output?: RenderOutput | null
   </section>;
 }
 
+/** Show the immutable exports for a single saved video setup. */
+export function RenderHistory({brandId, job}: {brandId: string; job: RenderJobRecord}) {
+  const history = useListRendersV1BrandsBrandIdRendersGet(brandId, {spec_id: job.spec_id, limit: 12}, {
+    query: {refetchInterval: isActive(job.status) ? 3000 : false},
+  });
+  return <Panel title="Render history">
+    <Problem error={history.error} />
+    <ul className="review-list" aria-label="Saved render versions">
+      {history.data?.items.map(row => <li key={row.id}>
+        {row.id === job.id
+          ? <strong>Version {row.spec_revision} · {renderStatus[row.status]} · This video</strong>
+          : <Link className="text-link" href={workspaceHref(brandId, `videos/${row.id}`)}>
+              Version {row.spec_revision} · {renderStatus[row.status]}
+            </Link>}
+        <small>{dateLabel(row.created_at)}</small>
+      </li>)}
+    </ul>
+  </Panel>;
+}
+
 export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}) {
   const query = useGetJob<RenderJobRecord, WorkspaceApiError>(jobId, {
     query: {refetchInterval: result => pollJob(result.state.data?.status)},
@@ -32,8 +54,15 @@ export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}
   const output = job?.status === 'SUCCEEDED' ? job.artifact : undefined;
   const media = output?.metadata.media;
   const duration = job ? job.inputs.duration_frames / (job.inputs.fps ?? 30) : undefined;
-  const history = useListRendersV1BrandsBrandIdRendersGet(brand.id, {spec_id: job?.spec_id, limit: 12}, {
-    query: {enabled: !!job, refetchInterval: isActive(job?.status) ? 3000 : false},
+  const approved = concept.data?.state === 'APPROVED' && concept.data.revision === job?.inputs.concept_revision;
+  const router = useRouter();
+  const cache = useQueryClient();
+  const alternative = useMutation({
+    mutationFn: (productionId: string) => regenerateProduction(productionId, {mode: 'ALTERNATIVE', source_render_id: jobId}),
+    onSuccess: next => {
+      cache.setQueryData(getGetProductionQueryKey(next.id), next);
+      router.push(workspaceHref(brand.id, `productions/${next.id}`));
+    },
   });
   const title = output ? 'Your video is ready' : job?.status === 'FAILED' ? 'Render needs attention' : 'Video render';
 
@@ -64,30 +93,26 @@ export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}
               <Problem error={job.error?.message} />
               <div className="workflow-actions">
                 {output && <Button asChild><a href={privateMediaUrl(output.download_url)}>Download MP4</a></Button>}
+                {!isActive(job.status) && approved && <Button variant="outline" asChild>
+                  <Link href={workspaceHref(brand.id, `captions/${job.spec_id}`)}>Edit captions</Link>
+                </Button>}
+                {output && approved && job.production_id && job.inputs.template === 'TEXT_OVER_BROLL' &&
+                  <Button variant="outline" disabled={alternative.isPending} onClick={() => {
+                    if (job.production_id) alternative.mutate(job.production_id);
+                  }}>Find another background</Button>}
                 <Button variant="outline" asChild><Link href={workspaceHref(brand.id, job.production_id
                   ? `productions/${job.production_id}` : `studio/${job.inputs.concept_id}?spec=${job.spec_id}`)}>
-                  {job.production_id ? 'View video generation' : isActive(job.status) ? 'Open video setup' : 'Edit and render again'}
+                  {job.production_id ? 'View video generation' : 'Open video setup'}
                 </Link></Button>
               </div>
+              <Problem error={alternative.error} />
             </Panel>
             <Panel title="Check the finished advertisement">
               <p className="text-muted-foreground">Review framing, caption readability, factual claims and media rights before publishing.</p>
             </Panel>
           </div>
         </div>
-        <Panel title="Render history">
-          <Problem error={history.error} />
-          <ul className="review-list" aria-label="Saved render versions">
-            {history.data?.items.map(row => <li key={row.id}>
-              {row.id === job.id
-                ? <strong>Version {row.spec_revision} · {renderStatus[row.status]} · Current</strong>
-                : <Link className="text-link" href={workspaceHref(brand.id, `videos/${row.id}`)}>
-                    Version {row.spec_revision} · {renderStatus[row.status]}
-                  </Link>}
-              <small>{dateLabel(row.created_at)}</small>
-            </li>)}
-          </ul>
-        </Panel>
+        <RenderHistory brandId={brand.id} job={job} />
       </>}
     </div>
   </>;

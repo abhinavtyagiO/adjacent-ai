@@ -100,6 +100,7 @@ async def test_production_linked_render_and_explicit_retry(
         assert render.inputs["cta_overlay"] == concept["content"]["cta"]
         assert render.inputs["audio"] == "SILENT"
         assert render.inputs["fit"] == "contain"
+        assert render.inputs["caption_layout"]["layers"][0]["style"]["preset"] == "SOCIAL_WHITE"
         render.status, render.finished_at = "FAILED", now()
         render.error = {"code": "RENDER_FAILED", "message": "Fixture render failed"}
         render.diagnostics = {"stage": "rendering", "failure_stage": "rendering"}

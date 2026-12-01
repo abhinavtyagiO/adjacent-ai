@@ -17,6 +17,9 @@ export default async function Section({params}: {params: Promise<{brandId: strin
   if (section === 'productions' && detail.length === 1 && isUuid(detail[0])) {
     return <WorkspacePage brandId={brandId} section="videos" detail={['production', detail[0]]} />;
   }
+  if (section === 'captions' && detail.length === 1 && isUuid(detail[0])) {
+    return <WorkspacePage brandId={brandId} section="videos" detail={['captions', detail[0]]} />;
+  }
   if (section === 'campaigns' && (
     !detail.length ||
     (detail.length === 1 && (detail[0] === 'new' || isUuid(detail[0]))) ||

@@ -39,7 +39,14 @@ from app.video.models import (
     VideoSpec,
 )
 from app.video.pixabay import PixabayMediaProvider, canonical_query, existing_stock
-from app.video.schemas import CreateVideoSpec, ImportStock, RenderRequest, VideoPlan, VideoSpecPatch
+from app.video.schemas import (
+    CaptionRenderRequest,
+    CreateVideoSpec,
+    ImportStock,
+    RenderRequest,
+    VideoPlan,
+    VideoSpecPatch,
+)
 from app.video.service import VideoService
 from app.video.storage import LocalStorage
 
@@ -316,13 +323,29 @@ def enqueue(spec_id: UUID, request: RenderRequest, session: DB):
     return job_view(job, session)
 
 
+@router.post(
+    "/video-specs/{spec_id}/caption-render",
+    status_code=202,
+    responses={202: {"model": RenderJobRecord}},
+    tags=[WORKSPACE_WORKFLOW],
+)
+def render_captions(spec_id: UUID, request: CaptionRenderRequest, session: DB):
+    """Render a new layout of the same caption copy and frozen media."""
+    return job_view(
+        VideoService(session, get_settings()).render_captions(spec_id, request), session
+    )
+
+
 def job_view(job, session):
     values = {
         key: val for key, val in view(job).items() if key not in {"lease_token", "lease_until"}
     }
     artifact = session.get(VideoArtifact, job.id)
     production = session.scalar(
-        select(ProductionJob.id).where(ProductionJob.render_job_id == job.id)
+        select(ProductionJob.id)
+        .where(ProductionJob.video_spec_id == job.spec_id)
+        .order_by(ProductionJob.created_at.desc())
+        .limit(1)
     )
     if production:
         values["production_id"] = production

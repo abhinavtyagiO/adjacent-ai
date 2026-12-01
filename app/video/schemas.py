@@ -7,10 +7,11 @@ from pydantic import Field, StrictBool, model_validator
 
 from app.creative.schemas import SequentialCaptions, SingleCaption
 from app.schemas import Schema
+from app.video.captions import minimum_frames
 
 TEMPLATE_VERSION = 1
 SPEC_VERSION = 1
-RENDERER_VERSION = "1.0.0"
+RENDERER_VERSION = "1.1.0"
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 ShortText = Annotated[str, Field(min_length=1, max_length=180)]
 CaptionCopy = SingleCaption | SequentialCaptions
@@ -22,6 +23,72 @@ class CaptionStyle(Schema):
     color: Color = "#FFFFFF"
     backdrop: Color = "#101010"
     safe_margin: int = Field(96, ge=72, le=140)
+
+
+class CaptionPosition(Schema):
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class CaptionLayerStyle(Schema):
+    preset: Literal["SOCIAL_WHITE", "SOCIAL_OUTLINE", "SOCIAL_DARK", "LEGACY"] = "SOCIAL_WHITE"
+    font_family: Literal["TIKTOK_SANS", "PUBLIC_SANS", "ARIAL"] = "TIKTOK_SANS"
+    font_weight: Literal[400, 600, 700, 800] = 700
+    font_size: int = Field(64, ge=32, le=96)
+    color: Color = "#111111"
+    background: Color = "#FFFFFF"
+    background_enabled: StrictBool = True
+    border_radius: int = Field(20, ge=0, le=64)
+    alignment: Literal["LEFT", "CENTER", "RIGHT"] = "CENTER"
+    max_width: float = Field(0.85, ge=0.4, le=0.94)
+    line_height: float = Field(1.2, ge=1.05, le=1.5)
+    stroke_color: Color = "#101010"
+    stroke_width: int = Field(0, ge=0, le=8)
+
+    @model_validator(mode="before")
+    @classmethod
+    def preset_defaults(cls, style):
+        """Expand a preset while preserving explicit style overrides in API requests."""
+        if not isinstance(style, dict):
+            return style
+        if style.get("preset") == "SOCIAL_OUTLINE":
+            return {"color": "#FFFFFF", "background_enabled": False, "stroke_width": 6, **style}
+        if style.get("preset") == "SOCIAL_DARK":
+            return {"color": "#FFFFFF", "background": "#101010", **style}
+        if style.get("preset") == "LEGACY":
+            return {"color": "#FFFFFF", "background": "#101010", "font_family": "ARIAL", **style}
+        return style
+
+    @model_validator(mode="after")
+    def supported_weight(self):
+        if self.font_family == "ARIAL" and self.font_weight not in (400, 700):
+            raise ValueError("The compatible Arial face supports regular and bold")
+        return self
+
+
+class CaptionLayer(Schema):
+    """A stable reference to one caption in the frozen approved track."""
+
+    id: Annotated[str, Field(pattern=r"^caption-00[1-4]$")]
+    type: Literal["TEXT"] = "TEXT"
+    start_frame: int = Field(ge=0, le=1799)
+    end_frame: int = Field(ge=1, le=1800)
+    position: CaptionPosition
+    anchor: Literal["CENTER"] = "CENTER"
+    style: CaptionLayerStyle = Field(default_factory=CaptionLayerStyle)
+
+
+class CaptionLayout(Schema):
+    version: Literal[1] = 1
+    timing: Literal["APPROVED", "CUSTOM"] = "APPROVED"
+    layers: list[CaptionLayer] = Field(min_length=1, max_length=4)
+
+
+class CaptionRenderRequest(Schema):
+    expected_revision: int = Field(ge=1)
+    layout: CaptionLayout
+    confirm_timing_changes: StrictBool = False
+    fit: Literal["cover", "contain"] | None = None
 
 
 class DisplayOptions(Schema):
@@ -105,7 +172,7 @@ class ProductScene(Schema):
 class VideoPlan(DisplayOptions):
     schema_version: Literal[1] = SPEC_VERSION
     template_version: Literal[1] = TEMPLATE_VERSION
-    renderer_version: Literal["1.0.0"] = RENDERER_VERSION
+    renderer_version: Literal["1.0.0", "1.1.0"] = "1.0.0"
     template: Literal["TEXT_OVER_BROLL", "PRODUCT_REVEAL"]
     brand_id: UUID
     campaign_id: UUID
@@ -123,6 +190,7 @@ class VideoPlan(DisplayOptions):
     pixel_format: Literal["yuv420p"] = "yuv420p"
     caption_treatment: Literal["SINGLE_CAPTION", "SEQUENTIAL_CAPTIONS"]
     captions: list[FrameText] = Field(min_length=1, max_length=4)
+    caption_layout: CaptionLayout | None = None
 
     @model_validator(mode="after")
     def check_timeline(self):
@@ -148,4 +216,27 @@ class VideoPlan(DisplayOptions):
             cursor = caption.end_frame
         if cursor != self.duration_frames:
             raise ValueError("Caption timeline must cover the requested duration")
+        if self.caption_layout:
+            self.check_caption_layout(self.caption_layout)
         return self
+
+    def check_caption_layout(self, layout: CaptionLayout):
+        """Validate references and timing separately from the frozen copy."""
+        expected_ids = [f"caption-{index:03d}" for index in range(1, len(self.captions) + 1)]
+        if [layer.id for layer in layout.layers] != expected_ids:
+            raise ValueError("The layout must reference every approved caption once, in order")
+        for layer, caption in zip(layout.layers, self.captions, strict=True):
+            if layer.end_frame > self.duration_frames or layer.end_frame <= layer.start_frame:
+                raise ValueError("Caption layers must fit within the video")
+            if layout.timing == "APPROVED" and (
+                layer.start_frame != caption.start_frame or layer.end_frame != caption.end_frame
+            ):
+                raise ValueError("Mark timing as custom before changing an approved caption range")
+            if layer.end_frame - layer.start_frame < minimum_frames(caption.text):
+                raise ValueError("Each caption layer needs enough reading time")
+        for index, layer in enumerate(layout.layers):
+            for earlier in layout.layers[:index]:
+                if layer.start_frame < earlier.start_frame:
+                    raise ValueError("Caption layers must enter in the approved narrative order")
+                if layer.start_frame < earlier.end_frame and layer.position == earlier.position:
+                    raise ValueError("Simultaneous captions must have different positions")

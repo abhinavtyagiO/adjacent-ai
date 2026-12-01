@@ -83,6 +83,7 @@ function StudioEditor({handoff, initial, back, setupProblem, reload}: {
     brand_label: draft.showBrand ? brandName : null,
     cta_overlay: draft.showCta ? approvedCta : null,
   };
+  const layered = !!saved?.payload.caption_layout && sameMedia(draft, saved.payload);
 
   async function saveSpec() {
     let next: VideoSpecRecord;
@@ -92,7 +93,10 @@ function StudioEditor({handoff, initial, back, setupProblem, reload}: {
         return saved;
       }
       next = await updateSpec(saved.id, {
-        expected_revision: saved.revision, changes: options, confirm_media_use: draft.rights,
+        expected_revision: saved.revision,
+        changes: layered ? {fit: options.fit, audio: options.audio, brand_label: options.brand_label,
+          cta_overlay: options.cta_overlay} : options,
+        confirm_media_use: draft.rights,
       });
     } else {
       const request: CreateVideoSpec = {
@@ -191,6 +195,10 @@ function StudioEditor({handoff, initial, back, setupProblem, reload}: {
       </section>
       <section className="studio-panel" aria-label="Appearance">
         <h2>Appearance</h2>
+        {layered && saved && <Button asChild variant="outline">
+          <Link href={workspaceHref(handoff.brand_id, `captions/${saved.id}`)}>Edit captions</Link>
+        </Button>}
+        {!layered && <>
         <Field label="Caption position"><select value={draft.style.position} onChange={event => draft.setAppearance({
           style: {...draft.style, position: event.target.value as typeof draft.style.position},
         })}><option value="TOP">Top</option><option value="CENTER">Center</option><option value="BOTTOM">Bottom</option></select></Field>
@@ -200,6 +208,7 @@ function StudioEditor({handoff, initial, back, setupProblem, reload}: {
           onChange={event => draft.setAppearance({style: {...draft.style, color: event.target.value}})} /></Field>
         <Field label="Backdrop"><input type="color" value={draft.style.backdrop}
           onChange={event => draft.setAppearance({style: {...draft.style, backdrop: event.target.value}})} /></Field>
+        </>}
         <Field label="Background fit"><select value={draft.fit} onChange={event => draft.setAppearance({
           fit: event.target.value as typeof draft.fit,
         })}><option value="cover">Cover</option><option value="contain">Contain</option></select></Field>

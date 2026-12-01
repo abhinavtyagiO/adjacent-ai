@@ -1,6 +1,6 @@
 import {AbsoluteFill, OffthreadVideo} from "remotion";
 import {BrandOverlay} from "../components/BrandOverlay";
-import {Caption} from "../components/Caption";
+import {CaptionTrack} from "../components/CaptionTrack";
 import {compositionMedia} from "../media-url";
 import type {RenderProps} from "../types";
 
@@ -12,9 +12,7 @@ export function TextOverBroll(props: RenderProps) {
       muted={props.audio === "SILENT"}
       style={{width: "100%", height: "100%", objectFit: props.fit}}
     />
-    {props.captions.map(caption =>
-      <Caption key={caption.start_frame} caption={caption} style={props.style}/>
-    )}
+    <CaptionTrack video={props}/>
     <BrandOverlay label={props.brand_label} cta={props.cta_overlay} frames={props.duration_frames}/>
   </AbsoluteFill>;
 }

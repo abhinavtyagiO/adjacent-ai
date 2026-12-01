@@ -230,6 +230,17 @@ class RenderWorker:
                             "file_bytes": path.stat().st_size,
                             "validation_passed": True,
                             "renderer_version": plan.renderer_version,
+                            "caption_layout_version": plan.caption_layout.version
+                            if plan.caption_layout
+                            else None,
+                            "caption_fonts": sorted(
+                                {
+                                    f"{layer.style.font_family}:{layer.style.font_weight}"
+                                    for layer in plan.caption_layout.layers
+                                }
+                            )
+                            if plan.caption_layout
+                            else [],
                             "build_revision": self.settings.app_build_revision or None,
                         }
                         session.flush()
