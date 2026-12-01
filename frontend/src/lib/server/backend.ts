@@ -51,7 +51,7 @@ const policies = [
   allow(`${concept}/video-specs`, ['POST']),
   allow(spec, ['GET', 'PATCH']),
   allow(`${spec}/media/${uuid}`, ['GET'], [], {media: true}),
-  allow(`${spec}/renders`, ['POST']),
+  allow(`${spec}/(?:renders|caption-render)`, ['POST']),
   allow(`${brand}/renders`, ['GET'], [...pagination, 'status', 'spec_id']),
   allow(render, ['GET']),
   allow(`${render}/preview`, ['GET'], [], {media: true}),

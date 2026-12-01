@@ -4,22 +4,19 @@ import {useMutation, useQueryClient} from '@tanstack/react-query';
 import {Film, LoaderCircle} from 'lucide-react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {useState} from 'react';
 import {privateMediaUrl, type WorkspaceApiError} from '@/api/client';
 import {
   getGetProductionQueryKey, getListProductionsQueryKey, regenerateProduction,
   useGetConcept, useGetJob, useGetProduction,
-  type BrandRecord, type CaptionStyle, type ProductionRecord, type ProductionRegenerate,
-  type RenderJobRecord, type VideoPlan,
+  type BrandRecord, type ProductionRecord, type ProductionRegenerate, type RenderJobRecord,
 } from '@/api/generated/workspace';
 import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback';
 import {PageHead} from '@/components/shared/page-head';
-import {Field, JobBadge, Panel, Problem} from '@/components/shared/workflow';
+import {JobBadge, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {workspaceHref} from '@/features/brands/labels';
 import {isActive, pollJob, prettyStatus} from '@/lib/workflow';
-import {RenderPlayback} from './render-review';
-import {initialStyle} from './store';
+import {RenderHistory, RenderPlayback} from './render-review';
 
 const stageLabels: Record<string, string> = {
   QUEUED: 'Waiting to start',
@@ -120,6 +117,9 @@ export function ProductionReview({brand, productionId}: {brand: BrandRecord; pro
               </p>
               <div className="workflow-actions">
                 <Button asChild><a href={privateMediaUrl(output.download_url)}>Download MP4</a></Button>
+                {isCurrent && <Button variant="outline" asChild>
+                  <Link href={workspaceHref(brand.id, `captions/${render.spec_id}`)}>Edit captions</Link>
+                </Button>}
                 {isCurrent && render.inputs.template === 'TEXT_OVER_BROLL' && <Button variant="outline"
                   disabled={regenerate.isPending} onClick={() => regenerate.mutate({mode: 'ALTERNATIVE'})}>
                     Find another background
@@ -129,8 +129,7 @@ export function ProductionReview({brand, productionId}: {brand: BrandRecord; pro
                 <p className="text-muted-foreground" role="status">Requesting a new background…</p>}
               <Problem error={regenerate.error} />
             </Panel>}
-            {output && render && isCurrent && <Appearance key={render.id} video={render.inputs}
-              pending={regenerate.isPending} apply={request => regenerate.mutate(request)} />}
+            {render && <RenderHistory brandId={brand.id} job={render} />}
             {output && ideaUrl && <Link className="text-link" href={ideaUrl}>Edit and reapprove captions</Link>}
             {job.parent_id && <Link className="text-link" href={workspaceHref(brand.id, `productions/${job.parent_id}`)}>
               Previous video attempt
@@ -140,49 +139,4 @@ export function ProductionReview({brand, productionId}: {brand: BrandRecord; pro
       </>}
     </div>
   </>;
-}
-
-function Appearance({video, pending, apply}: {
-  video: VideoPlan; pending: boolean; apply: (request: ProductionRegenerate) => void;
-}) {
-  const [style, setStyle] = useState<Required<CaptionStyle>>({...initialStyle, ...video.style});
-  const [fit, setFit] = useState<NonNullable<VideoPlan['fit']>>(video.fit ?? 'cover');
-  const originalStyle = {...initialStyle, ...video.style};
-  const changed = (Object.keys(originalStyle) as (keyof CaptionStyle)[]).some(key => originalStyle[key] !== style[key])
-    || fit !== (video.fit ?? 'cover');
-
-  return <Panel title="Appearance">
-    <form className="workflow-form" onSubmit={event => {
-      event.preventDefault();
-      if (changed && !pending) apply({mode: 'APPEARANCE', changes: {style, fit}});
-    }}>
-      <Field label="Caption position">
-        <select value={style.position} disabled={pending} onChange={event =>
-          setStyle({...style, position: event.target.value as Required<CaptionStyle>['position']})}>
-          <option value="TOP">Top</option><option value="CENTER">Center</option><option value="BOTTOM">Bottom</option>
-        </select>
-      </Field>
-      <Field label="Font size">
-        <input type="range" min={44} max={76} value={style.font_size} disabled={pending}
-          onChange={event => setStyle({...style, font_size: Number(event.target.value)})} />
-      </Field>
-      <div className="workflow-actions">
-        <Field label="Text color">
-          <input type="color" value={style.color} disabled={pending}
-            onChange={event => setStyle({...style, color: event.target.value})} />
-        </Field>
-        <Field label="Caption backdrop">
-          <input type="color" value={style.backdrop} disabled={pending}
-            onChange={event => setStyle({...style, backdrop: event.target.value})} />
-        </Field>
-      </div>
-      <Field label="Background fit">
-        <select value={fit} disabled={pending} onChange={event =>
-          setFit(event.target.value as NonNullable<VideoPlan['fit']>)}>
-          <option value="cover">Fill frame</option><option value="contain">Show whole media</option>
-        </select>
-      </Field>
-      <Button type="submit" variant="outline" disabled={!changed || pending}>Apply changes and render again</Button>
-    </form>
-  </Panel>;
 }

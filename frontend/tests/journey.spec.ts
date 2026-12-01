@@ -5,17 +5,20 @@ import {expect, test, type Page} from '@playwright/test';
 import {fixturePassphrase} from '../playwright.config';
 
 function observeWorkflow(page: Page) {
-  const sideEffects = {extraction: 0, generation: 0, render: 0, production: 0, regenerate: 0};
+  const sideEffects = {extraction: 0, generation: 0, render: 0, production: 0, regenerate: 0, captionRender: 0, mediaSearch: 0};
   const browserErrors: string[] = [];
   page.on('pageerror', error => browserErrors.push(error.message));
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().includes('/api/backend/')) return;
+    if (!request.url().includes('/api/backend/')) return;
     const path = new URL(request.url()).pathname;
+    if (path.endsWith('/media/search')) sideEffects.mediaSearch++;
+    if (request.method() !== 'POST') return;
     if (path.endsWith('/extractions')) sideEffects.extraction++;
     if (path.endsWith('/generations')) sideEffects.generation++;
     if (path.endsWith('/renders')) sideEffects.render++;
     if (path.endsWith('/productions')) sideEffects.production++;
     if (path.endsWith('/regenerate')) sideEffects.regenerate++;
+    if (path.endsWith('/caption-render')) sideEffects.captionRender++;
   });
   return {sideEffects, browserErrors};
 }
@@ -152,7 +155,7 @@ test('the manual studio remains available for an approved concept', async ({page
   const artifact = testInfo.outputPath('focus-map-ad.mp4');
   await (await downloaded).saveAs(artifact);
   checkVideo(artifact, 5);
-  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 1, production: 0, regenerate: 0});
+  expect(sideEffects).toMatchObject({extraction: 1, generation: 1, render: 1, production: 0, regenerate: 0, captionRender: 0});
   expect(browserErrors).toEqual([]);
   await expect.poll(() => playback.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThan(0);
   await playback.evaluate(async (video: HTMLVideoElement) => {
@@ -180,10 +183,31 @@ async function readSavedVideo(page: Page) {
   const {payload} = await specResponse.json();
   const render = await renderResponse.json();
   expect(render).toMatchObject({status: 'SUCCEEDED', artifact: {metadata: {validated: true}}});
-  return {id: production.id, renderId: production.render_job_id, payload, diagnostics: production.diagnostics};
+  return {specId: production.video_spec_id, renderId: production.render_job_id, payload, diagnostics: production.diagnostics};
 }
 
-test('an approved idea automatically gets a playable 10-second ad and an appearance rerender', async ({page}, testInfo) => {
+/** Compare a unique caption background in a decoded frame with the browser label bounds. */
+function captionPixelBounds(file: string, x: number, y: number) {
+  const width = 1080, height = 1920;
+  const pixels = execFileSync('ffmpeg', [
+    '-v', 'error', '-ss', '0.5', '-i', file, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+  ], {maxBuffer: width * height * 4});
+  expect(pixels.length).toBe(width * height * 3);
+  let left = width, right = 0, top = height, bottom = 0;
+  for (let row = Math.max(0, Math.floor(y - 230)); row < Math.min(height, y + 230); row++) {
+    for (let col = Math.max(0, Math.floor(x - 465)); col < Math.min(width, x + 465); col++) {
+      const i = (row * width + col) * 3;
+      if (Math.abs(pixels[i] - 228) > 9 || Math.abs(pixels[i + 1] - 255) > 9 || Math.abs(pixels[i + 2] - 207) > 9) continue;
+      left = Math.min(left, col);
+      right = Math.max(right, col + 1);
+      top = Math.min(top, row);
+      bottom = Math.max(bottom, row + 1);
+    }
+  }
+  return {left, right, top, bottom};
+}
+
+test('an automatically rendered ad supports caption drag, touch and a same-media rerender', async ({page}, testInfo) => {
   test.setTimeout(540_000);
   const renderTimeout = 240_000;
   const {sideEffects, browserErrors} = observeWorkflow(page);
@@ -215,6 +239,7 @@ test('an approved idea automatically gets a playable 10-second ad and an appeara
   }));
   expect(original.payload.duration_frames).toBe(300);
   expect(original.payload.captions.map((caption: {text: string}) => caption.text)).toEqual([newCaption]);
+  expect(original.payload.caption_layout.layers[0].style.preset).toBe('SOCIAL_WHITE');
   expect(original.payload.brand_label).toBe('Focus Map');
   expect(original.payload.cta_overlay).toBe('Learn more');
   const playback = page.getByLabel('Rendered video');
@@ -232,26 +257,91 @@ test('an approved idea automatically gets a playable 10-second ad and an appeara
   await (await firstDownload).saveAs(artifact);
   checkVideo(artifact, 10);
 
-  const position = page.getByLabel('Caption position');
-  const newPosition = original.payload.style.position === 'TOP' ? 'BOTTOM' : 'TOP';
-  await position.selectOption(newPosition);
-  await page.getByRole('button', {name: 'Apply changes and render again'}).click();
+  const mediaSearchesBefore = sideEffects.mediaSearch;
+  await page.getByRole('link', {name: 'Edit captions'}).click();
+  await expect(page).toHaveURL(/\/captions\/[a-f0-9-]{36}$/);
+  const editorUrl = page.url();
+  const canvas = page.getByRole('group', {name: /^Video canvas/});
+  const caption = canvas.locator('[data-caption-layer="caption-001"]');
+  await expect(caption).toHaveCSS('font-family', /Adjacent TikTok Sans/);
+  const loadedWeights = await page.evaluate(() => Promise.all([400, 600, 700, 800].map(async weight => {
+    const faces = await document.fonts.load(`${weight} 64px "Adjacent TikTok Sans"`, 'Caption');
+    return faces.filter(face => face.status === 'loaded').map(face => face.weight);
+  })));
+  expect(loadedWeights).toEqual([['400'], ['600'], ['700'], ['800']]);
+  const startingBox = (await caption.boundingBox())!;
+  const start = {x: startingBox.x + startingBox.width / 2, y: startingBox.y + startingBox.height / 2};
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 26, start.y + 93, {steps: 12});
+  await page.mouse.up();
+  await expect.poll(async () => (await caption.boundingBox())!.y - startingBox.y).toBeGreaterThan(85);
+  await expect.poll(async () => (await caption.boundingBox())!.x - startingBox.x).toBeGreaterThan(20);
+  const dragged = (await caption.boundingBox())!;
+  await canvas.press('Shift+ArrowDown');
+  await expect.poll(async () => (await caption.boundingBox())!.y - dragged.y).toBeGreaterThan(8);
+
+  await page.setViewportSize({width: 400, height: 844});
+  const touchBox = (await caption.boundingBox())!;
+  const touch = {x: touchBox.x + touchBox.width / 2, y: touchBox.y + touchBox.height / 2};
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', {enabled: true});
+  await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [touch]});
+  await session.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: touch.x - 20, y: touch.y + 28}]});
+  await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await session.detach();
+  await expect.poll(async () => (await caption.boundingBox())!.y - touchBox.y).toBeGreaterThan(20);
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.getByLabel('Font family').selectOption('PUBLIC_SANS');
+  await page.getByLabel('Font weight').selectOption('800');
+  await page.getByLabel('Font size').press('End');
+  await page.getByLabel('Background color').fill('#e4ffcf');
+  await page.getByLabel('Text color').fill('#192840');
+  await expect(caption).toHaveCSS('font-family', /Adjacent Public Sans/);
+  await expect(caption).toHaveCSS('font-weight', '800');
+  await expect(caption).toHaveCSS('font-size', '96px');
+  await expect(caption).toHaveCSS('color', 'rgb(25, 40, 64)');
+  expect(sideEffects).toMatchObject({captionRender: 0, production: 1, regenerate: 0, mediaSearch: mediaSearchesBefore});
+  const preview = (await caption.boundingBox())!;
+  const bounds = (await canvas.boundingBox())!;
+  const expected = {
+    left: (preview.x - bounds.x) / bounds.width * 1080,
+    right: (preview.x + preview.width - bounds.x) / bounds.width * 1080,
+    top: (preview.y - bounds.y) / bounds.height * 1920,
+    bottom: (preview.y + preview.height - bounds.y) / bounds.height * 1920,
+  };
+  await page.screenshot({path: testInfo.outputPath('caption-editor.png')});
+  await page.getByRole('button', {name: 'Apply changes and render'}).click();
   await expect(page).not.toHaveURL(productionUrl);
-  await expect(page).toHaveURL(/\/productions\/[a-f0-9-]{36}$/);
+  await expect(page).toHaveURL(/\/videos\/[a-f0-9-]{36}$/);
+  const updatedRenderId = new URL(page.url()).pathname.split('/').at(-1);
+  expect(updatedRenderId).not.toBe(original.renderId);
   await expect(page.getByRole('heading', {name: 'Your video is ready'})).toBeVisible({timeout: renderTimeout});
-  const updated = await readSavedVideo(page);
-  expect(updated.id).not.toBe(original.id);
-  expect(updated.renderId).not.toBe(original.renderId);
-  expect(updated.diagnostics.media_searches).toBeUndefined();
-  expect(updated.payload.background).toEqual(original.payload.background);
-  expect(updated.payload.captions).toEqual(original.payload.captions);
-  expect(updated.payload.style.position).toBe(newPosition);
+  const {payload: updated, revision} = await (await page.request.get(`/api/backend/v1/video-specs/${original.specId}`)).json();
+  expect(revision).toBe(2);
+  expect(updated.background).toEqual(original.payload.background);
+  expect(updated.captions).toEqual(original.payload.captions);
+  expect(updated.caption_layout.layers[0].style).toMatchObject({
+    font_family: 'PUBLIC_SANS', font_weight: 800, font_size: 96, background: '#e4ffcf',
+  });
+  await expect(page.getByRole('link', {name: 'Version 1 · Ready'})).toBeVisible();
   const secondDownload = page.waitForEvent('download');
   await page.getByRole('link', {name: 'Download MP4'}).click();
   const customized = testInfo.outputPath('automatic-ad-customized.mp4');
   await (await secondDownload).saveAs(customized);
   checkVideo(customized, 10);
+  const position = updated.caption_layout.layers[0].position;
+  const rendered = captionPixelBounds(customized, position.x * 1080, position.y * 1920);
+  for (const side of ['top', 'left', 'bottom', 'right'] as const) {
+    expect(Math.abs(rendered[side] - expected[side])).toBeLessThan(8);
+  }
   await page.screenshot({path: testInfo.outputPath('automatic-ready.png')});
-  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 0, production: 1, regenerate: 1});
+  await page.goto(editorUrl);
+  await page.reload();
+  await expect(caption).toHaveCSS('font-family', /Adjacent Public Sans/);
+  await expect.poll(async () => (await caption.boundingBox())!.x).toBeCloseTo(preview.x, 0);
+  await expect.poll(async () => (await caption.boundingBox())!.y).toBeCloseTo(preview.y, 0);
+  expect(sideEffects).toEqual({extraction: 1, generation: 1, render: 0, production: 1, regenerate: 0,
+    captionRender: 1, mediaSearch: mediaSearchesBefore});
   expect(browserErrors).toEqual([]);
 });

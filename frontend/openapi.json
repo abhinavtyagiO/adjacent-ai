@@ -1105,6 +1105,258 @@
         "title": "CaptionGrounding",
         "type": "object"
       },
+      "CaptionLayer": {
+        "additionalProperties": false,
+        "description": "A stable reference to one caption in the frozen approved track.",
+        "properties": {
+          "anchor": {
+            "const": "CENTER",
+            "default": "CENTER",
+            "title": "Anchor",
+            "type": "string"
+          },
+          "end_frame": {
+            "maximum": 1800.0,
+            "minimum": 1.0,
+            "title": "End Frame",
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^caption-00[1-4]$",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/CaptionPosition"
+          },
+          "start_frame": {
+            "maximum": 1799.0,
+            "minimum": 0.0,
+            "title": "Start Frame",
+            "type": "integer"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CaptionLayerStyle"
+          },
+          "type": {
+            "const": "TEXT",
+            "default": "TEXT",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "start_frame",
+          "end_frame",
+          "position"
+        ],
+        "title": "CaptionLayer",
+        "type": "object"
+      },
+      "CaptionLayerStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "alignment": {
+            "default": "CENTER",
+            "enum": [
+              "LEFT",
+              "CENTER",
+              "RIGHT"
+            ],
+            "title": "Alignment",
+            "type": "string"
+          },
+          "background": {
+            "default": "#FFFFFF",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Background",
+            "type": "string"
+          },
+          "background_enabled": {
+            "default": true,
+            "title": "Background Enabled",
+            "type": "boolean"
+          },
+          "border_radius": {
+            "default": 20,
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Border Radius",
+            "type": "integer"
+          },
+          "color": {
+            "default": "#111111",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "font_family": {
+            "default": "TIKTOK_SANS",
+            "enum": [
+              "TIKTOK_SANS",
+              "PUBLIC_SANS",
+              "ARIAL"
+            ],
+            "title": "Font Family",
+            "type": "string"
+          },
+          "font_size": {
+            "default": 64,
+            "maximum": 96.0,
+            "minimum": 32.0,
+            "title": "Font Size",
+            "type": "integer"
+          },
+          "font_weight": {
+            "default": 700,
+            "enum": [
+              400,
+              600,
+              700,
+              800
+            ],
+            "title": "Font Weight",
+            "type": "integer"
+          },
+          "line_height": {
+            "default": 1.2,
+            "maximum": 1.5,
+            "minimum": 1.05,
+            "title": "Line Height",
+            "type": "number"
+          },
+          "max_width": {
+            "default": 0.85,
+            "maximum": 0.94,
+            "minimum": 0.4,
+            "title": "Max Width",
+            "type": "number"
+          },
+          "preset": {
+            "default": "SOCIAL_WHITE",
+            "enum": [
+              "SOCIAL_WHITE",
+              "SOCIAL_OUTLINE",
+              "SOCIAL_DARK",
+              "LEGACY"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "stroke_color": {
+            "default": "#101010",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Stroke Color",
+            "type": "string"
+          },
+          "stroke_width": {
+            "default": 0,
+            "maximum": 8.0,
+            "minimum": 0.0,
+            "title": "Stroke Width",
+            "type": "integer"
+          }
+        },
+        "title": "CaptionLayerStyle",
+        "type": "object"
+      },
+      "CaptionLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/CaptionLayer"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Layers",
+            "type": "array"
+          },
+          "timing": {
+            "default": "APPROVED",
+            "enum": [
+              "APPROVED",
+              "CUSTOM"
+            ],
+            "title": "Timing",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "layers"
+        ],
+        "title": "CaptionLayout",
+        "type": "object"
+      },
+      "CaptionPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "CaptionPosition",
+        "type": "object"
+      },
+      "CaptionRenderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_timing_changes": {
+            "default": false,
+            "title": "Confirm Timing Changes",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cover",
+                  "contain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/CaptionLayout"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "layout"
+        ],
+        "title": "CaptionRenderRequest",
+        "type": "object"
+      },
       "CaptionStyle": {
         "additionalProperties": false,
         "properties": {
@@ -3728,6 +3980,18 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "source_render_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Render Id"
           }
         },
         "required": [
@@ -5122,6 +5386,16 @@
             "title": "Campaign Revision",
             "type": "integer"
           },
+          "caption_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptionLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "caption_treatment": {
             "enum": [
               "SINGLE_CAPTION",
@@ -5217,8 +5491,11 @@
             "type": "array"
           },
           "renderer_version": {
-            "const": "1.0.0",
             "default": "1.0.0",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
+            ],
             "title": "Renderer Version",
             "type": "string"
           },
@@ -9436,6 +9713,77 @@
           }
         },
         "summary": "Update Spec",
+        "tags": [
+          "Video",
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/video-specs/{spec_id}/caption-render": {
+      "post": {
+        "description": "Render a new layout of the same caption copy and frozen media.",
+        "operationId": "render_captions_v1_video_specs__spec_id__caption_render_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spec_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptionRenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderJobRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Captions",
         "tags": [
           "Video",
           "workspace-workflow"

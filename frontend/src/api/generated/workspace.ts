@@ -1287,6 +1287,136 @@ export interface AssetRef {
   render_hash: string;
 }
 
+export interface CaptionPosition {
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  x: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  y: number;
+}
+
+export type CaptionLayerStyleAlignment = typeof CaptionLayerStyleAlignment[keyof typeof CaptionLayerStyleAlignment];
+
+
+export const CaptionLayerStyleAlignment = {
+  LEFT: 'LEFT',
+  CENTER: 'CENTER',
+  RIGHT: 'RIGHT',
+} as const;
+
+export type CaptionLayerStyleFontFamily = typeof CaptionLayerStyleFontFamily[keyof typeof CaptionLayerStyleFontFamily];
+
+
+export const CaptionLayerStyleFontFamily = {
+  TIKTOK_SANS: 'TIKTOK_SANS',
+  PUBLIC_SANS: 'PUBLIC_SANS',
+  ARIAL: 'ARIAL',
+} as const;
+
+export type CaptionLayerStyleFontWeight = typeof CaptionLayerStyleFontWeight[keyof typeof CaptionLayerStyleFontWeight];
+
+
+export const CaptionLayerStyleFontWeight = {
+  NUMBER_400: 400,
+  NUMBER_600: 600,
+  NUMBER_700: 700,
+  NUMBER_800: 800,
+} as const;
+
+export type CaptionLayerStylePreset = typeof CaptionLayerStylePreset[keyof typeof CaptionLayerStylePreset];
+
+
+export const CaptionLayerStylePreset = {
+  SOCIAL_WHITE: 'SOCIAL_WHITE',
+  SOCIAL_OUTLINE: 'SOCIAL_OUTLINE',
+  SOCIAL_DARK: 'SOCIAL_DARK',
+  LEGACY: 'LEGACY',
+} as const;
+
+export interface CaptionLayerStyle {
+  alignment?: CaptionLayerStyleAlignment;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  background?: string;
+  background_enabled?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 64
+     */
+  border_radius?: number;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  color?: string;
+  font_family?: CaptionLayerStyleFontFamily;
+  /**
+     * @minimum 32
+     * @maximum 96
+     */
+  font_size?: number;
+  font_weight?: CaptionLayerStyleFontWeight;
+  /**
+     * @minimum 1.05
+     * @maximum 1.5
+     */
+  line_height?: number;
+  /**
+     * @minimum 0.4
+     * @maximum 0.94
+     */
+  max_width?: number;
+  preset?: CaptionLayerStylePreset;
+  /** @pattern ^#[0-9a-fA-F]{6}$ */
+  stroke_color?: string;
+  /**
+     * @minimum 0
+     * @maximum 8
+     */
+  stroke_width?: number;
+}
+
+/**
+ * A stable reference to one caption in the frozen approved track.
+ */
+export interface CaptionLayer {
+  anchor?: 'CENTER';
+  /**
+     * @minimum 1
+     * @maximum 1800
+     */
+  end_frame: number;
+  /** @pattern ^caption-00[1-4]$ */
+  id: string;
+  position: CaptionPosition;
+  /**
+     * @minimum 0
+     * @maximum 1799
+     */
+  start_frame: number;
+  style?: CaptionLayerStyle;
+  type?: 'TEXT';
+}
+
+export type CaptionLayoutTiming = typeof CaptionLayoutTiming[keyof typeof CaptionLayoutTiming];
+
+
+export const CaptionLayoutTiming = {
+  APPROVED: 'APPROVED',
+  CUSTOM: 'CUSTOM',
+} as const;
+
+export interface CaptionLayout {
+  /**
+     * @minItems 1
+     * @maxItems 4
+     */
+  layers: CaptionLayer[];
+  timing?: CaptionLayoutTiming;
+  version?: 1;
+}
+
 export type VideoPlanCaptionTreatment = typeof VideoPlanCaptionTreatment[keyof typeof VideoPlanCaptionTreatment];
 
 
@@ -1323,6 +1453,14 @@ export interface ProductScene {
   start_frame: number;
 }
 
+export type VideoPlanRendererVersion = typeof VideoPlanRendererVersion[keyof typeof VideoPlanRendererVersion];
+
+
+export const VideoPlanRendererVersion = {
+  '100': '1.0.0',
+  '110': '1.1.0',
+} as const;
+
 export type VideoPlanTemplate = typeof VideoPlanTemplate[keyof typeof VideoPlanTemplate];
 
 
@@ -1339,6 +1477,7 @@ export interface VideoPlan {
   campaign_id: string;
   /** @minimum 1 */
   campaign_revision: number;
+  caption_layout?: CaptionLayout | null;
   caption_treatment: VideoPlanCaptionTreatment;
   /**
      * @minItems 1
@@ -1362,7 +1501,7 @@ export interface VideoPlan {
   pixel_format?: 'yuv420p';
   /** @maxItems 5 */
   products?: ProductScene[];
-  renderer_version?: '1.0.0';
+  renderer_version?: VideoPlanRendererVersion;
   schema_version?: 1;
   style?: CaptionStyle;
   template: VideoPlanTemplate;
@@ -1403,6 +1542,7 @@ export interface AppearanceChanges {
 export interface ProductionRegenerate {
   changes?: AppearanceChanges | null;
   mode: ProductionRegenerateMode;
+  source_render_id?: string | null;
 }
 
 export type RenderJobRecordDiagnostics = { [key: string]: unknown };
@@ -1472,6 +1612,22 @@ export interface VideoSpecPatch {
   confirm_media_use?: boolean;
   /** @minimum 1 */
   expected_revision: number;
+}
+
+export type CaptionRenderRequestFit = typeof CaptionRenderRequestFit[keyof typeof CaptionRenderRequestFit] | null;
+
+
+export const CaptionRenderRequestFit = {
+  cover: 'cover',
+  contain: 'contain',
+} as const;
+
+export interface CaptionRenderRequest {
+  confirm_timing_changes?: boolean;
+  /** @minimum 1 */
+  expected_revision: number;
+  fit?: CaptionRenderRequestFit;
+  layout: CaptionLayout;
 }
 
 export interface RenderRequest {
@@ -5730,6 +5886,83 @@ export const useUpdateSpec = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getUpdateSpecMutationOptions(options), queryClient);
+    }
+
+export const getRenderCaptionsUrl = (specId: string,) => {
+
+
+
+
+  return `/v1/video-specs/${specId}/caption-render`
+}
+
+/**
+ * Render a new layout of the same caption copy and frozen media.
+ * @summary Render Captions
+ */
+export const renderCaptions = async (specId: string,
+    captionRenderRequest: CaptionRenderRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<RenderJobRecord> => {
+
+  return gatewayFetch<RenderJobRecord>(getRenderCaptionsUrl(specId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(captionRenderRequest)
+  }
+);}
+
+
+
+
+
+export const getRenderCaptionsMutationKey = () => ['renderCaptions'] as const;
+
+export const getRenderCaptionsMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext> => {
+
+const mutationKey = getRenderCaptionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renderCaptions>>, RenderCaptionsMutationVariables> = (props) => {
+          const {specId,data} = props ?? {};
+
+          return  renderCaptions(specId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenderCaptionsMutationResult = NonNullable<Awaited<ReturnType<typeof renderCaptions>>>
+    export type RenderCaptionsMutationBody = CaptionRenderRequest
+    export type RenderCaptionsMutationError = HTTPValidationError
+    export type RenderCaptionsMutationVariables = {specId: string;data: CaptionRenderRequest}
+
+    /**
+ * Render a new layout of the same caption copy and frozen media.
+ * @summary Render Captions
+ */
+export const useRenderCaptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderCaptions>>, TError,RenderCaptionsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renderCaptions>>,
+        TError,
+        RenderCaptionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenderCaptionsMutationOptions(options), queryClient);
     }
 
 export const getEnqueueUrl = (specId: string,) => {

@@ -16,7 +16,7 @@ from app.db import session_factory
 from app.errors import DomainError
 from app.models import now
 from app.video.models import ProductionJob, RenderJob, VideoArtifact
-from app.video.schemas import CreateVideoSpec, DisplayOptions, VideoPlan
+from app.video.schemas import CaptionLayout, CreateVideoSpec, DisplayOptions, VideoPlan
 from app.video.service import VideoService, compile_captions
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ class ProductionService:
                 "changes": {},
                 "excluded_assets": [],
                 "reuse_plan": None,
+                "social_default": True,
                 "media_authorization": {
                     "confirmed_at": now().isoformat(),
                     "scope": "AUTHORIZED_LIBRARY_AND_LICENSED_PIXABAY_FOR_APPROVED_CONCEPT",
@@ -153,16 +154,27 @@ class ProductionService:
             request.changes.model_dump(mode="json", exclude_none=True) if request.changes else {}
         )
         plan = None
-        if previous.render_job_id:
-            render = require(self.session, RenderJob, previous.render_job_id)
+        render_id = request.source_render_id or previous.render_job_id
+        if render_id:
+            render = require(self.session, RenderJob, render_id)
+            if request.source_render_id:
+                if render.spec_id != previous.video_spec_id or render.status != "SUCCEEDED":
+                    raise DomainError("INVALID_SOURCE_RENDER", "Choose a saved video version", 409)
+                inputs["changes"]["source_render_id"] = str(render.id)
             plan = VideoPlan.model_validate(render.inputs)
             inputs["options"] = plan.model_dump(
                 mode="json", include=set(DisplayOptions.model_fields)
             )
             inputs["reuse_plan"] = render.inputs
+            inputs["caption_layout"] = render.inputs.get("caption_layout")
+            inputs["social_default"] = False
         if request.mode == "APPEARANCE":
             if plan is None:
                 raise DomainError("PRODUCTION_NOT_READY", "The previous video is unavailable", 409)
+            if plan.caption_layout and "style" in inputs["changes"]:
+                raise DomainError(
+                    "CAPTION_EDITOR_REQUIRED", "Use the caption editor for this video", 422
+                )
             inputs["options"] = {**inputs["options"], **inputs["changes"]}
         if request.mode == "ALTERNATIVE":
             if not plan or not plan.background:
@@ -351,6 +363,10 @@ class ProductionWorker:
                         confirm_media_use=True,  # Recorded authorization checked above.
                     ),
                     commit=False,
+                    social_default=inputs.get("social_default", False),
+                    layout=CaptionLayout.model_validate(inputs["caption_layout"])
+                    if inputs.get("caption_layout")
+                    else None,
                 )
                 render = video.enqueue(spec.id, spec.revision, commit=False)
                 job.video_spec_id, job.render_job_id = spec.id, render.id
