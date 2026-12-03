@@ -180,7 +180,7 @@ class AnalysisService:
             analysis_id=row.id, revision=version, updated_at=updated_at, **data.model_dump()
         )
 
-    def correct(self, asset, analysis_id, request):
+    def correct(self, asset, analysis_id, request, *, commit=True):
         """Save a new text-only revision. A concurrent writer must fetch the latest again."""
         row = self.find(asset, analysis_id, lock=True)
         if row.transcript_revision is None:
@@ -215,5 +215,8 @@ class AnalysisService:
                 changes={**(previous.changes if previous else {}), **changes},
             )
         )
-        self.session.commit()
+        if commit:
+            self.session.commit()
+        else:
+            self.session.flush()
         return self.transcript(asset, row, machine=machine)

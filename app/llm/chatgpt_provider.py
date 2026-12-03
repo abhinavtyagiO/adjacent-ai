@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from base64 import b64encode
 
 import httpx
 from openai.lib._pydantic import to_strict_json_schema
@@ -54,8 +55,20 @@ class ChatGPTProvider(StructuredResponsesProvider):
         provider.model = fact
         return provider
 
+    async def request_structured_images(
+        self, payload, response_type, prompt, stage, model, effort, max_output_tokens, images
+    ):
+        """Use inline, bounded frame bytes with the same streaming and usage controls."""
+        if not 1 <= len(images) <= 12 or any(
+            not photo.startswith(b"\xff\xd8") or len(photo) > 128 * 1024 for _, photo in images
+        ):
+            raise DomainError("LLM_IMAGE_BUDGET", "Supply up to twelve bounded JPEG frames")
+        return await self._request(
+            payload, response_type, prompt, stage, model, effort, max_output_tokens, images=images
+        )
+
     async def _request(
-        self, payload, response_type, prompt, stage, model, effort, max_output_tokens
+        self, payload, response_type, prompt, stage, model, effort, max_output_tokens, *, images=()
     ):
         local_only(self.settings)
         if not self.account_id:
@@ -71,19 +84,40 @@ class ChatGPTProvider(StructuredResponsesProvider):
             )
         token = await self.service.access_token(self.account_id)
         reservation = (
-            len(json.dumps(payload))
-            + len(prompt)
-            + len(json.dumps(response_type.model_json_schema()))
-        ) // 3 + max_output_tokens
+            (
+                len(json.dumps(payload))
+                + len(prompt)
+                + len(json.dumps(response_type.model_json_schema()))
+            )
+            // 3
+            + max_output_tokens
+            + len(images) * 1024
+        )
         if (
             sum(r["budget_tokens"] for r in self.usage_records) + reservation
             > self.settings.llm_max_total_tokens
         ):
             raise DomainError("LLM_BUDGET", "Pipeline token budget exhausted")
+        content = json.dumps(payload, ensure_ascii=False)
+        if images:
+            parts = [{"type": "input_text", "text": content}]
+            for label, photo in images:
+                parts.extend(
+                    (
+                        {"type": "input_text", "text": label},
+                        {
+                            "type": "input_image",
+                            "detail": "low",
+                            "image_url": "data:image/jpeg;base64,"
+                            + b64encode(photo).decode("ascii"),
+                        },
+                    )
+                )
+            content = parts
         body = {
             "model": model,
             "instructions": prompt,
-            "input": [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            "input": [{"role": "user", "content": content}],
             "text": {
                 "format": {
                     "type": "json_schema",
@@ -115,6 +149,11 @@ class ChatGPTProvider(StructuredResponsesProvider):
             "time_to_first_output_text_seconds": None,
             "stream_outcome": "FAILED",
         }
+        if images:
+            record.update(
+                image_count=len(images), image_bytes=sum(len(photo) for _, photo in images)
+            )
+        started = time.monotonic()
         started = time.monotonic()
         try:
             async with asyncio.timeout(self.settings.stage_timeout(stage)):

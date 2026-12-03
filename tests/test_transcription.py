@@ -176,14 +176,6 @@ class FakeDecoder:
         ), {"decode_seconds": 0.01}
 
 
-@pytest.fixture
-def transcription_client(factory, client, monkeypatch, tmp_path):
-    monkeypatch.setenv("API_ACCESS_TOKEN", "transcription-test")
-    monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path / "storage"))
-    get_settings.cache_clear()
-    return client
-
-
 def brand(client, name):
     response = client.post(
         "/v1/brands", json={"website_url": f"https://{name}.example/"}, headers=AUTH

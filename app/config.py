@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     transcription_vad_filter: bool = True
     transcription_timeout_seconds: int = Field(180, ge=5, le=900)
 
+    media_understanding_enabled: bool = False
+    media_understanding_model: str = Field("gpt-6.1-terra", min_length=1, max_length=100)
+    media_understanding_timeout_seconds: int = Field(90, ge=10, le=180)
+
     database_url: str = "postgresql+psycopg://brand:brand@localhost:5432/brand_intelligence"
     extraction_mode: Literal["draft_first", "strict"] = "draft_first"
     app_build_revision: str = ""

@@ -683,3 +683,45 @@ async def test_expired_oauth_state_is_rejected_without_exchanging_code(chatgpt):
     with pytest.raises(DomainError):
         await chatgpt.service.callback(state, cookie, "code", chatgpt.issued)
     assert not chatgpt.calls
+
+
+async def test_image_content_uses_bounded_existing_chatgpt_transport(chatgpt):
+    provider, _ = await chatgpt.provider()
+    picture = b"\xff\xd8image-fixture\xff\xd9"
+    with pytest.raises(DomainError) as error:
+        await provider.request_structured_images(
+            {},
+            MarketingResult,
+            "test",
+            "media_vision",
+            "account-model",
+            "low",
+            2000,
+            [("f001 at 0 ms", picture)] * 13,
+        )
+    assert error.value.code == "LLM_IMAGE_BUDGET"
+    assert not [row for row in chatgpt.calls if row.url.path == "/v1/responses"]
+    await provider.request_structured_images(
+        {"speech": [{"id": 1, "text": "test words"}]},
+        MarketingResult,
+        "test",
+        "media_moments",
+        "account-model",
+        "low",
+        2000,
+        [("f001 at 0 ms", picture)],
+    )
+    calls = [row for row in chatgpt.calls if row.url.path == "/v1/responses"]
+    assert len(calls) == 1
+    body = json.loads(calls[0].content)
+    content = body["input"][0]["content"]
+    assert content[1]["text"] == "f001 at 0 ms"
+    assert json.loads(content[0]["text"])["speech"][0]["text"] == "test words"
+    assert content[2] == {
+        "type": "input_image",
+        "detail": "low",
+        "image_url": "data:image/jpeg;base64," + base64.b64encode(picture).decode(),
+    }
+    assert body["stream"] and body["store"] is False and "max_output_tokens" not in body
+    assert provider.usage_records[0]["image_count"] == 1
+    assert provider.usage_records[0]["billing_source"] == "chatgpt_plan"

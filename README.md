@@ -26,7 +26,8 @@ The [caption editor guide](docs/caption-editor.md) covers editing captions on fi
 videos, applying a new render and testing the preview against the exported frames.
 
 Use the [media transcription guide](docs/media-transcription.md) to transcribe original
-video uploads locally and review or correct their timed dialogue.
+video uploads locally and review or correct their timed dialogue. The [media understanding
+guide](docs/media-understanding.md) covers timed frame evidence and searchable moments.
 
 ## Quick start with Docker Compose
 
