@@ -56,13 +56,19 @@ class VideoService:
         self.storage = storage if storage is not None else LocalStorage(settings.media_storage_path)
         self.processor = MediaProcessor(settings.media_process_timeout_seconds)
 
-    def ingest(self, brand_id, path, purpose, description, tags, source=None):
+    def ingest(
+        self, brand_id, path, purpose, description, tags, source=None, *, private_reference=False
+    ):
         """Inspect and store a locally staged file. Reuse only within the same brand and rights."""
         require(self.session, Brand, brand_id)
         if not 0 < path.stat().st_size <= self.settings.media_max_bytes:
             raise DomainError("MEDIA_SIZE", "The file is empty or exceeds the upload limit", 413)
         content_hash = sha256(path)
-        origin = source or {"source_type": "UPLOAD", "provider": None, "source_identity": ""}
+        origin = source or {
+            "source_type": "UPLOAD",
+            "provider": None,
+            "source_identity": "private-reference" if private_reference else "",
+        }
         statement = select(MediaAsset).where(
             MediaAsset.brand_id == brand_id,
             MediaAsset.content_hash == content_hash,
@@ -106,7 +112,9 @@ class VideoService:
                     "description": description,
                     "tags": tags,
                     "ownership_scope": str(brand_id),
-                    "usage_permission": "CAMPAIGN_RENDER",
+                    "usage_permission": "PRIVATE_REFERENCE"
+                    if private_reference
+                    else "CAMPAIGN_RENDER",
                     "render_hash": sha256(derivative) if derivative else content_hash,
                 },
             )

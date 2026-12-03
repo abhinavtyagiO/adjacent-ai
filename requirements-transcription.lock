@@ -1,0 +1,18 @@
+# Optional worker packages, tested with requirements.lock on Python 3.12.
+av==19.0.2
+ctranslate2==4.7.1
+faster-whisper==1.2.1
+filelock==4.3.2
+flatbuffers==25.12.19
+fsspec==2026.9.0
+hf-xet==1.8.0
+httpcore2==2.17.0
+httpx2==2.17.0
+huggingface-hub==2.5.0
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.3
+protobuf==7.36.2
+setuptools==84.2.1
+tokenizers==0.23.3
+truststore==0.10.5

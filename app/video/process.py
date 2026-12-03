@@ -70,9 +70,10 @@ class MediaProcessor:
                 "-show_streams",
                 "-show_format",
                 "-show_entries",
-                "stream=codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,"
-                "sample_aspect_ratio,duration:stream_side_data=rotation:format=format_name,duration:"
-                "stream_disposition=attached_pic:format_tags=major_brand",
+                "stream=index,codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,"
+                "sample_aspect_ratio,duration,start_time,start_pts,time_base:stream_tags=language:"
+                "stream_side_data=rotation:format=format_name,duration:"
+                "stream_disposition=attached_pic,default:format_tags=major_brand",
                 "-of",
                 "json",
                 str(path),
@@ -86,7 +87,7 @@ class MediaProcessor:
         except ValueError as exc:
             raise DomainError("INVALID_MEDIA", "Media metadata could not be read", 422) from exc
 
-    def ffmpeg(self, path, *args, code="INVALID_MEDIA"):
+    def ffmpeg(self, path, *args, code="INVALID_MEDIA", copy_timestamps=False):
         run_local(
             [
                 "ffmpeg",
@@ -99,6 +100,7 @@ class MediaProcessor:
                 "-filter_threads",
                 "2",
                 *INPUT,
+                *(["-copyts"] if copy_timestamps else []),
                 "-i",
                 str(path),
                 *map(str, args),

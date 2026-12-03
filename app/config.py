@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 from app.crawling.policy import DEFAULT_LIMITS
+from app.transcription.schemas import MODEL_REVISION
 
 
 class Settings(BaseSettings):
@@ -22,6 +23,17 @@ class Settings(BaseSettings):
     render_browser_executable: Path | None = None
     render_concurrency: int = Field(2, ge=1, le=4)
     production_lease_seconds: int = Field(420, ge=60, le=1800)
+
+    transcription_model_dir: Path = Path(".local/models/faster-whisper-small")
+    transcription_model_name: str = Field("small", min_length=1, max_length=100)
+    transcription_model_revision: str = Field(MODEL_REVISION, min_length=1, max_length=100)
+    transcription_device: Literal["cpu", "cuda"] = "cpu"
+    transcription_compute_type: Literal["int8", "float32", "float16", "int8_float16"] = "int8"
+    transcription_cpu_threads: int = Field(2, ge=1, le=16)
+    transcription_beam_size: int = Field(5, ge=1, le=10)
+    transcription_word_timestamps: bool = True
+    transcription_vad_filter: bool = True
+    transcription_timeout_seconds: int = Field(180, ge=5, le=900)
 
     database_url: str = "postgresql+psycopg://brand:brand@localhost:5432/brand_intelligence"
     extraction_mode: Literal["draft_first", "strict"] = "draft_first"

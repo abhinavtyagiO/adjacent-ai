@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS app-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv/app
 COPY pyproject.toml requirements.lock ./
@@ -17,3 +17,14 @@ LABEL org.opencontainers.image.revision=${APP_BUILD_REVISION}
 USER app
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+
+# Add speech dependencies only to this optional worker image.
+FROM app-base AS transcription
+USER root
+COPY requirements-transcription.lock ./
+RUN pip install --no-cache-dir -c requirements.lock -r requirements-transcription.lock
+ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+USER app
+CMD ["python", "-m", "app.transcription.worker"]
+
+FROM app-base AS api

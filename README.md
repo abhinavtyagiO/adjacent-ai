@@ -25,6 +25,9 @@ in a local workspace. Use the [frontend setup guide](docs/phase2c.md) to run it.
 The [caption editor guide](docs/caption-editor.md) covers editing captions on finished
 videos, applying a new render and testing the preview against the exported frames.
 
+Use the [media transcription guide](docs/media-transcription.md) to transcribe original
+video uploads locally and review or correct their timed dialogue.
+
 ## Quick start with Docker Compose
 
 Requires Docker with Compose v2.24+ (for the optional private environment file).
