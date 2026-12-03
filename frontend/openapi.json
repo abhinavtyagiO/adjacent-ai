@@ -1,6 +1,220 @@
 {
   "components": {
     "schemas": {
+      "AnalysisRecord": {
+        "additionalProperties": false,
+        "description": "Status and provenance without dialogue text, storage paths or lease credentials.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cache_hit": {
+            "title": "Cache Hit",
+            "type": "boolean"
+          },
+          "config": {
+            "$ref": "#/components/schemas/TranscriptionConfig"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diagnostics": {
+            "additionalProperties": true,
+            "title": "Diagnostics",
+            "type": "object"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TRANSCRIBED",
+                  "NO_AUDIO",
+                  "NO_RELIABLE_SPEECH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "permissions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "object"
+          },
+          "requested_stream_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Stream Index"
+          },
+          "source_hash": {
+            "title": "Source Hash",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transcript_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript Revision"
+          }
+        },
+        "required": [
+          "id",
+          "asset_id",
+          "source_hash",
+          "status",
+          "requested_stream_index",
+          "config",
+          "permissions",
+          "outcome",
+          "audio",
+          "transcript_revision",
+          "cache_hit",
+          "diagnostics",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AnalysisRecord",
+        "type": "object"
+      },
+      "AnalysisRequest": {
+        "additionalProperties": false,
+        "description": "Choose a track and explicitly allow the two private uses required for transcription.",
+        "properties": {
+          "allow_audio_analysis": {
+            "title": "Allow Audio Analysis",
+            "type": "boolean"
+          },
+          "allow_dialogue_storage": {
+            "title": "Allow Dialogue Storage",
+            "type": "boolean"
+          },
+          "language_hint": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Hint"
+          },
+          "stream_index": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Index"
+          },
+          "word_timestamps": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Timestamps"
+          }
+        },
+        "required": [
+          "allow_audio_analysis",
+          "allow_dialogue_storage"
+        ],
+        "title": "AnalysisRequest",
+        "type": "object"
+      },
       "AppearanceChanges": {
         "additionalProperties": false,
         "properties": {
@@ -198,6 +412,52 @@
           }
         },
         "title": "Audiences",
+        "type": "object"
+      },
+      "AudioTrack": {
+        "additionalProperties": false,
+        "description": "Identify one original stream and its signed offset from the first video timestamp.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "language_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Tag"
+          },
+          "offset_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset Ms"
+          },
+          "video_duration_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "Video Duration Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "offset_ms",
+          "language_tag",
+          "video_duration_ms"
+        ],
+        "title": "AudioTrack",
         "type": "object"
       },
       "BIP": {
@@ -3316,6 +3576,32 @@
         "title": "OptionChanges",
         "type": "object"
       },
+      "Page_AnalysisRecord_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[AnalysisRecord]",
+        "type": "object"
+      },
       "Page_BrandRecord_": {
         "properties": {
           "items": {
@@ -4796,6 +5082,29 @@
         "title": "ScopedClaim",
         "type": "object"
       },
+      "SegmentCorrection": {
+        "additionalProperties": false,
+        "description": "Replace one segment's words. Empty text suppresses an incorrect line.",
+        "properties": {
+          "segment_id": {
+            "minimum": 1.0,
+            "title": "Segment Id",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 5000,
+            "pattern": "^[^\\x00]*$",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment_id",
+          "text"
+        ],
+        "title": "SegmentCorrection",
+        "type": "object"
+      },
       "SequentialCaptions": {
         "additionalProperties": false,
         "properties": {
@@ -5185,6 +5494,349 @@
           }
         },
         "title": "Testimonial",
+        "type": "object"
+      },
+      "TimedWord": {
+        "additionalProperties": false,
+        "description": "A word aligned by the decoder, with its reported probability.",
+        "properties": {
+          "end_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          },
+          "start_ms": {
+            "minimum": 0.0,
+            "title": "Start Ms",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_ms",
+          "end_ms",
+          "text"
+        ],
+        "title": "TimedWord",
+        "type": "object"
+      },
+      "TranscriptCorrection": {
+        "additionalProperties": false,
+        "description": "Apply text-only changes to exactly one known revision.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentCorrection"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "changes"
+        ],
+        "title": "TranscriptCorrection",
+        "type": "object"
+      },
+      "TranscriptRecord": {
+        "additionalProperties": false,
+        "description": "A machine result or immutable correction revision for one analysis.",
+        "properties": {
+          "analysis_id": {
+            "format": "uuid",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "language_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Probability"
+          },
+          "outcome": {
+            "enum": [
+              "TRANSCRIBED",
+              "NO_AUDIO",
+              "NO_RELIABLE_SPEECH"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcome",
+          "audio",
+          "analysis_id",
+          "revision",
+          "updated_at"
+        ],
+        "title": "TranscriptRecord",
+        "type": "object"
+      },
+      "TranscriptSegment": {
+        "additionalProperties": false,
+        "description": "Stable segment ID, text, original timing and speech uncertainty.",
+        "properties": {
+          "avg_logprob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Logprob"
+          },
+          "compression_ratio": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compression Ratio"
+          },
+          "end_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "flags": {
+            "items": {
+              "enum": [
+                "LOW_LOG_PROBABILITY",
+                "POSSIBLE_NON_SPEECH",
+                "REPETITION",
+                "LOW_WORD_PROBABILITY"
+              ],
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "id": {
+            "minimum": 1.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "no_speech_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Speech Probability"
+          },
+          "origin": {
+            "default": "MACHINE",
+            "enum": [
+              "MACHINE",
+              "USER_CORRECTED"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "start_ms": {
+            "minimum": 0.0,
+            "title": "Start Ms",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 5000,
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TimedWord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "start_ms",
+          "end_ms",
+          "id",
+          "text"
+        ],
+        "title": "TranscriptSegment",
+        "type": "object"
+      },
+      "TranscriptionConfig": {
+        "additionalProperties": false,
+        "description": "Freeze the model and decoding settings that affect a transcript.",
+        "properties": {
+          "beam_size": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Beam Size",
+            "type": "integer"
+          },
+          "compute_type": {
+            "enum": [
+              "int8",
+              "float32",
+              "float16",
+              "int8_float16"
+            ],
+            "title": "Compute Type",
+            "type": "string"
+          },
+          "device": {
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "engine": {
+            "const": "faster-whisper-1.2.1/ctranslate2-4.7.1",
+            "default": "faster-whisper-1.2.1/ctranslate2-4.7.1",
+            "title": "Engine",
+            "type": "string"
+          },
+          "language_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Hint"
+          },
+          "model_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_revision": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "vad_filter": {
+            "title": "Vad Filter",
+            "type": "boolean"
+          },
+          "word_timestamps": {
+            "title": "Word Timestamps",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model_name",
+          "model_revision",
+          "device",
+          "compute_type",
+          "beam_size",
+          "vad_filter",
+          "word_timestamps",
+          "language_hint"
+        ],
+        "title": "TranscriptionConfig",
         "type": "object"
       },
       "TrustAndProof": {
@@ -6779,6 +7431,108 @@
         ]
       }
     },
+    "/v1/brands/{brand_id}/media/references": {
+      "post": {
+        "description": "Store a private reference that the existing rendering path cannot select.",
+        "operationId": "upload_reference_v1_brands__brand_id__media_references_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm_rights",
+            "required": true,
+            "schema": {
+              "title": "Confirm Rights",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "description",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Description",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Tags",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Reference",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
     "/v1/brands/{brand_id}/media/search": {
       "get": {
         "description": "Find useful authorized media in this brand before requesting new stock.",
@@ -7021,6 +7775,442 @@
         "tags": [
           "Video",
           "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/media/{asset_id}/analyses": {
+      "get": {
+        "description": "List recent analysis requests without returning any dialogue.",
+        "operationId": "list_analyses_v1_brands__brand_id__media__asset_id__analyses_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AnalysisRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Analyses",
+        "tags": [
+          "Transcription"
+        ]
+      },
+      "post": {
+        "description": "Queue transcription of the original video, then return its polling location.",
+        "operationId": "queue_analysis_v1_brands__brand_id__media__asset_id__analyses_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue Analysis",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/media/{asset_id}/analyses/{analysis_id}": {
+      "get": {
+        "description": "Read one job's status and safe processing details.",
+        "operationId": "get_analysis_v1_brands__brand_id__media__asset_id__analyses__analysis_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analysis",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/media/{asset_id}/analyses/{analysis_id}/transcript": {
+      "get": {
+        "description": "Return the latest or a pinned transcript revision for private review.",
+        "operationId": "get_transcript_v1_brands__brand_id__media__asset_id__analyses__analysis_id__transcript_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Transcript",
+        "tags": [
+          "Transcription"
+        ]
+      },
+      "patch": {
+        "description": "Correct text while preserving the source timing and machine output.",
+        "operationId": "correct_transcript_v1_brands__brand_id__media__asset_id__analyses__analysis_id__transcript_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscriptCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Transcript",
+        "tags": [
+          "Transcription"
         ]
       }
     },

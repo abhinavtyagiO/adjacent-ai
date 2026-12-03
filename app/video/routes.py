@@ -58,6 +58,14 @@ def private_media():
         )
 
 
+BINARY_UPLOAD = {
+    "requestBody": {
+        "required": True,
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+    }
+}
+
+
 router = APIRouter(
     prefix="/v1", tags=["Video"], dependencies=[Depends(private_media), Depends(authorize)]
 )
@@ -80,14 +88,7 @@ def asset_view(row):
 @router.post(
     "/brands/{brand_id}/media",
     status_code=201,
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
-            },
-        }
-    },
+    openapi_extra=BINARY_UPLOAD,
     responses={201: {"model": MediaRecord}},
     tags=[WORKSPACE_WORKFLOW],
 )
@@ -99,6 +100,23 @@ async def upload(
     confirm_rights: Annotated[bool, Query()],
     description: Annotated[str, Query(max_length=500)] = "",
     tags: Annotated[str, Query(max_length=500)] = "",
+):
+    """Stream the raw binary body to a private temporary file with a byte limit."""
+    return await ingest_upload(
+        brand_id, request, session, purpose, confirm_rights, description, tags
+    )
+
+
+async def ingest_upload(
+    brand_id,
+    request,
+    session,
+    purpose,
+    confirm_rights,
+    description,
+    tags,
+    *,
+    private_reference=False,
 ):
     """Stream the raw binary body to a private temporary file with a byte limit."""
     if not confirm_rights:
@@ -121,6 +139,7 @@ async def upload(
             purpose,
             description,
             [t.strip() for t in tags.split(",") if t.strip()],
+            private_reference=private_reference,
         )
         return asset_view(result)
 

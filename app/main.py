@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.creative.routes import router as creative_router
 from app.db import get_factory
 from app.errors import DomainError
+from app.transcription.routes import router as transcription_router
 from app.video.production_routes import router as production_router
 from app.video.routes import router as video_router
 
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
     app.include_router(creative_router)
     app.include_router(video_router)
     app.include_router(production_router)
+    app.include_router(transcription_router)
     # OAuth codes/state in callback query strings must not reach access logs.
     logging.getLogger("uvicorn.access").disabled = True
 

@@ -85,6 +85,35 @@ services:
     stop_grace_period: 11m
     depends_on:
       migrate: {condition: service_completed_successfully}
+  transcription-worker:
+    profiles: ["transcription"]
+    build:
+      context: .
+      target: transcription
+    environment:
+      DATABASE_URL: postgresql+psycopg://brand:brand@db:5432/brand_intelligence
+      MEDIA_STORAGE_PATH: /srv/media
+      TRANSCRIPTION_MODEL_DIR: /srv/models/${TRANSCRIPTION_MODEL_FOLDER:-faster-whisper-small}
+      TRANSCRIPTION_MODEL_NAME: ${TRANSCRIPTION_MODEL_NAME:-small}
+      TRANSCRIPTION_MODEL_REVISION: ${TRANSCRIPTION_MODEL_REVISION:-536b0662742c02347bc0e980a01041f333bce120}
+      TRANSCRIPTION_CPU_THREADS: ${TRANSCRIPTION_CPU_THREADS:-2}
+      TRANSCRIPTION_TIMEOUT_SECONDS: ${TRANSCRIPTION_TIMEOUT_SECONDS:-180}
+    volumes:
+      - media_data:/srv/media:ro
+      - type: bind
+        source: ${TRANSCRIPTION_MODELS_PATH:-./.local/models}
+        target: /srv/models
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [media-render]
+    init: true
+    cpus: 2
+    mem_limit: 3g
+    restart: unless-stopped
+    stop_grace_period: 8m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
   test-db:
     image: postgres:16-alpine
     profiles: ["test"]
