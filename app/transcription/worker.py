@@ -3,7 +3,6 @@
 import hashlib
 import json
 import logging
-import shutil
 import signal
 import tempfile
 import threading
@@ -27,7 +26,7 @@ from app.transcription.schemas import TranscriptData, TranscriptionConfig
 from app.transcription.service import PRIVATE_GRANTS, check_asset
 from app.video.models import MediaAsset
 from app.video.process import MediaProcessor
-from app.video.service import sha256
+from app.video.service import stage_original
 from app.video.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
@@ -124,13 +123,6 @@ class TranscriptionWorker:
             row.diagnostics = {**row.diagnostics, "stage": stage}
         logger.info("transcription_stage job_id=%s stage=%s", claim.id, stage)
 
-    def stage_original(self, asset, target: Path):
-        """Use the original object and verify its bytes before passing it to FFmpeg."""
-        with self.storage.read(asset.original_key) as source, target.open("wb") as handle:
-            shutil.copyfileobj(source, handle, length=1024 * 1024)
-        if sha256(target) != asset.content_hash:
-            raise DomainError("ORIGINAL_MEDIA_CHANGED", "The original video has changed", 409)
-
     @staticmethod
     def cache_key(source_hash, audio, config, model_identity):
         """Key a result by bytes, resolved track, actual model files and decoding settings."""
@@ -145,7 +137,7 @@ class TranscriptionWorker:
     def analyze(self, claim, asset, config, stream_index, folder, metrics):
         """Inspect the original clock and only decode audio on a cache miss."""
         original = folder / "original"
-        self.stage_original(asset, original)
+        stage_original(self.storage, asset, original)
         self.checkpoint(claim, "probing")
         source = choose_audio(
             self.processor.probe(original), asset.details["duration_seconds"], stream_index

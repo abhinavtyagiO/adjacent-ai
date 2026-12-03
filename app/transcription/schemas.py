@@ -147,9 +147,13 @@ class TranscriptCorrection(Record):
 
     expected_revision: int = Field(ge=1)
     changes: list[SegmentCorrection] = Field(min_length=1, max_length=100)
+    refresh_understanding_id: UUID | None = None
+    confirm_refresh_plan_usage: StrictBool = False
 
     @model_validator(mode="after")
     def distinct_segments(self) -> Self:
+        if bool(self.refresh_understanding_id) != self.confirm_refresh_plan_usage:
+            raise ValueError("Provide the analysis and explicitly approve sending revised dialogue")
         if len(self.changes) != len({change.segment_id for change in self.changes}):
             raise ValueError("Each segment can be corrected once per request")
         return self

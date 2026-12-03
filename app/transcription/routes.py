@@ -117,8 +117,41 @@ def get_transcript(
 
 @router.patch(ANALYSES + "/{analysis_id}/transcript", response_model=TranscriptRecord)
 def correct_transcript(
-    brand_id: UUID, asset_id: UUID, analysis_id: UUID, request: TranscriptCorrection, session: DB
+    brand_id: UUID,
+    asset_id: UUID,
+    analysis_id: UUID,
+    request: TranscriptCorrection,
+    session: DB,
+    response: Response,
 ):
-    """Correct text while preserving the source timing and machine output."""
-    service = AnalysisService(session, get_settings())
-    return service.correct(service.asset(brand_id, asset_id), analysis_id, request)
+    """Correct text, optionally reserving one authorized refresh in the same transaction."""
+    settings = get_settings()
+    service = AnalysisService(session, settings)
+    asset = service.asset(brand_id, asset_id)
+    if request.refresh_understanding_id is None:
+        return service.correct(asset, analysis_id, request)
+
+    from app.errors import DomainError
+    from app.media_understanding.routes import analysis_url
+    from app.media_understanding.schemas import Consent
+    from app.media_understanding.service import UnderstandingService
+
+    understanding = UnderstandingService(session, settings)
+    prior = understanding.job(asset, request.refresh_understanding_id)
+    if prior.transcript_analysis_id != analysis_id:
+        raise DomainError(
+            "MOMENT_REFRESH_UNAVAILABLE", "Choose the analysis using this transcript", 409
+        )
+    corrected = service.correct(asset, analysis_id, request, commit=False)
+    job = understanding.refresh(
+        asset,
+        prior,
+        Consent(
+            allow_plan_inference=True,
+            allow_frame_transfer=True,
+            allow_dialogue_transfer=True,
+        ),
+    )
+    session.commit()
+    response.headers["Link"] = f'<{analysis_url(brand_id, asset_id, job.id)}>; rel="moment-refresh"'
+    return corrected

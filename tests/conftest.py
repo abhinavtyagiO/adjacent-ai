@@ -105,7 +105,8 @@ def factory(database_url, monkeypatch):
     with factory.begin() as session:
         session.execute(
             text(
-                "TRUNCATE transcript_edits, media_analyses, machine_transcripts, "
+                "TRUNCATE media_moment_versions, media_understandings, media_visual_evidence, "
+                "transcript_edits, media_analyses, machine_transcripts, "
                 "production_jobs, video_artifacts, render_jobs, video_specs, "
                 "media_assets, media_search_cache, "
                 "creative_concepts, creative_jobs, research_snapshots, campaigns, "
@@ -129,6 +130,14 @@ def client(factory):
     app.dependency_overrides[get_session] = database_session
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def transcription_client(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("API_ACCESS_TOKEN", "transcription-test")
+    monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path / "storage"))
+    get_settings.cache_clear()
+    return client
 
 
 def compact_facts(result, sources):

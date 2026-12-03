@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import shutil
 import tempfile
 import uuid
 from pathlib import Path
@@ -25,6 +26,14 @@ logger = logging.getLogger(__name__)
 def sha256(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def stage_original(storage, asset, target: Path):
+    """Read the private original and check its content hash before analysis."""
+    with storage.read(asset.original_key) as source, target.open("wb") as handle:
+        shutil.copyfileobj(source, handle, length=1024 * 1024)
+    if sha256(target) != asset.content_hash:
+        raise DomainError("ORIGINAL_MEDIA_CHANGED", "The original video has changed", 409)
 
 
 def compile_captions(copy, duration):

@@ -109,6 +109,24 @@ services:
     stop_grace_period: 8m
     depends_on:
       migrate: {condition: service_completed_successfully}
+  understanding-worker:
+    profiles: ["understanding"]
+    build: .
+    env_file:
+      - path: .env
+      - path: .env.local
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://brand:brand@db:5432/brand_intelligence
+      MEDIA_STORAGE_PATH: /srv/media
+      CHATGPT_AUTH_DIR: /srv/chatgpt
+    volumes: ["media_data:/srv/media", "chatgpt_credentials:/srv/chatgpt"]
+    command: ["python", "-m", "app.media_understanding.worker"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 12m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
   test-db:
     image: postgres:16-alpine
     profiles: ["test"]
