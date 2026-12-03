@@ -3,11 +3,22 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from app.db import Base
+from app.media_library.models import MediaLibrary
 from app.models import now
 
 
@@ -16,17 +27,28 @@ class MediaAsset(Base):
     __table_args__ = (
         Index(
             "uq_media_content",
-            "brand_id",
+            "library_id",
             "content_hash",
             "source_type",
             "purpose",
             "source_identity",
             unique=True,
         ),
+        ForeignKeyConstraint(
+            ["library_id", "content_hash"],
+            ["media_files.library_id", "media_files.content_hash"],
+            name="media_asset_file_fkey",
+            ondelete="CASCADE",
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True, default=uuid.uuid4)
-    brand_id: Mapped[uuid.UUID] = mapped_column(
-        UUID, ForeignKey("brands.id", ondelete="CASCADE"), index=True
+    library_id: Mapped[uuid.UUID] = mapped_column(UUID, index=True)
+    # Existing brand callers resolve ownership through the library.
+    brand_id = column_property(
+        select(MediaLibrary.brand_id)
+        .where(MediaLibrary.id == library_id)
+        .correlate_except(MediaLibrary)
+        .scalar_subquery()
     )
     media_type: Mapped[str] = mapped_column(String(8))
     source_type: Mapped[str] = mapped_column(String(16))
@@ -37,6 +59,8 @@ class MediaAsset(Base):
     normalized_key: Mapped[str | None] = mapped_column(String(512))
     thumbnail_key: Mapped[str] = mapped_column(String(512))
     details: Mapped[dict] = mapped_column(JSONB)
+    permissions: Mapped[dict] = mapped_column(JSONB)
+    provenance: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="READY")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

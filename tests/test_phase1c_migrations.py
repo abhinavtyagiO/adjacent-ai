@@ -14,6 +14,7 @@ from app.config import get_settings
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.usefixtures("factory")
 def test_0004_rollback_preserves_old_profile_and_restores_schema(database_url, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", database_url)
     get_settings.cache_clear()

@@ -1,31 +1,27 @@
 """Media ingestion and deterministic compilation from reviewed, current creative concepts."""
 
-import hashlib
 import logging
 import shutil
-import tempfile
-import uuid
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.creative.models import Campaign, CreativeConcept
 from app.creative.schemas import Candidate, SingleCaption
 from app.creative.service import CampaignService, require, revision, validate
 from app.errors import DomainError
+from app.media_library.intake import Intake, library_for
+from app.media_library.intake import sha256 as sha256
+from app.media_library.schemas import Permissions
+from app.media_library.storage import media_storage
 from app.models import Brand, now
 from app.video.captions import caption_ranges, minimum_frames, social_white_layout
 from app.video.models import MediaAsset, RenderJob, VideoSpec
 from app.video.process import MediaProcessor
 from app.video.schemas import RENDERER_VERSION, AssetRef, DisplayOptions, VideoPlan
-from app.video.storage import LocalStorage, StorageProvider
+from app.video.storage import StorageProvider
 
 logger = logging.getLogger(__name__)
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def stage_original(storage, asset, target: Path):
@@ -62,108 +58,33 @@ class VideoService:
     def __init__(self, session, settings, storage: StorageProvider | None = None):
         self.session = session
         self.settings = settings
-        self.storage = storage if storage is not None else LocalStorage(settings.media_storage_path)
+        self.storage = media_storage(settings, local=storage)
         self.processor = MediaProcessor(settings.media_process_timeout_seconds)
 
     def ingest(
         self, brand_id, path, purpose, description, tags, source=None, *, private_reference=False
     ):
-        """Inspect and store a locally staged file. Reuse only within the same brand and rights."""
+        """Accept the existing brand upload contract through shared intake."""
         require(self.session, Brand, brand_id)
-        if not 0 < path.stat().st_size <= self.settings.media_max_bytes:
-            raise DomainError("MEDIA_SIZE", "The file is empty or exceeds the upload limit", 413)
-        content_hash = sha256(path)
+        library = library_for(self.session, brand_id)
+        self.session.commit()
         origin = source or {
             "source_type": "UPLOAD",
             "provider": None,
             "source_identity": "private-reference" if private_reference else "",
         }
-        statement = select(MediaAsset).where(
-            MediaAsset.brand_id == brand_id,
-            MediaAsset.content_hash == content_hash,
-            MediaAsset.source_type == origin["source_type"],
-            MediaAsset.purpose == purpose,
-            MediaAsset.source_identity == origin["source_identity"],
+        return Intake(self.session, self.settings, self.storage).ingest(
+            library,
+            path,
+            purpose,
+            origin,
+            description,
+            tags,
+            Permissions(analyze_visual=True).model_dump(mode="json")
+            | {"commercial_picture": not private_reference},
+            origin,
+            private_reference=private_reference,
         )
-        existing = self.session.scalar(statement)
-        if existing:
-            return existing
-        self.session.rollback()  # Decode outside the database transaction.
-        with tempfile.TemporaryDirectory(prefix="adjacent-ingest-") as folder:
-            details, derivative, thumb = self.processor.process(path, Path(folder))
-            if source and details["media_type"] != source["expected_media_type"]:
-                raise DomainError(
-                    "MEDIA_TYPE_MISMATCH", "Downloaded media differs from the selection", 422
-                )
-            if purpose in {"PRODUCT", "BRAND"} and details["media_type"] != "IMAGE":
-                raise DomainError(
-                    "MEDIA_TYPE_MISMATCH", "Product and brand assets must be images", 422
-                )
-            asset_id = uuid.uuid4()
-            base = f"media/{brand_id}/{asset_id}"
-            original_key = f"{base}/original.{details['extension']}"
-            normalized_key = f"{base}/normalized.mp4" if derivative else None
-            thumbnail_key = f"{base}/thumbnail.jpg"
-            row = MediaAsset(
-                id=asset_id,
-                brand_id=brand_id,
-                purpose=purpose,
-                content_hash=content_hash,
-                media_type=details["media_type"],
-                source_type=origin["source_type"],
-                source_identity=origin["source_identity"],
-                original_key=original_key,
-                normalized_key=normalized_key,
-                thumbnail_key=thumbnail_key,
-                details={
-                    **details,
-                    **origin,
-                    "description": description,
-                    "tags": tags,
-                    "ownership_scope": str(brand_id),
-                    "usage_permission": "PRIVATE_REFERENCE"
-                    if private_reference
-                    else "CAMPAIGN_RENDER",
-                    "render_hash": sha256(derivative) if derivative else content_hash,
-                },
-            )
-            # Serialize the deduplication decision across concurrent uploads.
-            self.session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-                {
-                    "key": f"{brand_id}/{content_hash}/{row.source_type}/{purpose}/"
-                    f"{row.source_identity}"
-                },
-            )
-            if existing := self.session.scalar(statement):
-                self.session.commit()
-                return existing
-            stored = []
-            try:
-                for item, key in [
-                    (path, original_key),
-                    (thumb, thumbnail_key),
-                    (derivative, normalized_key),
-                ]:
-                    if item is not None:
-                        with item.open("rb") as handle:
-                            self.storage.write(key, handle)
-                        stored.append(key)
-                self.session.add(row)
-                self.session.flush()
-            except Exception:
-                self.session.rollback()
-                for key in stored:
-                    self.storage.delete(key)
-                raise
-            self.session.commit()
-            logger.info(
-                "media_acquired source=%s asset_id=%s bytes=%s",
-                row.source_type,
-                row.id,
-                details["file_bytes"],
-            )
-            return row
 
     def approved_handoff(self, concept_id, expected):
         """Lock in the existing creative-review order and require production approval."""

@@ -29,6 +29,9 @@ Use the [media transcription guide](docs/media-transcription.md) to transcribe o
 video uploads locally and review or correct their timed dialogue. The [media understanding
 guide](docs/media-understanding.md) covers timed frame evidence and searchable moments.
 
+The [shared media library guide](docs/shared-media-library.md) covers operator imports,
+local and S3 storage, analysis budgets, and internal search.
+
 ## Quick start with Docker Compose
 
 Requires Docker with Compose v2.24+ (for the optional private environment file).

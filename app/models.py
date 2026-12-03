@@ -173,6 +173,7 @@ class CustomerConcern(Base):
 
 # Register Phase 2 tables with the shared Alembic metadata.
 from app.creative import models as creative_models  # noqa: E402,F401
+from app.media_library import models as media_library_models  # noqa: E402,F401
 from app.media_understanding import models as media_understanding_models  # noqa: E402,F401
 from app.transcription import models as transcription_models  # noqa: E402,F401
 from app.video import models as video_models  # noqa: E402,F401

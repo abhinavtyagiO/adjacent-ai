@@ -1,0 +1,26 @@
+{
+  "key": "research-clips-001",
+  "concurrency": 1,
+  "inference_requests": 0,
+  "items": [
+    {
+      "key": "reaction-01",
+      "path": "clips/reaction-01.mp4",
+      "source_type": "UPLOAD",
+      "source_ref": "Internal research reference",
+      "description": "Short reaction clip for internal review",
+      "tags": ["reaction"],
+      "permissions": {
+        "analyze_visual": true,
+        "analyze_audio": true,
+        "store_dialogue": true,
+        "transfer_frames": false,
+        "transfer_dialogue": false,
+        "customer_preview": false,
+        "commercial_picture": false,
+        "commercial_audio": false,
+        "commercial_dialogue": false
+      }
+    }
+  ]
+}
