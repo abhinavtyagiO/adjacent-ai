@@ -100,12 +100,7 @@ services:
       TRANSCRIPTION_TIMEOUT_SECONDS: ${TRANSCRIPTION_TIMEOUT_SECONDS:-180}
     volumes:
       - media_data:/srv/media:ro
-      - type: bind
-        source: ${TRANSCRIPTION_MODELS_PATH:-./.local/models}
-        target: /srv/models
-        read_only: true
-        bind:
-          create_host_path: false
+      - transcription_models:/srv/models:ro
     networks: [media-render]
     init: true
     cpus: 2
@@ -133,6 +128,8 @@ volumes:
 
   chatgpt_credentials:
   media_data:
+  transcription_models:
+    name: ${TRANSCRIPTION_MODELS_VOLUME:-adjacent-whisper-models}
 
 networks:
   media-render:

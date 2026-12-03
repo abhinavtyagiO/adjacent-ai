@@ -20,9 +20,15 @@ Keep the API and worker pointed at the same `DATABASE_URL` and `MEDIA_STORAGE_PA
 
 The one-time setup downloads about 486 MB of public model files under the MIT license. For offline setup, copy the four files from that exact revision instead. The worker requires a local tokenizer, checks the default weights against their published SHA-256, and runs with Hub access disabled. A missing model produces a failed job with a setup message. Model weights, clips and transcripts belong in private local storage. [Pinned Whisper small model](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120) · [Faster Whisper](https://github.com/SYSTRAN/faster-whisper)
 
-For Docker, provision the same model directory on the host first. The optional worker mounts the originals and weights read-only and shares the existing internal PostgreSQL network. Compose applies migration `0009` before the worker starts.
+For Docker, download the same model files on the host first. Copy them into a named volume once. This works on Docker installations that cannot mount the host folder directly. The optional worker mounts the originals and weights read-only and shares the existing internal PostgreSQL network. Compose applies migration `0009` before the worker starts.
 
 ```sh
+docker compose --profile transcription build transcription-worker
+docker volume create adjacent-whisper-models
+tar -C .local/models -cf - faster-whisper-small/config.json faster-whisper-small/model.bin \
+  faster-whisper-small/tokenizer.json faster-whisper-small/vocabulary.txt \
+  | docker compose --profile transcription run --no-deps --rm -T --user root \
+      -v adjacent-whisper-models:/provision transcription-worker tar -xf - -C /provision
 docker compose --profile transcription up -d --build api transcription-worker
 ```
 
@@ -38,7 +44,7 @@ docker compose --profile transcription up -d --build api transcription-worker
 | `TRANSCRIPTION_VAD_FILTER` | `true`. Voice activity detection helps skip silence and music. |
 | `TRANSCRIPTION_TIMEOUT_SECONDS` | `180` for model loading and decoding together. FFmpeg uses `MEDIA_PROCESS_TIMEOUT_SECONDS`. |
 
-For a different Docker model mount, set `TRANSCRIPTION_MODELS_PATH` to the host parent directory and `TRANSCRIPTION_MODEL_FOLDER` to the folder within it. Pass model revision and worker overrides via Compose environment interpolation as well as setting the API's model settings. Use read permissions for the container user on the mounted files.
+For Docker, you can set `TRANSCRIPTION_MODELS_VOLUME` to a different volume name and `TRANSCRIPTION_MODEL_FOLDER` to the model directory inside it. Use that volume name in the copy command. Pass model revision and worker overrides via Compose environment interpolation as well as setting the API's model settings. The supplied image is configured for CPU transcription.
 
 ## Use the API
 
