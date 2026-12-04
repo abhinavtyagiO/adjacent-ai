@@ -10,12 +10,14 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.config import get_settings
 from app.db import session_factory
 from app.errors import DomainError
+from app.media_library.models import ImportBatch
+from app.media_library.storage import media_storage
 from app.media_understanding.evidence import (
     audio_context,
     overlaps,
@@ -32,7 +34,6 @@ from app.transcription.service import check_asset
 from app.video.models import MediaAsset
 from app.video.process import MediaProcessor
 from app.video.service import stage_original
-from app.video.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +81,10 @@ class UnderstandingWorker:
 
     def __init__(self, factory, settings, analyzer=PlanVision, storage=None):
         self.factory, self.settings, self.analyzer = factory, settings, analyzer
-        self.storage = storage if storage is not None else LocalStorage(settings.media_storage_path)
+        self.storage = media_storage(settings, factory, local=storage)
         self.processor = MediaProcessor(settings.media_process_timeout_seconds)
 
-    def claim(self):
+    def claim(self, job_id=None):
         """Expire interrupted work and claim one pending job."""
         with self.factory.begin() as session:
             expired = session.scalars(
@@ -101,9 +102,14 @@ class UnderstandingWorker:
                     "message": "Media analysis stopped",
                 }
                 row.finished_at, row.lease_token, row.lease_until = now(), None, None
+            scope = (
+                UnderstandingJob.id == job_id
+                if job_id is not None
+                else UnderstandingJob.import_batch_id.is_(None)
+            )
             row = session.scalar(
                 select(UnderstandingJob)
-                .where(UnderstandingJob.status == "PENDING")
+                .where(UnderstandingJob.status == "PENDING", scope)
                 .order_by(UnderstandingJob.created_at, UnderstandingJob.id)
                 .limit(1)
                 .with_for_update(skip_locked=True)
@@ -135,12 +141,12 @@ class UnderstandingWorker:
         return row
 
     def visual(self, claim, job, asset):
-        """Cache the original frame manifest by brand, source, model and sampling rules."""
+        """Cache frames by library, source, model and sampling rules."""
         key = hashlib.sha256(
             f"{EVIDENCE_VERSION}:{job.model}:{asset.content_hash}".encode()
         ).hexdigest()
         query = select(VisualEvidence).where(
-            VisualEvidence.brand_id == asset.brand_id,
+            VisualEvidence.library_id == asset.library_id,
             VisualEvidence.cache_key == key,
         )
         with self.factory() as session:
@@ -153,39 +159,37 @@ class UnderstandingWorker:
             raise DomainError(
                 "VISUAL_CACHE_REQUIRED", "Refresh requires the previously saved visual evidence"
             )
-        written = []
-        try:
-            with tempfile.TemporaryDirectory(prefix="adjacent-original-frames-") as directory:
-                folder = Path(directory)
-                original = folder / "original"
-                stage_original(self.storage, asset, original)
-                results = extract_frames(self.processor, original, folder, duration_ms(asset))
-                with self.factory.begin() as session:
-                    row = self.owned(session, claim)
-                    created = session.scalar(
-                        insert(VisualEvidence)
-                        .values(
-                            brand_id=asset.brand_id,
-                            cache_key=key,
-                            source_hash=asset.content_hash,
-                            frames=[result.frame.model_dump() for result in results],
-                        )
-                        .on_conflict_do_nothing(index_elements=["brand_id", "cache_key"])
-                        .returning(VisualEvidence.id)
-                    )
-                    visual = session.scalar(query)
-                    if created is not None:
-                        for result in results:
-                            obj = frame_key(visual, result.frame.id)
-                            with result.path.open("rb") as handle:
-                                self.storage.write(obj, handle)
-                            written.append(obj)
-                    row.visual_id = visual.id
-                    return visual, created is None
-        except Exception:
-            for obj in written:
-                self.storage.delete(obj)
-            raise
+        visual_id = uuid4()
+        prefix = f"libraries/{asset.library_id}/visual/{visual_id}"
+        with tempfile.TemporaryDirectory(prefix="adjacent-original-frames-") as directory:
+            folder = Path(directory)
+            original = folder / "original"
+            stage_original(self.storage, asset, original)
+            results = extract_frames(self.processor, original, folder, duration_ms(asset))
+            objects = [
+                self.storage.stage(f"{prefix}/{result.frame.id}.jpg", result.path)
+                for result in results
+            ]
+        with self.factory.begin() as session:
+            row = self.owned(session, claim)
+            created = session.scalar(
+                insert(VisualEvidence)
+                .values(
+                    id=visual_id,
+                    library_id=asset.library_id,
+                    frame_prefix=prefix,
+                    cache_key=key,
+                    source_hash=asset.content_hash,
+                    frames=[result.frame.model_dump() for result in results],
+                )
+                .on_conflict_do_nothing(index_elements=["library_id", "cache_key"])
+                .returning(VisualEvidence.id)
+            )
+            visual = session.scalar(query)
+            if created is not None:
+                self.storage.publish(session, objects)
+            row.visual_id = visual.id
+            return visual, created is None
 
     def images(self, visual, frames):
         """Verify stored image bytes before sending them to the allowed provider."""
@@ -210,6 +214,8 @@ class UnderstandingWorker:
                 raise DomainError(
                     "VISION_CALL_BUDGET", "The media analysis request limit is exhausted"
                 )
+            if row.import_batch_id is not None:
+                self.reserve_batch_request(session, row)
             row.diagnostics = {**row.diagnostics, "stage": stage}
             index = len(row.usage)
             row.usage = [
@@ -237,6 +243,26 @@ class UnderstandingWorker:
                     },
                 ]
 
+    @staticmethod
+    def reserve_batch_request(session, job):
+        """Charge each request to exactly the operator and batch saved on the job."""
+        reserved = session.scalar(
+            update(ImportBatch)
+            .where(
+                ImportBatch.id == job.import_batch_id,
+                ImportBatch.account_id.is_not(None),
+                ImportBatch.account_id == job.account_id,
+                ImportBatch.model == job.model,
+                ImportBatch.requests_reserved < ImportBatch.request_budget,
+            )
+            .values(requests_reserved=ImportBatch.requests_reserved + 1)
+            .returning(ImportBatch.id)
+        )
+        if reserved is None:
+            raise DomainError(
+                "IMPORT_INFERENCE_BUDGET", "No authorized requests remain in this batch", 409
+            )
+
     def original_context(self, claim):
         """Read the current asset and pinned transcript in one short transaction."""
         with self.factory() as session:
@@ -246,6 +272,12 @@ class UnderstandingWorker:
                 raise DomainError("ORIGINAL_MEDIA_CHANGED", "The original video has changed", 409)
             check_asset(asset)
             service = UnderstandingService(session, self.settings)
+            if asset.brand_id is None:
+                if job.import_batch_id is None:
+                    raise DomainError(
+                        "IMPORT_BATCH_REQUIRED", "Queue platform media through its batch", 403
+                    )
+                service.check_platform_consent(asset, job.consent)
             state, speech = audio_context(asset, service.transcript(asset, job), job.consent)
             cards, windows, outside = [], None, 0
             if job.parent_id:
@@ -257,9 +289,9 @@ class UnderstandingWorker:
                 windows, outside = affected_windows(cards, old_speech, speech)
             return job, asset, state, speech, cards, windows, outside
 
-    async def process_once(self):
+    async def process_once(self, job_id=None):
         """Save visual progress before joint interpretation and never retry a model call."""
-        claim = self.claim()
+        claim = self.claim(job_id)
         if claim is None:
             return False
         started = time.monotonic()

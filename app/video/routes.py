@@ -28,6 +28,7 @@ from app.creative.models import Campaign, CreativeConcept
 from app.creative.service import require, view
 from app.db import get_session
 from app.errors import DomainError
+from app.media_library.storage import media_storage
 from app.models import Brand, now
 from app.video.automatic_media import acquire_stock
 from app.video.models import (
@@ -48,7 +49,6 @@ from app.video.schemas import (
     VideoSpecPatch,
 )
 from app.video.service import VideoService
-from app.video.storage import LocalStorage
 
 
 def private_media():
@@ -77,8 +77,18 @@ def asset_view(row):
     return {
         key: value
         for key, value in view(row).items()
-        if key not in {"thumbnail_key", "original_key", "normalized_key", "source_identity"}
+        if key
+        not in {
+            "thumbnail_key",
+            "original_key",
+            "normalized_key",
+            "source_identity",
+            "library_id",
+            "permissions",
+            "provenance",
+        }
     } | {
+        "brand_id": row.brand_id,
         "acquired_at": row.created_at,
         "thumbnail_url": f"/v1/brands/{row.brand_id}/media/{row.id}/thumbnail",
         "has_normalized_derivative": row.normalized_key is not None,
@@ -439,7 +449,7 @@ def get_job(job_id: UUID, session: DB):
 
 def object_response(key, content_type, byte_range=None, disposition=None):
     """Stream one HTTP byte range for seekable playback."""
-    storage = LocalStorage(get_settings().media_storage_path)
+    storage = media_storage(get_settings())
     size = storage.size(key)
     headers = {
         "Accept-Ranges": "bytes",

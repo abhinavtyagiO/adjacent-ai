@@ -26,9 +26,12 @@ class VisualEvidence(Base):
     """Frame manifest and independently reusable visual-only observations."""
 
     __tablename__ = "media_visual_evidence"
-    __table_args__ = (Index("uq_visual_evidence_cache", "brand_id", "cache_key", unique=True),)
+    __table_args__ = (Index("uq_visual_evidence_cache", "library_id", "cache_key", unique=True),)
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    brand_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("brands.id", ondelete="CASCADE"))
+    library_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("media_libraries.id", ondelete="CASCADE")
+    )
+    frame_prefix: Mapped[str] = mapped_column(String(400))
     cache_key: Mapped[str] = mapped_column(String(64))
     source_hash: Mapped[str] = mapped_column(String(64))
     frames: Mapped[list] = mapped_column(JSONB)
@@ -67,6 +70,9 @@ class UnderstandingJob(Base):
     transcript_revision: Mapped[int | None] = mapped_column(Integer)
     visual_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("media_visual_evidence.id", ondelete="SET NULL")
+    )
+    import_batch_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("media_import_batches.id"), index=True
     )
     account_id: Mapped[UUID | None] = mapped_column(Uuid)
     model: Mapped[str] = mapped_column(String(100))

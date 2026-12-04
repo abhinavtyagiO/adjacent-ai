@@ -15,10 +15,12 @@ class MachineTranscript(Base):
     """Reusable decoder result. User edits belong to their own analysis."""
 
     __tablename__ = "machine_transcripts"
-    __table_args__ = (Index("uq_machine_transcript_key", "brand_id", "cache_key", unique=True),)
+    __table_args__ = (Index("uq_machine_transcript_key", "library_id", "cache_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True, default=uuid.uuid4)
-    brand_id: Mapped[uuid.UUID] = mapped_column(UUID, ForeignKey("brands.id", ondelete="CASCADE"))
+    library_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("media_libraries.id", ondelete="CASCADE")
+    )
     cache_key: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

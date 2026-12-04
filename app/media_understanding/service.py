@@ -2,13 +2,21 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, literal_column, or_, select
+from sqlalchemy import JSON, or_, select, text
 
 from app.chatgpt.routes import get_chatgpt_service
 from app.errors import DomainError
+from app.media_library.schemas import MomentFilters
+from app.media_library.search import MomentAccess, MomentRetriever
 from app.media_understanding.evidence import audio_context, validate_moment
 from app.media_understanding.models import MomentVersion, UnderstandingJob, VisualEvidence
-from app.media_understanding.schemas import Moment, MomentRecord, UnderstandingRecord
+from app.media_understanding.schemas import (
+    EVIDENCE_VERSION,
+    Moment,
+    MomentRecord,
+    UnderstandingRecord,
+)
+from app.models import now
 from app.transcription.models import MediaAnalysis
 from app.transcription.service import PRIVATE_GRANTS, AnalysisService
 from app.video.models import MediaAsset
@@ -21,7 +29,7 @@ def duration_ms(asset):
 
 def frame_key(visual, frame_id):
     """Private storage location derived from the brand-scoped evidence record."""
-    return f"visual/{visual.brand_id}/{visual.id}/{frame_id}.jpg"
+    return f"{visual.frame_prefix}/{frame_id}.jpg"
 
 
 def moment_row(job_id, revision, moment, evidence, origin="MODEL"):
@@ -76,7 +84,7 @@ class UnderstandingService:
         return self.session.scalar(
             select(VisualEvidence).where(
                 VisualEvidence.id == row.visual_id,
-                VisualEvidence.brand_id == asset.brand_id,
+                VisualEvidence.library_id == asset.library_id,
                 VisualEvidence.source_hash == asset.content_hash,
             )
         )
@@ -110,25 +118,35 @@ class UnderstandingService:
         service.require_account(selected)
         return UUID(selected)
 
-    def enqueue(self, asset, request, *, parent=None):
+    def enqueue(self, asset, request, *, parent=None, batch=None):
         """Freeze evidence, permissions and the exact dialogue revision on one pending job."""
         # Serialize pending creation and avoid holding a database transaction during model calls.
-        asset = self.transcripts.asset(asset.brand_id, asset.id, lock=True)
+        asset = self.transcripts.library_asset(asset.library_id, asset.id, lock=True)
         consent = request.model_dump(exclude={"transcript_analysis_id"}, mode="json")
-        transcript_id = request.transcript_analysis_id
-        transcript = (
-            self.transcripts.find(asset, transcript_id)
-            if transcript_id
-            else self.session.scalar(
+        platform = asset.brand_id is None
+        if platform:
+            if batch is None or batch.library_id != asset.library_id:
+                raise DomainError(
+                    "IMPORT_BATCH_REQUIRED", "Queue platform media through its batch", 403
+                )
+            self.check_platform_consent(asset, consent)
+        transcript = None
+        if request.transcript_analysis_id:
+            transcript = self.transcripts.find(asset, request.transcript_analysis_id)
+        elif not platform:
+            transcript = self.session.scalar(
                 self.transcripts_query(asset).order_by(MediaAnalysis.finished_at.desc()).limit(1)
             )
-        )
         if transcript is not None and transcript.status != "SUCCEEDED":
             raise DomainError(
                 "TRANSCRIPT_NOT_READY", "Wait for the selected transcript before analyzing", 409
             )
-        model = parent.model if parent else self.settings.media_understanding_model
-        account = parent.account_id if parent else self.bind_account(consent)
+        if platform:
+            model = batch.model
+            account = batch.account_id if consent["allow_plan_inference"] else None
+        else:
+            model = parent.model if parent else self.settings.media_understanding_model
+            account = parent.account_id if parent else self.bind_account(consent)
         active = self.session.scalar(
             select(UnderstandingJob).where(
                 UnderstandingJob.asset_id == asset.id,
@@ -145,7 +163,9 @@ class UnderstandingService:
             "parent_id": parent.id if parent else None,
         }
         if active:
-            if all(getattr(active, key) == value for key, value in inputs.items()):
+            if all(getattr(active, key) == value for key, value in inputs.items()) and (
+                not platform or active.import_batch_id == batch.id
+            ):
                 return active
             raise DomainError(
                 "UNDERSTANDING_ACTIVE", "This video already has an active analysis", 409
@@ -162,10 +182,105 @@ class UnderstandingService:
         )
         if existing:
             return existing
-        row = UnderstandingJob(asset_id=asset.id, **inputs)
+        if platform:
+            self.serialize_source(asset)
+        row = UnderstandingJob(
+            asset_id=asset.id, import_batch_id=batch.id if batch else None, **inputs
+        )
         self.session.add(row)
         self.session.flush()
+        if platform and consent["allow_plan_inference"]:
+            self.reuse_moments(asset, row, transcript)
         return row
+
+    @staticmethod
+    def check_platform_consent(asset, consent):
+        """Require acquisition-specific rights before analysis or evidence transfer."""
+        permissions = asset.permissions
+        if (
+            not permissions.get("analyze_visual")
+            or (consent["allow_frame_transfer"] and not permissions.get("transfer_frames"))
+            or (consent["allow_dialogue_transfer"] and not permissions.get("transfer_dialogue"))
+        ):
+            raise DomainError(
+                "MEDIA_ANALYSIS_PERMISSION", "This acquisition lacks analysis permission", 403
+            )
+
+    def serialize_source(self, asset):
+        """Wait for duplicate bytes already being analyzed in the same library."""
+        self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"understanding/{asset.library_id}/{asset.content_hash}"},
+        )
+        other = self.session.scalar(
+            select(UnderstandingJob.id)
+            .join(MediaAsset, MediaAsset.id == UnderstandingJob.asset_id)
+            .where(
+                MediaAsset.library_id == asset.library_id,
+                UnderstandingJob.source_hash == asset.content_hash,
+                UnderstandingJob.status.in_(("PENDING", "RUNNING")),
+            )
+            .limit(1)
+        )
+        if other is not None:
+            raise DomainError(
+                "UNDERSTANDING_ACTIVE", "The library is already analyzing these bytes", 409
+            )
+
+    def reuse_moments(self, asset, row, transcript):
+        """Reuse the machine snapshot without copying another acquisition's edits."""
+        if transcript is not None and transcript.transcript_revision != 1:
+            return
+        same_transcript = (
+            UnderstandingJob.transcript_analysis_id.is_(None)
+            if transcript is None
+            else (
+                (MediaAnalysis.machine_id == transcript.machine_id)
+                & (UnderstandingJob.transcript_revision == 1)
+            )
+        )
+        prior = self.session.scalar(
+            select(UnderstandingJob)
+            .join(MediaAsset, MediaAsset.id == UnderstandingJob.asset_id)
+            .outerjoin(MediaAnalysis, MediaAnalysis.id == UnderstandingJob.transcript_analysis_id)
+            .where(
+                UnderstandingJob.id != row.id,
+                MediaAsset.library_id == asset.library_id,
+                UnderstandingJob.source_hash == row.source_hash,
+                UnderstandingJob.model == row.model,
+                UnderstandingJob.parent_id.is_(None),
+                UnderstandingJob.consent == row.consent,
+                UnderstandingJob.moment_revision.is_not(None),
+                UnderstandingJob.status.in_(("SUCCEEDED", "PARTIAL")),
+                or_(UnderstandingJob.error.is_(None), UnderstandingJob.error == JSON.NULL),
+                UnderstandingJob.diagnostics["evidence_version"].as_integer() == EVIDENCE_VERSION,
+                same_transcript,
+            )
+            .order_by(UnderstandingJob.finished_at.desc(), UnderstandingJob.id)
+            .limit(1)
+        )
+        if prior is None:
+            return
+        cards = self.cards(prior, 1)
+        if not cards or any(card.origin != "MODEL" for card in cards):
+            return
+        row.status, row.finished_at = prior.status, now()
+        row.visual_id, row.audio_state, row.moment_revision = prior.visual_id, prior.audio_state, 1
+        row.diagnostics = {
+            "stage": "finished",
+            "evidence_version": EVIDENCE_VERSION,
+            "visual_ready": True,
+            "frame_cache_hit": True,
+            "visual_cache_hit": True,
+            "moment_cache_hit": True,
+            "moment_count": len(cards),
+            "reused_analysis_id": str(prior.id),
+            "processing_seconds": 0,
+        }
+        for card in cards:
+            self.session.add(
+                moment_row(row.id, 1, Moment.model_validate(card.payload), card.dialogue_evidence)
+            )
 
     def transcripts_query(self, asset):
         """Select only completed, privately permitted transcription runs for this source."""
@@ -291,48 +406,16 @@ class UnderstandingService:
         return self.card_record(row, updated)
 
     def search(self, brand_id, query, limit, offset):
-        """Rank current, evidence-backed cards by PostgreSQL text search within one brand."""
-        current = (
-            select(UnderstandingJob.asset_id, UnderstandingJob.id, UnderstandingJob.moment_revision)
-            .join(MediaAsset, MediaAsset.id == UnderstandingJob.asset_id)
-            .outerjoin(MediaAnalysis, MediaAnalysis.id == UnderstandingJob.transcript_analysis_id)
-            .where(
-                MediaAsset.brand_id == brand_id,
-                MediaAsset.status == "READY",
-                MediaAsset.content_hash == UnderstandingJob.source_hash,
-                MediaAsset.details["usage_permission"].astext.in_(
-                    ("CAMPAIGN_RENDER", "PRIVATE_REFERENCE")
-                ),
-                UnderstandingJob.moment_revision.is_not(None),
-                or_(
-                    UnderstandingJob.transcript_analysis_id.is_(None),
-                    MediaAnalysis.transcript_revision == UnderstandingJob.transcript_revision,
-                ),
-            )
-            .distinct(UnderstandingJob.asset_id)
-            .order_by(
-                UnderstandingJob.asset_id,
-                UnderstandingJob.created_at.desc(),
-                UnderstandingJob.id.desc(),
-            )
-            .subquery()
+        """Preserve the existing private brand search API and result shape."""
+        from app.media_library.models import MediaLibrary
+
+        library_id = self.session.scalar(
+            select(MediaLibrary.id).where(MediaLibrary.brand_id == brand_id)
         )
-        tsquery = func.plainto_tsquery(literal_column("'simple'::regconfig"), query)
-        rows = self.session.execute(
-            select(UnderstandingJob, MomentVersion)
-            .join(current, current.c.id == UnderstandingJob.id)
-            .join(
-                MomentVersion,
-                (MomentVersion.analysis_id == current.c.id)
-                & (MomentVersion.revision == current.c.moment_revision),
-            )
-            .where(MomentVersion.search_vector.op("@@")(tsquery))
-            .order_by(
-                func.ts_rank(MomentVersion.search_vector, tsquery).desc(),
-                MomentVersion.analysis_id,
-                MomentVersion.key,
-            )
-            .limit(limit)
-            .offset(offset)
+        if library_id is None:
+            return []
+        matches = MomentRetriever(self.session).search(
+            MomentAccess(frozenset({library_id})),
+            MomentFilters(q=query, limit=limit, offset=offset),
         )
-        return [self.card_record(row, card) for row, card in rows]
+        return [self.card_record(job, card) for job, card in matches]

@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.config import get_settings
 from app.db import session_factory
 from app.errors import DomainError
+from app.media_library.storage import media_storage
 from app.models import now
 from app.transcription.audio import choose_audio, extract_audio
 from app.transcription.engine import LocalWhisper
@@ -27,7 +28,6 @@ from app.transcription.service import PRIVATE_GRANTS, check_asset
 from app.video.models import MediaAsset
 from app.video.process import MediaProcessor
 from app.video.service import stage_original
-from app.video.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +47,10 @@ class TranscriptionWorker:
         self.factory = factory
         self.settings = settings
         self.decoder = decoder if decoder is not None else LocalWhisper(settings)
-        self.storage = storage if storage is not None else LocalStorage(settings.media_storage_path)
+        self.storage = media_storage(settings, factory, local=storage)
         self.processor = MediaProcessor(settings.media_process_timeout_seconds)
 
-    def claim(self) -> Claim | None:
+    def claim(self, job_id=None) -> Claim | None:
         """Fail interrupted jobs and take the next pending job without blocking another worker."""
         with self.factory.begin() as session:
             expired = session.scalars(
@@ -69,9 +69,16 @@ class TranscriptionWorker:
                         "Transcription stopped. Queue it again to retry.",
                     ),
                 )
+            scope = (
+                MediaAnalysis.id == job_id
+                if job_id is not None
+                else MediaAnalysis.asset_id.in_(
+                    select(MediaAsset.id).where(MediaAsset.brand_id.is_not(None))
+                )
+            )
             row = session.scalar(
                 select(MediaAnalysis)
-                .where(MediaAnalysis.status == "PENDING")
+                .where(MediaAnalysis.status == "PENDING", scope)
                 .order_by(MediaAnalysis.created_at, MediaAnalysis.id)
                 .limit(1)
                 .with_for_update(skip_locked=True)
@@ -106,7 +113,12 @@ class TranscriptionWorker:
         if not asset or asset.content_hash != row.source_hash:
             raise DomainError("ORIGINAL_MEDIA_CHANGED", "The original video has changed", 409)
         check_asset(asset)
-        if row.permissions != PRIVATE_GRANTS:
+        if row.permissions != PRIVATE_GRANTS or (
+            asset.brand_id is None
+            and not (
+                asset.permissions.get("analyze_audio") and asset.permissions.get("store_dialogue")
+            )
+        ):
             raise DomainError(
                 "TRANSCRIPTION_PERMISSION_REQUIRED",
                 "Private audio or dialogue permission is missing",
@@ -150,7 +162,8 @@ class TranscriptionWorker:
         with self.factory() as session:
             cached = session.scalar(
                 select(MachineTranscript.id).where(
-                    MachineTranscript.brand_id == asset.brand_id, MachineTranscript.cache_key == key
+                    MachineTranscript.library_id == asset.library_id,
+                    MachineTranscript.cache_key == key,
                 )
             )
         if cached:
@@ -181,16 +194,17 @@ class TranscriptionWorker:
                 inserted = session.scalar(
                     insert(MachineTranscript)
                     .values(
-                        brand_id=asset.brand_id,
+                        library_id=asset.library_id,
                         cache_key=key,
                         payload=result.model_dump(mode="json"),
                     )
-                    .on_conflict_do_nothing(index_elements=["brand_id", "cache_key"])
+                    .on_conflict_do_nothing(index_elements=["library_id", "cache_key"])
                     .returning(MachineTranscript.id)
                 )
             cached = session.scalar(
                 select(MachineTranscript).where(
-                    MachineTranscript.brand_id == asset.brand_id, MachineTranscript.cache_key == key
+                    MachineTranscript.library_id == asset.library_id,
+                    MachineTranscript.cache_key == key,
                 )
             )
             if cached is None:
@@ -222,9 +236,9 @@ class TranscriptionWorker:
             "stage": "finished",
         }
 
-    def process_once(self):
+    def process_once(self, job_id=None):
         """Process one job and return whether a queue item was found."""
-        claim = self.claim()
+        claim = self.claim(job_id)
         if not claim:
             return False
         started = time.monotonic()

@@ -41,10 +41,29 @@ class AnalysisService:
         check_asset(row)
         return row
 
+    def library_asset(self, library_id, asset_id, *, lock=False):
+        """Resolve private media inside an already-authorized library."""
+        query = select(MediaAsset).where(
+            MediaAsset.library_id == library_id, MediaAsset.id == asset_id
+        )
+        row = self.session.scalar(query.with_for_update() if lock else query)
+        if row is None:
+            raise DomainError("MEDIA_NOT_FOUND", "Media is unavailable in this library", 404)
+        check_asset(row)
+        return row
+
     def enqueue(self, brand_id, asset_id, request):
+        return self.enqueue_asset(self.asset(brand_id, asset_id), request)
+
+    def enqueue_asset(self, asset, request, *, commit=True):
         """Reuse the newest exact request when usable, or queue one explicit new attempt."""
-        asset = self.asset(brand_id, asset_id, lock=True)
-        if not request.allow_audio_analysis or not request.allow_dialogue_storage:
+        asset = self.library_asset(asset.library_id, asset.id, lock=True)
+        if not (request.allow_audio_analysis and request.allow_dialogue_storage) or (
+            asset.brand_id is None
+            and not (
+                asset.permissions.get("analyze_audio") and asset.permissions.get("store_dialogue")
+            )
+        ):
             raise DomainError(
                 "TRANSCRIPTION_PERMISSION_REQUIRED",
                 "Confirm permission to analyze audio and store dialogue for private review",
@@ -85,7 +104,8 @@ class AnalysisService:
                 raise DomainError(
                     "MEDIA_ANALYSIS_ACTIVE", "This video already has an active analysis", 409
                 )
-            self.session.commit()
+            if commit:
+                self.session.commit()
             return latest
         row = MediaAnalysis(
             asset_id=asset.id,
@@ -95,7 +115,9 @@ class AnalysisService:
             permissions=dict(PRIVATE_GRANTS),
         )
         self.session.add(row)
-        self.session.commit()
+        self.session.flush()
+        if commit:
+            self.session.commit()
         return row
 
     def query(self, asset):
@@ -116,12 +138,12 @@ class AnalysisService:
         return row
 
     def machine(self, asset, analysis):
-        """Read only immutable machine data in the owning brand."""
+        """Read only immutable machine data in the owning library."""
         return (
             self.session.scalar(
                 select(MachineTranscript).where(
                     MachineTranscript.id == analysis.machine_id,
-                    MachineTranscript.brand_id == asset.brand_id,
+                    MachineTranscript.library_id == asset.library_id,
                 )
             )
             if analysis.machine_id

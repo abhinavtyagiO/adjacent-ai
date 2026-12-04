@@ -16,6 +16,10 @@ class Settings(BaseSettings):
 
     pixabay_api_key: SecretStr | None = None
     media_storage_path: Path = Path(".local/media")
+    media_storage_backend: Literal["local", "s3"] = "local"
+    media_s3_bucket: str = ""
+    media_s3_region: str = ""
+    media_s3_bucket_owner: str = Field("", pattern=r"^([0-9]{12})?$")
     media_max_bytes: int = Field(64 * 1024 * 1024, ge=1024, le=256 * 1024 * 1024)
     media_process_timeout_seconds: int = Field(45, ge=5, le=180)
     render_timeout_seconds: int = Field(360, ge=15, le=900)
@@ -98,6 +102,14 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = Field(2, gt=0)
     log_level: str = "INFO"
     api_access_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def s3_location(self):
+        if self.media_storage_backend == "s3" and not (
+            self.media_s3_bucket and self.media_s3_region and self.media_s3_bucket_owner
+        ):
+            raise ValueError("Set MEDIA_S3_BUCKET, MEDIA_S3_REGION and MEDIA_S3_BUCKET_OWNER")
+        return self
 
     @field_validator("crawl_category_limits")
     @classmethod
