@@ -62,6 +62,14 @@ def parser():
         if name == "retry":
             command.add_argument("item_key")
             command.add_argument("--acknowledge-inference", action="store_true")
+
+    recovery = commands.add_parser(
+        "recover-moments", help="Preview or queue one joint request per named audio failure"
+    )
+    recovery.add_argument("batch", type=UUID, help="Original batch ID")
+    recovery.add_argument("--item", action="append", required=True, help="Original item key")
+    recovery.add_argument("--key", help="New batch key when queueing")
+    recovery.add_argument("--inference-requests", type=int, help="Approved request count")
     reconcile = commands.add_parser("reconcile", help="Remove expired unpublished storage objects")
     reconcile.add_argument("--limit", type=int, default=100)
     commands.add_parser("libraries", help="List the platform and existing private library IDs")
@@ -256,6 +264,23 @@ def execute(args, factory, settings):
             session.flush()
             return batches.summary(batch.id)
     with factory.begin() as session:
+        if args.command == "recover-moments":
+            batches = Batches(session, settings)
+            if args.key is None and args.inference_requests is None:
+                return batches.plan_moment_recovery(args.batch, args.item)
+            if args.key is None or args.inference_requests is None:
+                raise DomainError(
+                    "MOMENT_RECOVERY_BUDGET", "Supply a batch key and approved request count", 422
+                )
+            batch = batches.submit_moment_recovery(
+                args.batch,
+                args.item,
+                key=args.key,
+                budget=args.inference_requests,
+                operator=getpass.getuser()[:160],
+            )
+            session.flush()
+            return batches.summary(batch.id)
         if args.command == "libraries":
             return [
                 {"id": row.id, "kind": row.kind, "brand_id": row.brand_id}

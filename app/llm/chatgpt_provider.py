@@ -56,7 +56,17 @@ class ChatGPTProvider(StructuredResponsesProvider):
         return provider
 
     async def request_structured_images(
-        self, payload, response_type, prompt, stage, model, effort, max_output_tokens, images
+        self,
+        payload,
+        response_type,
+        prompt,
+        stage,
+        model,
+        effort,
+        max_output_tokens,
+        images,
+        *,
+        parse_as=None,
     ):
         """Use inline, bounded frame bytes with the same streaming and usage controls."""
         if not 1 <= len(images) <= 12 or any(
@@ -64,11 +74,29 @@ class ChatGPTProvider(StructuredResponsesProvider):
         ):
             raise DomainError("LLM_IMAGE_BUDGET", "Supply up to twelve bounded JPEG frames")
         return await self._request(
-            payload, response_type, prompt, stage, model, effort, max_output_tokens, images=images
+            payload,
+            response_type,
+            prompt,
+            stage,
+            model,
+            effort,
+            max_output_tokens,
+            images=images,
+            parse_as=parse_as,
         )
 
     async def _request(
-        self, payload, response_type, prompt, stage, model, effort, max_output_tokens, *, images=()
+        self,
+        payload,
+        response_type,
+        prompt,
+        stage,
+        model,
+        effort,
+        max_output_tokens,
+        *,
+        images=(),
+        parse_as=None,
     ):
         local_only(self.settings)
         if not self.account_id:
@@ -169,7 +197,7 @@ class ChatGPTProvider(StructuredResponsesProvider):
                     ) as client:
                         result = await self._stream(client, body, token, record, max_output_tokens)
             try:
-                parsed = parse_output(result, response_type)
+                parsed = parse_output(result, parse_as or response_type)
             except ValueError as error:
                 raise DomainError(
                     "LLM_INVALID_OUTPUT",

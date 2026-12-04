@@ -75,6 +75,19 @@ python -m app.media_library.cli retry <batch-id> <item-key>
 - Retry one failed or partial item after fixing its cause. A prior inference reservation requires `--acknowledge-inference` to retry the item. The original allowance still applies. Start a new explicitly authorized batch if you need more requests.
 - A zero-request video can end as `PARTIAL` with `VISION_INFERENCE_NOT_AUTHORIZED`. The original and evidence frames remain available. An available audio track is a separate concern. Whisper can report `NO_AUDIO`, `NO_RELIABLE_SPEECH`, or a transcript with uncertainty flags. An audio failure can leave usable visual evidence.
 
+### Recover cards from an earlier audio validation failure
+
+Use `recover-moments` to check named items that ended with `MOMENT_AUDIO_UNSUPPORTED` and have no saved cards. The preview reports the saved frame, observation, and transcript records and the maximum request count.
+
+```sh
+python -m app.media_library.cli recover-moments <original-batch-id> \
+  --item <first-item-key> --item <second-item-key>
+```
+
+After getting approval for that count, add `--key <new-batch-key> --inference-requests 2` to queue the two items. Run the returned batch ID to start the work. Recovery uses the original operator account, model, transfer permissions, saved frames, and pinned transcript. Each selected item can use one joint request. An unavailable visual cache or changed transcript blocks recovery before inference. Each recovery job links to its original analysis for review.
+
+Replaying old model responses requires the response bodies. The worker held them in memory during validation and saved the usage receipts and errors. Recovery uses a new joint request to recreate the missing cards.
+
 ## Search, inspect, and correct
 
 The command searches the platform library by default. Use `libraries` to find IDs and pass `--library <library-id>` for each private brand library the operator is authorized to review. The search uses PostgreSQL full-text ranking for actions, expressions, interpretations, creative uses, and linked dialogue. The dialogue filter also checks stored speech near the moment when external dialogue transfer was withheld. The filters apply to the latest non-stale cards for each acquisition.

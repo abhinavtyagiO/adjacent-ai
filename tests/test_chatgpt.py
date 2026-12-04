@@ -20,6 +20,7 @@ from app.errors import DomainError
 from app.intelligence import metrics, run_pipeline
 from app.llm.base import build_provider
 from app.llm.chatgpt_provider import ChatGPTProvider
+from app.media_understanding.schemas import MomentCandidates, MomentResult
 from app.schemas import MarketingResult
 from tests.conftest import compact_facts
 
@@ -55,6 +56,7 @@ async def chatgpt(settings, tmp_path, signing_key, extraction_result, bundle):
         stream_error=None,
         stream_status=200,
         end="response.completed",
+        output_override=None,
         error_stage=None,
         malformed=False,
         invalid_signature=False,
@@ -163,7 +165,7 @@ async def chatgpt(settings, tmp_path, signing_key, extraction_result, bundle):
                 if body["text"]["format"]["name"] in {"CitedFactualResult", "DraftFactualResult"}
                 else h.marketing
             )
-            text = "{broken" if h.malformed else value.model_dump_json()
+            text = "{broken" if h.malformed else h.output_override or value.model_dump_json()
             events = [
                 {"type": "response.reasoning_text.delta", "delta": "PRIVATE_REASONING"},
                 {"type": "response.output_text.delta", "delta": text},
@@ -725,3 +727,26 @@ async def test_image_content_uses_bounded_existing_chatgpt_transport(chatgpt):
     assert body["stream"] and body["store"] is False and "max_output_tokens" not in body
     assert provider.usage_records[0]["image_count"] == 1
     assert provider.usage_records[0]["billing_source"] == "chatgpt_plan"
+
+
+async def test_media_moment_transport_can_parse_cards_individually(chatgpt):
+    provider, _ = await chatgpt.provider()
+    envelope = {"moments": [{"key": "m1"}, None], "reason": None}
+    chatgpt.output_override = json.dumps(envelope)
+    result = await provider.request_structured_images(
+        {},
+        MomentResult,
+        "test",
+        "media_moments",
+        "account-model",
+        "low",
+        2000,
+        [("f001 at 0 ms", b"\xff\xd8image-fixture")],
+        parse_as=MomentCandidates,
+    )
+    assert result.model_dump() == envelope
+    [call] = [r for r in chatgpt.calls if r.url.path == "/v1/responses"]
+    output = json.loads(call.content)["text"]["format"]
+    assert output["strict"] and output["schema"]["properties"]["moments"]["items"] == {
+        "$ref": "#/$defs/Moment"
+    }

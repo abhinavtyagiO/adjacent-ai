@@ -118,18 +118,79 @@ class UnderstandingService:
         service.require_account(selected)
         return UUID(selected)
 
+    def recovery_visual(self, asset, parent):
+        """Verify a cardless platform failure can reuse the exact saved evidence."""
+        if (
+            asset.brand_id is not None
+            or parent.import_batch_id is None
+            or parent.status != "PARTIAL"
+            or parent.moment_revision is not None
+            or (parent.error or {}).get("code") != "MOMENT_AUDIO_UNSUPPORTED"
+            or not parent.consent["allow_plan_inference"]
+        ):
+            raise DomainError("MOMENT_RECOVERY_UNAVAILABLE", "Choose a cardless audio failure", 409)
+        self.check_platform_consent(asset, parent.consent)
+        if parent.transcript_analysis_id is not None:
+            speech = self.transcripts.find(asset, parent.transcript_analysis_id)
+            if (
+                speech.status != "SUCCEEDED"
+                or speech.transcript_revision != parent.transcript_revision
+            ):
+                raise DomainError(
+                    "MOMENT_RECOVERY_TRANSCRIPT_CHANGED",
+                    "The saved transcript revision changed",
+                    409,
+                )
+        if (
+            self.session.scalar(
+                select(UnderstandingJob.id)
+                .where(
+                    UnderstandingJob.asset_id == asset.id,
+                    UnderstandingJob.source_hash == asset.content_hash,
+                    UnderstandingJob.transcript_analysis_id == parent.transcript_analysis_id,
+                    UnderstandingJob.transcript_revision == parent.transcript_revision,
+                    UnderstandingJob.moment_revision.is_not(None),
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise DomainError(
+                "MOMENT_RECOVERY_UNAVAILABLE", "This asset already has current cards", 409
+            )
+        visual = self.visual(asset, parent)
+        if visual is None or not visual.frames or not visual.observations:
+            raise DomainError(
+                "VISUAL_CACHE_REQUIRED", "Recovery requires saved frames and observations", 409
+            )
+        return visual
+
     def enqueue(self, asset, request, *, parent=None, batch=None):
         """Freeze evidence, permissions and the exact dialogue revision on one pending job."""
         # Serialize pending creation and avoid holding a database transaction during model calls.
         asset = self.transcripts.library_asset(asset.library_id, asset.id, lock=True)
         consent = request.model_dump(exclude={"transcript_analysis_id"}, mode="json")
         platform = asset.brand_id is None
+        recovery_visual = None
         if platform:
             if batch is None or batch.library_id != asset.library_id:
                 raise DomainError(
                     "IMPORT_BATCH_REQUIRED", "Queue platform media through its batch", 403
                 )
             self.check_platform_consent(asset, consent)
+            if parent is not None:
+                recovery_visual = self.recovery_visual(asset, parent)
+                if (
+                    batch.model != parent.model
+                    or batch.account_id != parent.account_id
+                    or request.transcript_analysis_id != parent.transcript_analysis_id
+                    or consent != parent.consent
+                ):
+                    raise DomainError(
+                        "MOMENT_RECOVERY_INPUT_CHANGED",
+                        "Recovery must use the original analysis inputs",
+                        409,
+                    )
         transcript = None
         if request.transcript_analysis_id:
             transcript = self.transcripts.find(asset, request.transcript_analysis_id)
@@ -185,11 +246,14 @@ class UnderstandingService:
         if platform:
             self.serialize_source(asset)
         row = UnderstandingJob(
-            asset_id=asset.id, import_batch_id=batch.id if batch else None, **inputs
+            asset_id=asset.id,
+            import_batch_id=batch.id if batch else None,
+            visual_id=recovery_visual.id if recovery_visual else None,
+            **inputs,
         )
         self.session.add(row)
         self.session.flush()
-        if platform and consent["allow_plan_inference"]:
+        if platform and parent is None and consent["allow_plan_inference"]:
             self.reuse_moments(asset, row, transcript)
         return row
 
@@ -277,6 +341,11 @@ class UnderstandingService:
             "reused_analysis_id": str(prior.id),
             "processing_seconds": 0,
         }
+        if "moment_validation" in prior.diagnostics:
+            row.diagnostics = {
+                **row.diagnostics,
+                "moment_validation": prior.diagnostics["moment_validation"],
+            }
         for card in cards:
             self.session.add(
                 moment_row(row.id, 1, Moment.model_validate(card.payload), card.dialogue_evidence)

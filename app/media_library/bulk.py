@@ -51,38 +51,154 @@ class Batches:
     def submit(self, manifest, operator):
         """Save a manifest without reading media bytes or starting workers."""
         library = library_for(self.session)
-        self.session.get(MediaLibrary, library.id, with_for_update=True)
-        fingerprint = digest_json(manifest.model_dump(mode="json"))
-        existing = self.session.scalar(
-            select(ImportBatch).where(
-                ImportBatch.library_id == library.id, ImportBatch.key == manifest.key
+        row, created = self.register(
+            library,
+            key=manifest.key,
+            fingerprint=digest_json(manifest.model_dump(mode="json")),
+            operator=operator,
+            account_id=manifest.operator_account,
+            budget=manifest.inference_requests,
+            concurrency=manifest.concurrency,
+        )
+        if created:
+            self.session.add_all(
+                ImportItem(batch_id=row.id, key=source.key, request=source.model_dump(mode="json"))
+                for source in manifest.items
             )
+        return row
+
+    def register(self, library, *, key, fingerprint, operator, account_id, budget, concurrency):
+        """Serialize batch keys and keep the operator's request allowance immutable."""
+        self.session.get(MediaLibrary, library.id, with_for_update=True)
+        existing = self.session.scalar(
+            select(ImportBatch).where(ImportBatch.library_id == library.id, ImportBatch.key == key)
         )
         if existing:
             if existing.manifest_hash != fingerprint:
                 raise DomainError(
                     "IMPORT_MANIFEST_CONFLICT", "Use a new batch key for changed inputs", 409
                 )
-            return existing
-        if manifest.inference_requests:
-            self.authorize_account(manifest.operator_account)
+            return existing, False
+        if budget:
+            self.authorize_account(account_id)
         row = ImportBatch(
             library_id=library.id,
-            key=manifest.key,
+            key=key,
             manifest_hash=fingerprint,
             model=self.settings.media_understanding_model,
             operator=operator,
-            account_id=manifest.operator_account,
-            request_budget=manifest.inference_requests,
-            concurrency=manifest.concurrency,
+            account_id=account_id,
+            request_budget=budget,
+            concurrency=concurrency,
         )
         self.session.add(row)
         self.session.flush()
-        self.session.add_all(
-            ImportItem(batch_id=row.id, key=source.key, request=source.model_dump(mode="json"))
-            for source in manifest.items
+        return row, True
+
+    def recovery_sources(self, batch, keys):
+        """Resolve only the named cardless items and their original cached evidence."""
+        rows = list(
+            self.session.scalars(
+                select(ImportItem)
+                .where(ImportItem.batch_id == batch.id, ImportItem.key.in_(keys))
+                .order_by(ImportItem.key)
+            )
         )
-        return row
+        if (
+            not keys
+            or [item.key for item in rows] != sorted(keys)
+            or len({item.asset_id for item in rows}) != len(rows)
+        ):
+            raise DomainError("MOMENT_RECOVERY_ITEMS", "Choose distinct existing items", 422)
+        service = UnderstandingService(self.session, self.settings)
+        sources = []
+        for item in rows:
+            if item.status != "PARTIAL" or not item.asset_id or not item.understanding_id:
+                raise DomainError(
+                    "MOMENT_RECOVERY_UNAVAILABLE", "Choose a cardless audio failure", 409
+                )
+            asset = service.transcripts.library_asset(batch.library_id, item.asset_id)
+            job = service.job(asset, item.understanding_id)
+            if job.import_batch_id != batch.id or job.account_id != batch.account_id:
+                raise DomainError(
+                    "MOMENT_RECOVERY_UNAVAILABLE", "Analysis belongs to another batch", 409
+                )
+            visual = service.recovery_visual(asset, job)
+            sources.append((item, asset, job, visual))
+        return sources
+
+    def plan_moment_recovery(self, batch_id, keys):
+        """Preview evidence reuse and the exact request cap without creating jobs."""
+        batch = self.get(batch_id)
+        sources = self.recovery_sources(batch, keys)
+        return {
+            "source_batch_id": batch.id,
+            "model": batch.model,
+            "maximum_joint_requests": len(sources),
+            "items": [
+                {
+                    "key": item.key,
+                    "asset_id": asset.id,
+                    "analysis_id": job.id,
+                    "visual_evidence_id": visual.id,
+                    "frame_count": len(visual.frames),
+                    "observation_count": len(visual.observations),
+                    "transcript_id": job.transcript_analysis_id,
+                    "transcript_revision": job.transcript_revision,
+                }
+                for item, asset, job, visual in sources
+            ],
+        }
+
+    def submit_moment_recovery(self, batch_id, keys, *, key, budget, operator):
+        """Queue joint-only jobs after explicit approval, leaving the original batch intact."""
+        if not 1 <= budget == len(keys) <= 1000 or not 1 <= len(key.strip()) <= 120:
+            raise DomainError(
+                "MOMENT_RECOVERY_BUDGET",
+                "Supply a new batch key and approve one request per item",
+                422,
+            )
+        source = self.get(batch_id)
+        if source.account_id is None or source.model != self.settings.media_understanding_model:
+            raise DomainError(
+                "MOMENT_RECOVERY_INPUT_CHANGED", "Use the original account and model", 409
+            )
+        library = self.session.get(MediaLibrary, source.library_id)
+        batch, created = self.register(
+            library,
+            key=key.strip(),
+            fingerprint=digest_json(
+                {
+                    "moment_recovery_of": str(source.id),
+                    "items": sorted(keys),
+                    "budget": budget,
+                }
+            ),
+            operator=operator,
+            account_id=source.account_id,
+            budget=budget,
+            concurrency=source.concurrency,
+        )
+        if created:
+            service = UnderstandingService(self.session, self.settings)
+            for item, asset, parent, _ in self.recovery_sources(source, keys):
+                request = UnderstandRequest(
+                    transcript_analysis_id=parent.transcript_analysis_id, **parent.consent
+                )
+                job = service.enqueue(asset, request, parent=parent, batch=batch)
+                self.session.add(
+                    ImportItem(
+                        batch_id=batch.id,
+                        key=item.key,
+                        stage="UNDERSTANDING",
+                        asset_id=asset.id,
+                        transcript_id=parent.transcript_analysis_id,
+                        understanding_id=job.id,
+                        request={"recovery_of": str(parent.id)},
+                        diagnostics={"recovery_of": str(parent.id)},
+                    )
+                )
+        return batch
 
     def authorize_account(self, account_id):
         """Validate the named operator account without making a model request."""
@@ -111,6 +227,10 @@ class Batches:
         )
         if row is None or row.status not in {"FAILED", "PARTIAL"}:
             raise DomainError("IMPORT_RETRY_UNAVAILABLE", "Choose a failed or partial item", 409)
+        if row.request.get("recovery_of"):
+            raise DomainError(
+                "IMPORT_RETRY_UNAVAILABLE", "A recovery item has one joint attempt", 409
+            )
         vision = (
             self.session.get(UnderstandingJob, row.understanding_id)
             if row.understanding_id
@@ -292,10 +412,11 @@ class BatchRunner:
             raise DomainError("IMPORT_LEASE_EXPIRED", "The import is being recovered", 409)
         return row
 
-    def checkpoint(self, claim, stage):
+    def checkpoint(self, claim, stage=None):
         with self.factory.begin() as session:
             row = self.owned(session, claim)
-            row.stage = stage
+            if stage is not None:
+                row.stage = stage
             self.extend(row)
             return row
 
@@ -382,6 +503,9 @@ class BatchRunner:
                 )
                 item.understanding_id = service.enqueue(asset, request, batch=batch).id
             job_id = item.understanding_id
+        return self.run_understanding(job_id)
+
+    def run_understanding(self, job_id):
         asyncio.run(self.understanding.process_once(job_id))
         with self.factory() as session:
             return session.get(UnderstandingJob, job_id)
@@ -392,15 +516,25 @@ class BatchRunner:
         if claim is None:
             return False
         try:
-            item = self.checkpoint(claim, "INTAKE")
-            asset_id = self.intake(claim, item)
-            self.checkpoint(claim, "TRANSCRIPTION")
-            speech = self.transcribe(claim, asset_id)
-            if speech and speech.status in ACTIVE:
-                self.finish(claim, "PENDING")
-                return True
-            self.checkpoint(claim, "UNDERSTANDING")
-            vision = self.understand(claim, asset_id, speech)
+            item = self.checkpoint(claim)
+            recovering = bool(item.request.get("recovery_of"))
+            if recovering:
+                with self.factory() as session:
+                    speech = (
+                        session.get(MediaAnalysis, item.transcript_id)
+                        if item.transcript_id
+                        else None
+                    )
+                vision = self.run_understanding(item.understanding_id)
+            else:
+                asset_id = self.intake(claim, item)
+                self.checkpoint(claim, "TRANSCRIPTION")
+                speech = self.transcribe(claim, asset_id)
+                if speech and speech.status in ACTIVE:
+                    self.finish(claim, "PENDING")
+                    return True
+                self.checkpoint(claim, "UNDERSTANDING")
+                vision = self.understand(claim, asset_id, speech)
             if vision and vision.status in ACTIVE:
                 self.finish(claim, "PENDING")
                 return True
@@ -416,7 +550,7 @@ class BatchRunner:
                     audio_state=vision.audio_state,
                     transcript=speech.diagnostics if speech else None,
                     transcript_error=speech.error if speech else None,
-                    transcription_cache_hit=speech.cache_hit if speech else None,
+                    transcription_cache_hit=(recovering or speech.cache_hit) if speech else None,
                     understanding=vision.diagnostics,
                 )
         except DomainError as exc:

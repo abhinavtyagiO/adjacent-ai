@@ -12,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from app.config import get_settings
 from app.errors import DomainError
 from app.media_library.bulk import Batches, BatchRunner
-from app.media_library.cli import load_manifest, parser
-from app.media_library.models import ImportItem, MediaFile, MediaLibrary
+from app.media_library.cli import execute, load_manifest, parser
+from app.media_library.models import ImportBatch, ImportItem, MediaFile, MediaLibrary
 from app.media_library.review import Review, operator_access
 from app.media_library.schemas import ImportSource, Manifest, MomentFilters, Permissions
 from app.media_library.search import MomentAccess, MomentRetriever
@@ -120,6 +120,89 @@ def test_operator_can_submit_file_directory_and_manifest(tmp_path):
     path.write_text(json.dumps(data))
     received = load_manifest(commands.parse_args(["submit", "--manifest", str(path)]))
     assert received == single
+
+
+@pytest.mark.integration
+def test_recover_moments_queues_only_named_audio_failures_and_only_one_joint_call(
+    transcription_client,
+    factory,
+    tmp_path,
+    fake_accounts,
+    monkeypatch,
+):
+    settings = get_settings()
+    source = sound_fixture(tmp_path)
+    other = ImportSource(
+        key="b", path=source, source_ref="another acquisition", permissions=TRANSFER
+    )
+    data = manifest(source, other, budget=4, permissions=TRANSFER)
+    original = submit(factory, settings, data)
+    worker, model = runner(factory, settings)
+
+    def old_validator(*_):
+        raise DomainError(
+            "MOMENT_AUDIO_UNSUPPORTED", "Sound dependence needs reliable linked dialogue"
+        )
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr("app.media_understanding.worker.validate_moments", old_validator)
+        assert worker.process_once(original)
+    assert worker.process_once(original)
+    saved = summary(factory, settings, original)
+    failed, succeeded = saved["items"]
+    assert failed["error"]["code"] == "MOMENT_AUDIO_UNSUPPORTED"
+    assert succeeded["status"] == "SUCCEEDED"
+    call_count = len(model.calls)
+
+    def recover(*options):
+        args = parser().parse_args(["recover-moments", str(original), "--item", "a", *options])
+        return execute(args, factory, settings)
+
+    plan = recover()
+    assert plan["maximum_joint_requests"] == 1
+    assert plan["items"][0]["analysis_id"] == failed["understanding_id"]
+    assert plan["items"][0]["transcript_id"] == failed["transcript_id"]
+    with pytest.raises(DomainError, match="cardless audio failure"):
+        recover("--item", "b")
+    with pytest.raises(DomainError, match="approved request count"):
+        recover("--key", "recover")
+    with pytest.raises(DomainError, match="one request per item"):
+        recover("--key", "recover", "--inference-requests", "2")
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(ImportBatch)) == 1
+    assert len(model.calls) == call_count
+
+    queued = recover("--key", "recover", "--inference-requests", "1")
+    assert queued["request_budget"] == 1 and queued["requests_reserved"] == 0
+    assert len(model.calls) == call_count and fake_accounts == [data.operator_account] * 2
+
+    def no_reprocessing(*_):
+        pytest.fail("Recovery must use the saved original, frames and transcript")
+
+    monkeypatch.setattr(worker, "intake", no_reprocessing)
+    monkeypatch.setattr(worker.transcription, "process_once", no_reprocessing)
+    monkeypatch.setattr("app.media_understanding.worker.extract_frames", no_reprocessing)
+    assert worker.process_once(queued["id"])
+    assert not worker.process_once(queued["id"])
+    result = summary(factory, settings, queued["id"])
+    assert result["status"] == "SUCCEEDED" and result["requests_reserved"] == 1
+    assert [stage for stage, _ in model.calls[call_count:]] == ["joint"]
+    assert summary(factory, settings, original) == saved
+
+    item = result["items"][0]
+    assert (
+        item["asset_id"] == failed["asset_id"] and item["transcript_id"] == failed["transcript_id"]
+    )
+    assert item["diagnostics"]["understanding"]["visual_cache_hit"]
+    assert recover("--key", "recover", "--inference-requests", "1")["id"] == queued["id"]
+    with factory() as session:
+        job = session.get(UnderstandingJob, item["understanding_id"])
+        assert job.parent_id == failed["understanding_id"]
+        assert job.visual_id == plan["items"][0]["visual_evidence_id"]
+        assert job.transcript_revision == plan["items"][0]["transcript_revision"]
+        assert (
+            len(MomentRetriever(session).search(operator_access(session, []), MomentFilters())) == 4
+        )
 
 
 @pytest.mark.integration

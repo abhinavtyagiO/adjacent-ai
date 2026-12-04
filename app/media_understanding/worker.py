@@ -27,7 +27,7 @@ from app.media_understanding.evidence import (
 from app.media_understanding.frames import extract_frames
 from app.media_understanding.inference import PlanVision
 from app.media_understanding.models import UnderstandingJob, VisualEvidence
-from app.media_understanding.schemas import EVIDENCE_VERSION, Moment, MomentResult, VisualResult
+from app.media_understanding.schemas import EVIDENCE_VERSION, Moment, MomentCandidates, VisualResult
 from app.media_understanding.service import UnderstandingService, duration_ms, frame_key, moment_row
 from app.models import now
 from app.transcription.service import check_asset
@@ -142,6 +142,19 @@ class UnderstandingWorker:
 
     def visual(self, claim, job, asset):
         """Cache frames by library, source, model and sampling rules."""
+        if job.parent_id and job.import_batch_id:
+            with self.factory() as session:
+                service = UnderstandingService(session, self.settings)
+                parent = service.job(asset, job.parent_id)
+                recovered = service.recovery_visual(asset, parent)
+                if (
+                    job.visual_id != recovered.id
+                    or job.transcript_revision != parent.transcript_revision
+                ):
+                    raise DomainError(
+                        "MOMENT_RECOVERY_INPUT_CHANGED", "The pinned recovery evidence changed", 409
+                    )
+                return recovered, True
         key = hashlib.sha256(
             f"{EVIDENCE_VERSION}:{job.model}:{asset.content_hash}".encode()
         ).hexdigest()
@@ -280,7 +293,7 @@ class UnderstandingWorker:
                 service.check_platform_consent(asset, job.consent)
             state, speech = audio_context(asset, service.transcript(asset, job), job.consent)
             cards, windows, outside = [], None, 0
-            if job.parent_id:
+            if job.parent_id and not job.import_batch_id:
                 parent = service.job(asset, job.parent_id)
                 cards = service.cards(parent)
                 _, old_speech = audio_context(
@@ -299,6 +312,8 @@ class UnderstandingWorker:
         stage = "frames"
         try:
             job, asset, state, speech, prior, windows, outside = self.original_context(claim)
+            if job.parent_id and job.import_batch_id:
+                diagnostics["recovery_of"] = str(job.parent_id)
             visual, cache_hit = self.visual(claim, job, asset)
             diagnostics.update(
                 frame_cache_hit=cache_hit,
@@ -339,8 +354,8 @@ class UnderstandingWorker:
                     visual = persisted
 
             stage = "joint"
-            result = MomentResult(moments=[], reason=None)
-            validated = {}
+            result = MomentCandidates(moments=[], reason=None)
+            frames, bounded = [], []
             if windows != []:
                 provider = provider or self.analyzer(self.settings, job)
                 frames = [
@@ -366,16 +381,13 @@ class UnderstandingWorker:
                 raw = await self.infer(
                     claim, provider, "moments", payload, self.images(visual, frames)
                 )
-                result = MomentResult.model_validate(raw)
-                validated = validate_moments(
-                    result,
-                    frames,
-                    bounded,
-                    state,
-                    duration_ms(asset),
-                    windows,
-                )
-            self.finish(claim, result, validated, prior, state, diagnostics, started)
+                result = MomentCandidates.model_validate(raw)
+            accepted, diagnostics["moment_validation"] = validate_moments(
+                result, frames, bounded, state, duration_ms(asset), windows
+            )
+            requested_keys = {window["key"] for window in windows or []}
+            unchanged = [card for card in prior if card.key not in requested_keys]
+            self.finish(claim, result.reason, accepted, unchanged, state, diagnostics, started)
         except Exception as exc:
             error = (
                 exc
@@ -394,11 +406,10 @@ class UnderstandingWorker:
             self.fail(claim, error, stage, diagnostics, started)
         return True
 
-    def finish(self, claim, result, validated, prior, state, diagnostics, started):
+    def finish(self, claim, reason, accepted, unchanged, state, diagnostics, started):
         """Publish searchable cards together. Reuse unaffected snapshots on refresh."""
         with self.factory.begin() as session:
             row = self.owned(session, claim)
-            unchanged = [card for card in prior if card.key not in validated]
             for card in unchanged:
                 session.add(
                     moment_row(
@@ -409,23 +420,32 @@ class UnderstandingWorker:
                         card.origin,
                     )
                 )
-            for moment in result.moments:
-                session.add(moment_row(row.id, 1, moment, validated[moment.key]))
-            count = len(result.moments) + len(unchanged)
+            for moment, evidence in accepted:
+                session.add(moment_row(row.id, 1, moment, evidence))
+            count = len(accepted) + len(unchanged)
+            validation = diagnostics["moment_validation"]
             row.moment_revision = 1 if count else None
             partial = (
                 not count
                 or state not in {"NO_AUDIO", "DIALOGUE"}
                 or diagnostics.get("omitted_dialogue_segments", 0)
+                or validation["rejected"]
+                or validation["normalized_audio"]
+                or validation["unrefreshed_keys"]
             )
             row.status = "PARTIAL" if partial else "SUCCEEDED"
+            if not count and validation["rejected"]:
+                row.error = {key: validation["rejected"][0][key] for key in ("code", "message")}
+                diagnostics["failed_stage"] = "joint"
             row.diagnostics = {
                 **diagnostics,
                 "stage": "finished",
                 "visual_ready": True,
                 "moment_count": count,
-                "moment_result_reason": result.reason,
-                "refreshed_moments": len(validated) if prior else 0,
+                "moment_result_reason": reason.replace("\x00", "") if reason else reason,
+                "refreshed_moments": len(accepted)
+                if row.parent_id and not row.import_batch_id
+                else 0,
                 "reused_moments": len(unchanged),
                 "processing_seconds": round(time.monotonic() - started, 3),
             }
