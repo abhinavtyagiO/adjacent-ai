@@ -1,14 +1,14 @@
 """Contracts for original-clock frame evidence and reviewable audiovisual moments."""
 
 from datetime import datetime
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, StrictBool, model_validator
 
 from app.transcription.schemas import Interval, Record
 
-# Pin cache and result semantics when changing sampling, prompts or validation.
+# Pin the visual cache when sampling or visual observation rules change.
 EVIDENCE_VERSION = 1
 MAX_FRAMES = 12
 MAX_MOMENTS = 8
@@ -108,11 +108,17 @@ class Moment(Interval):
         return self
 
 
-class MomentResult(Record):
-    """The model may abstain when the evidence has no useful moment."""
+class MomentCandidates(Record):
+    """Read the envelope before checking each returned card independently."""
+
+    moments: list[Any] = Field(max_length=MAX_MOMENTS)
+    reason: str | None = Field(max_length=400)
+
+
+class MomentResult(MomentCandidates):
+    """Request typed cards and allow the model to abstain when no moment is useful."""
 
     moments: list[Moment] = Field(max_length=MAX_MOMENTS)
-    reason: str | None = Field(max_length=400)
 
 
 class MomentCorrection(Record):

@@ -77,9 +77,15 @@ This approves sending the corrected dialogue and cached frame evidence for one j
 
 `UnderstandingService` freezes the asset hash, account, model, transcript revision and per-job consent. `UnderstandingWorker` claims a job with a database lease and verifies the bytes when staging an original. `extract_frames` samples motion and extracts JPEGs from the original, preserving its time origin. `VisualEvidence` keeps the private frame manifest and visual-only observations independently of transcription. The cache is scoped to the brand, source hash, model and evidence version.
 
-`PlanVision` reuses the streamed Responses provider. Its first call observes JPEGs without speech. Its joint call sees the frames, visual observations and any permitted timed dialogue together, then proposes cards tying visible reactions to surrounding lines. `validate_moments` checks all frame and speech references and rejects unsupported sound dependence. Model output and human corrections are kept as separate `MomentVersion` snapshots. The GIN index supports brand-scoped search.
+`PlanVision` reuses the streamed Responses provider. Its first call observes JPEGs without speech. Its joint call sees the frames, visual observations and any permitted timed dialogue together, then proposes cards tying visible reactions to surrounding lines. `validate_moments` checks each card's frame and speech references. Accepted model cards and human corrections are kept as separate `MomentVersion` snapshots. The GIN index supports brand-scoped search.
 
 A refresh compares the pinned and corrected transcripts. It resubmits only affected ranges, with a short lead-in and follow-on for dialogue. It uses the same saved frame bytes and observations and keeps unaffected cards, including human edits, as they were. The older analysis remains available for review. The worker records reserved calls and provider token and latency data without logging frames or dialogue text.
+
+### Read card validation results
+
+Grounded visual moments can be searchable when speech is uncertain or unavailable. If the model gives an audio classification the evidence cannot support, the worker sets `audio_dependence` to `UNKNOWN` and clears the unsupported audio links. The original transcript and its uncertainty remain available for private review. A card still needs real frames inside its time range. Dialogue citations must point to real source segments and in-range reaction frames.
+
+Read `diagnostics.moment_validation` in the analysis status. It shows how many cards were generated, accepted, and rejected, and which audio classifications were changed. Rejections include the card key when available, its zero-based position in the response, and a reason. Accepted cards from a partial result stay searchable. If a transcript refresh fails to replace an affected card, its earlier version stays in history and the refresh reports the missing key.
 
 ## Run the offline checks
 

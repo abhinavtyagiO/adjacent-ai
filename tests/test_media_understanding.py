@@ -5,8 +5,10 @@ import asyncio
 import pytest
 
 from app.config import get_settings
+from app.errors import DomainError
+from app.media_understanding.evidence import validate_moment, validate_moments
 from app.media_understanding.frames import PIXELS, extract_frames, sample_indices
-from app.media_understanding.schemas import Moment, MomentResult, VisualResult
+from app.media_understanding.schemas import Moment, MomentCandidates, MomentResult, VisualResult
 from app.media_understanding.worker import UnderstandingWorker
 from app.transcription.schemas import TranscriptData, TranscriptSegment
 from app.transcription.worker import TranscriptionWorker
@@ -27,6 +29,88 @@ CONSENT = {
     "allow_frame_transfer": True,
     "allow_dialogue_transfer": True,
 }
+
+
+@pytest.mark.parametrize(
+    ("state", "dependence", "cites_uncertain_speech", "message"),
+    [
+        (
+            "UNCERTAIN_SPEECH",
+            "NOT_NEEDED",
+            False,
+            "Mark unavailable or uncertain sound dependence unknown",
+        ),
+        ("DIALOGUE", "HELPFUL", False, "Sound dependence needs reliable linked dialogue"),
+        (
+            "UNCERTAIN_SPEECH",
+            "ESSENTIAL",
+            True,
+            "Mark unavailable or uncertain sound dependence unknown",
+        ),
+    ],
+)
+def test_unsupported_audio_does_not_reject_a_grounded_visual_moment(
+    state,
+    dependence,
+    cites_uncertain_speech,
+    message,
+):
+    frames = [{"id": "f001", "at_ms": 300}]
+    speech = (
+        [
+            {"id": 1, "start_ms": 100, "end_ms": 500, "text": "Unclear words", "uncertain": True},
+        ]
+        if state == "UNCERTAIN_SPEECH"
+        else [
+            {"id": 2, "start_ms": 2200, "end_ms": 2400, "text": "A later line", "uncertain": False},
+        ]
+    )
+    moment = Moment(
+        key="m1",
+        start_ms=0,
+        end_ms=600,
+        title="Surprised reaction",
+        action="A brow rises",
+        expression="Raised eyebrows",
+        frame_ids=["f001"],
+        dialogue=[{"segment_id": 1, "reaction_frame_id": "f001", "relation": "A possible cue"}]
+        if cites_uncertain_speech
+        else [],
+        interpretations=["Surprise"],
+        creative_uses=["A reveal"],
+        storytelling_mechanisms=["Reaction"],
+        unsuitable_contexts=["Product proof"],
+        audio_dependence=dependence,
+        audio_reason="Unsupported audio interpretation",
+        composition="Face in center",
+        uncertainty=[],
+    )
+    with pytest.raises(DomainError) as error:
+        validate_moment(moment, frames, speech, state, 3000)
+    assert error.value.code == "MOMENT_AUDIO_UNSUPPORTED" and error.value.message == message
+
+    accepted, validation = validate_moments(
+        MomentResult(moments=[moment], reason=None),
+        frames,
+        speech,
+        state,
+        3000,
+    )
+    saved, dialogue_evidence = accepted[0]
+    assert saved.audio_dependence == "UNKNOWN"
+    assert saved.action == moment.action and saved.frame_ids == moment.frame_ids
+    assert saved.creative_uses == moment.creative_uses and saved.audio_reason != moment.audio_reason
+    assert saved.dialogue == dialogue_evidence == []
+    assert validation["rejected_count"] == 0
+    assert validation["normalized_audio"] == [
+        {
+            "key": "m1",
+            "index": 0,
+            "code": "MOMENT_AUDIO_UNSUPPORTED",
+            "message": message,
+            "original_dependence": dependence,
+        }
+    ]
 
 
 def test_extra_samples_are_near_motion():
@@ -154,10 +238,12 @@ def start(client, base, body):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("invalid_refresh", [False, True])
 def test_joint_analysis_search_corrections_and_selective_refresh(
     transcription_client,
     factory,
     tmp_path,
+    invalid_refresh,
 ):
     client = transcription_client
     owner, video, transcript = prepare(client, factory, tmp_path)
@@ -214,14 +300,21 @@ def test_joint_analysis_search_corrections_and_selective_refresh(
     refresh = edited.headers["Link"].split(">")[0][1:]
     assert client.get(job, headers=AUTH).json()["transcript_stale"] is True
     assert client.get(search, params={"q": "clock"}, headers=AUTH).json()["items"] == []
+    model.invalid = invalid_refresh
     assert asyncio.run(worker.process_once())
     updated = client.get(refresh, headers=AUTH).json()
+    refreshed = client.get(refresh + "/moments", headers=AUTH).json()
+    if invalid_refresh:
+        assert updated["status"] == "PARTIAL"
+        assert updated["diagnostics"]["moment_validation"]["unrefreshed_keys"] == ["m1"]
+        assert [card["moment"] for card in refreshed] == [reviewed]
+        assert client.get(job + "/moments?revision=1", headers=AUTH).json() == cards
+        return
     assert updated["status"] == "SUCCEEDED", updated
     assert updated["diagnostics"]["frame_cache_hit"] and updated["diagnostics"]["visual_cache_hit"]
     assert updated["diagnostics"]["refreshed_moments"] == 1 and len(updated["usage"]) == 1
     assert [stage for stage, _ in model.calls] == ["visual", "joint", "joint"]
     assert len(model.calls[-1][1]["refresh_windows"]) == 1
-    refreshed = client.get(refresh + "/moments", headers=AUTH).json()
     assert refreshed[0]["dialogue_evidence"][0]["text"] == "study timer"
     assert refreshed[1]["moment"] == reviewed and refreshed[1]["origin"] == "USER_CORRECTED"
     assert (
@@ -278,3 +371,67 @@ def test_withheld_dialogue_explicitly_partial(transcription_client, factory, tmp
     assert row["status"] == "PARTIAL" and row["audio_state"] == "DIALOGUE_WITHHELD"
     assert model.calls[-1][1]["speech"] == []
     assert "exam clock" not in str(model.calls)
+
+
+@pytest.mark.integration
+def test_valid_cards_remain_searchable_and_bad_cards_have_diagnostics(
+    transcription_client,
+    factory,
+    tmp_path,
+):
+    class MixedCards(FixtureVision):
+        async def moments(self, payload, images):
+            first, second = (await super().moments(payload, images)).model_dump()["moments"]
+            return MomentCandidates(
+                moments=[
+                    second | {"key": "m3", "frame_ids": ["f999"]},
+                    {"key": "m4", "title": "raw rejected copy"},
+                    first
+                    | {
+                        "key": "m5",
+                        "dialogue": [
+                            {
+                                "segment_id": 999,
+                                "reaction_frame_id": first["frame_ids"][0],
+                                "relation": "An invented quote",
+                            }
+                        ],
+                    },
+                    first
+                    | {"title": "Grounded reaction", "dialogue": [], "audio_dependence": "HELPFUL"},
+                ],
+                reason=None,
+            )
+
+    client = transcription_client
+    owner, video, _ = prepare(client, factory, tmp_path)
+    base = f"/v1/brands/{owner}/media/{video}/understandings"
+    ref = start(client, base, CONSENT)
+    model = MixedCards()
+    assert asyncio.run(
+        UnderstandingWorker(factory, get_settings(), analyzer=lambda *_: model).process_once()
+    )
+    status = client.get(ref, headers=AUTH).json()
+    validation = status["diagnostics"]["moment_validation"]
+    assert (
+        status["status"] == "PARTIAL"
+        and status["error"] is None
+        and status["audio_state"] == "DIALOGUE"
+    )
+    assert (
+        validation["generated_count"],
+        validation["accepted_count"],
+        validation["rejected_count"],
+    ) == (4, 1, 3)
+    assert {item["key"]: item["code"] for item in validation["rejected"]} == {
+        "m3": "MOMENT_EVIDENCE_INVALID",
+        "m4": "MOMENT_SCHEMA_INVALID",
+        "m5": "MOMENT_EVIDENCE_INVALID",
+    }
+    assert validation["normalized_audio"][0]["key"] == "m1"
+    assert "raw rejected copy" not in str(status) and "An invented quote" not in str(status)
+    cards = client.get(ref + "/moments", headers=AUTH).json()
+    assert len(cards) == 1 and cards[0]["moment"]["audio_dependence"] == "UNKNOWN"
+    assert cards[0]["dialogue_evidence"] == []
+    search = f"/v1/brands/{owner}/media/moments/search"
+    assert client.get(search, params={"q": "Grounded"}, headers=AUTH).json()["items"] == cards

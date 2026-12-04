@@ -2,7 +2,7 @@
 
 from app.errors import DomainError
 from app.llm.chatgpt_provider import ChatGPTProvider
-from app.media_understanding.schemas import MomentResult, VisualResult
+from app.media_understanding.schemas import MomentCandidates, MomentResult, VisualResult
 
 # The plan model listing provides availability, not modalities. Use documented image-capable
 # slugs and the existing transport's account-specific model check. Unknown slugs fail closed.
@@ -18,15 +18,18 @@ Return compact observations that can be reused without access to an audio track.
 MOMENT_PROMPT = """Find up to eight reusable creative moments in the sampled frames and timeline.
 Reason jointly about what changes on screen and when the supplied Whisper dialogue occurs.
 Use the actual frames AND cached visual observations. Every moment must cite in-range frame IDs.
+Keep visual actions, creative uses and framing grounded in visible evidence so they remain useful
+when dialogue is unavailable. Keep audio claims in the dialogue links and audio fields.
 If linking a line to a reaction, cite the supplied segment ID and reaction frame, and explain how
 the words set up, change, or contrast with the visible reaction. Temporal proximity alone does not
 prove causation or speaker identity. Do not quote text from memory or attach unrelated dialogue.
 Suggest plausible interpretations, reusable storytelling mechanisms, creative uses, unsuitable
 contexts, framing and caption placement. Keep observations separate from possible readings.
 Audio dependence means whether the supplied words carry this creative meaning. No audio is sent.
-Do not infer delivery, vocal tone, sarcasm, music, or non-verbal sound from the transcript. Mark
-missing or uncertain speech and unsupported sound dependence UNKNOWN. A NO_AUDIO video can
-be judged visually as NOT_NEEDED. Do not infer asset rights or real product evidence.
+Only choose ESSENTIAL or HELPFUL when a cited, reliable transcript segment supports that moment.
+For UNCERTAIN_SPEECH, TRANSCRIPT_MISSING or DIALOGUE_WITHHELD, always use UNKNOWN without
+guessing the words. A NO_AUDIO video can be judged visually as NOT_NEEDED. Do not infer
+delivery, vocal tone, sarcasm, music, non-verbal sounds, asset rights or real product evidence.
 Choose half-open millisecond intervals within the original duration. Use keys m1 through m8.
 Aim for 1 to 4 distinct moments in short clips and give concise evidence-based descriptions.
 When refresh_windows are supplied, return each specified key with exactly its original boundaries.
@@ -87,4 +90,5 @@ class PlanVision:
             "low",
             3800,
             images,
+            parse_as=MomentCandidates,
         )
