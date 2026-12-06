@@ -247,6 +247,21 @@
         "title": "AppearanceChanges",
         "type": "object"
       },
+      "Approval": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_claim_review": {
+            "const": true,
+            "title": "Acknowledge Claim Review",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "acknowledge_claim_review"
+        ],
+        "title": "Approval",
+        "type": "object"
+      },
       "ArtifactMetadata": {
         "properties": {
           "media": {
@@ -1350,6 +1365,29 @@
           "text"
         ],
         "title": "CaptionBeat",
+        "type": "object"
+      },
+      "CaptionEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "beat_index": {
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Beat Index",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 110,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "beat_index",
+          "text"
+        ],
+        "title": "CaptionEdit",
         "type": "object"
       },
       "CaptionGrounding": {
@@ -5039,6 +5077,65 @@
         "title": "Psychology",
         "type": "object"
       },
+      "Regenerate": {
+        "additionalProperties": false,
+        "description": "Caption and layout edits reuse the parent research and media.",
+        "properties": {
+          "caption_edits": {
+            "items": {
+              "$ref": "#/components/schemas/CaptionEdit"
+            },
+            "maxItems": 5,
+            "title": "Caption Edits",
+            "type": "array"
+          },
+          "caption_y": {
+            "anyOf": [
+              {
+                "maximum": 0.78,
+                "minimum": 0.15,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Y"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "mute_audio": {
+            "default": false,
+            "title": "Mute Audio",
+            "type": "boolean"
+          },
+          "replace_media": {
+            "additionalProperties": {
+              "pattern": "^[mba][1-9][0-9]{0,3}$",
+              "type": "string"
+            },
+            "maxProperties": 3,
+            "propertyNames": {
+              "enum": [
+                "PICTURE",
+                "FOREGROUND",
+                "BACKGROUND",
+                "MUSIC"
+              ]
+            },
+            "title": "Replace Media",
+            "type": "object"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "Regenerate",
+        "type": "object"
+      },
       "RegisteredBrand": {
         "properties": {
           "created_at": {
@@ -5330,6 +5427,21 @@
         "title": "RenderRequest",
         "type": "object"
       },
+      "RenderSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "request_key": {
+            "pattern": "^[a-zA-Z0-9._-]{1,100}$",
+            "title": "Request Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_key"
+        ],
+        "title": "RenderSubmission",
+        "type": "object"
+      },
       "ResearchItem": {
         "properties": {
           "id": {
@@ -5433,6 +5545,125 @@
           "severity"
         ],
         "title": "ReviewFlag",
+        "type": "object"
+      },
+      "RunRequest": {
+        "additionalProperties": false,
+        "description": "An explicit request authorizes the stated number of inference calls.",
+        "properties": {
+          "auto_render": {
+            "default": false,
+            "title": "Auto Render",
+            "type": "boolean"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "chatgpt_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chatgpt Account Id"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "inference_requests": {
+            "default": 2,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Inference Requests",
+            "type": "integer"
+          },
+          "intended_use": {
+            "default": "PRIVATE_DRAFT",
+            "enum": [
+              "PRIVATE_DRAFT",
+              "COMMERCIAL"
+            ],
+            "title": "Intended Use",
+            "type": "string"
+          },
+          "marketing_model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marketing Model"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "request_key": {
+            "pattern": "^[a-zA-Z0-9._-]{1,100}$",
+            "title": "Request Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "request_key"
+        ],
+        "title": "RunRequest",
         "type": "object"
       },
       "ScopedClaim": {
@@ -9796,6 +10027,153 @@
         ]
       }
     },
+    "/v1/brands/{brand_id}/recommendation-runs": {
+      "get": {
+        "description": "Discover automatic and explicit brand recommendations for review.",
+        "operationId": "recommendations_v1_brands__brand_id__recommendation_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recommendations",
+        "tags": [
+          "Media-aware creative"
+        ]
+      },
+      "post": {
+        "description": "Queue an explicit recommendation run against a confirmed profile.",
+        "operationId": "run_recommendations_v1_brands__brand_id__recommendation_runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Recommendations",
+        "tags": [
+          "Media-aware creative"
+        ]
+      }
+    },
     "/v1/brands/{brand_id}/renders": {
       "get": {
         "description": "List render summaries for a brand without returning storage paths or job leases.",
@@ -10205,6 +10583,74 @@
         "tags": [
           "creative strategy",
           "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/creative-runs": {
+      "post": {
+        "description": "Queue a run against the customer's exact campaign brief revision.",
+        "operationId": "run_campaign_v1_campaigns__campaign_id__creative_runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Campaign",
+        "tags": [
+          "Media-aware creative"
         ]
       }
     },
@@ -11547,6 +11993,286 @@
         "tags": [
           "creative strategy",
           "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/creative-plans/{plan_id}/revisions": {
+      "post": {
+        "description": "Edit a caption, its placement or a retrieved asset as a new revision.",
+        "operationId": "revise_plan_v1_creative_plans__plan_id__revisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Regenerate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise Plan",
+        "tags": [
+          "Media-aware creative"
+        ]
+      }
+    },
+    "/v1/creative-plans/{plan_id}/revisions/{number}/approve": {
+      "post": {
+        "description": "Record human review of the shown copy, use and media selection.",
+        "operationId": "approve_plan_v1_creative_plans__plan_id__revisions__number__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Plan",
+        "tags": [
+          "Media-aware creative"
+        ]
+      }
+    },
+    "/v1/creative-plans/{plan_id}/revisions/{number}/renders": {
+      "post": {
+        "description": "Compile and enqueue an approved revision without another model request.",
+        "operationId": "render_plan_v1_creative_plans__plan_id__revisions__number__renders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Plan",
+        "tags": [
+          "Media-aware creative"
+        ]
+      }
+    },
+    "/v1/creative-runs/{run_id}": {
+      "get": {
+        "description": "Read decisions, revisions, call usage and links to private render output.",
+        "operationId": "get_run_v1_creative_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "Media-aware creative"
         ]
       }
     },
