@@ -51,3 +51,6 @@ class RenderRecord(BaseModel):
     duration_seconds: float
     preview_url: str | None
     created_at: datetime
+    run_id: UUID | None = None
+    plan_id: UUID | None = None
+    plan_revision: int | None = None

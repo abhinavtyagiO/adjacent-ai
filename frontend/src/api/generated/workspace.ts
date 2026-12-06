@@ -739,6 +739,87 @@ export interface ConfirmProfile {
   expected_revision: number;
 }
 
+export type RunReceiptEntryPoint = typeof RunReceiptEntryPoint[keyof typeof RunReceiptEntryPoint];
+
+
+export const RunReceiptEntryPoint = {
+  ONBOARDING: 'ONBOARDING',
+  CAMPAIGN: 'CAMPAIGN',
+} as const;
+
+export type RunReceiptIntendedUse = typeof RunReceiptIntendedUse[keyof typeof RunReceiptIntendedUse];
+
+
+export const RunReceiptIntendedUse = {
+  PRIVATE_DRAFT: 'PRIVATE_DRAFT',
+  COMMERCIAL: 'COMMERCIAL',
+} as const;
+
+export type RunReceiptStatus = typeof RunReceiptStatus[keyof typeof RunReceiptStatus];
+
+
+export const RunReceiptStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  FINISHED: 'FINISHED',
+} as const;
+
+export type RunReceiptError = { [key: string]: unknown } | null;
+
+export interface RunReceipt {
+  brand_id: string;
+  brand_revision: number;
+  brief_revision: number | null;
+  campaign_id: string | null;
+  created_at: string;
+  entry_point: RunReceiptEntryPoint;
+  error: RunReceiptError;
+  finished_at: string | null;
+  id: string;
+  intended_use: RunReceiptIntendedUse;
+  outcome: string | null;
+  poll_url: string;
+  stage: string;
+  status: RunReceiptStatus;
+}
+
+export interface PageRunReceipt {
+  items: RunReceipt[];
+  limit: number;
+  offset: number;
+}
+
+export type RunRequestIntendedUse = typeof RunRequestIntendedUse[keyof typeof RunRequestIntendedUse];
+
+
+export const RunRequestIntendedUse = {
+  PRIVATE_DRAFT: 'PRIVATE_DRAFT',
+  COMMERCIAL: 'COMMERCIAL',
+} as const;
+
+/**
+ * An explicit request authorizes the stated number of inference calls.
+ */
+export interface RunRequest {
+  auto_render?: boolean;
+  channel?: string | null;
+  chatgpt_account_id?: string | null;
+  duration_seconds?: number | null;
+  /** @minimum 1 */
+  expected_revision: number;
+  /**
+     * @minimum 0
+     * @maximum 2
+     */
+  inference_requests?: number;
+  intended_use?: RunRequestIntendedUse;
+  marketing_model?: string | null;
+  parent_run_id?: string | null;
+  region?: string | null;
+  /** @pattern ^[a-zA-Z0-9._-]{1,100}$ */
+  request_key: string;
+}
+
 export type RenderRecordStatus = typeof RenderRecordStatus[keyof typeof RenderRecordStatus];
 
 
@@ -754,7 +835,10 @@ export interface RenderRecord {
   created_at: string;
   duration_seconds: number;
   id: string;
+  plan_id?: string | null;
+  plan_revision?: number | null;
   preview_url: string | null;
+  run_id?: string | null;
   spec_id: string;
   spec_revision: number;
   status: RenderRecordStatus;
@@ -1042,6 +1126,52 @@ export interface ConceptRecord {
 
 export interface PageConceptRecord {
   items: ConceptRecord[];
+  limit: number;
+  offset: number;
+}
+
+export type RunSummaryEntryPoint = typeof RunSummaryEntryPoint[keyof typeof RunSummaryEntryPoint];
+
+
+export const RunSummaryEntryPoint = {
+  ONBOARDING: 'ONBOARDING',
+  CAMPAIGN: 'CAMPAIGN',
+} as const;
+
+export type RunSummaryIntendedUse = typeof RunSummaryIntendedUse[keyof typeof RunSummaryIntendedUse];
+
+
+export const RunSummaryIntendedUse = {
+  PRIVATE_DRAFT: 'PRIVATE_DRAFT',
+  COMMERCIAL: 'COMMERCIAL',
+} as const;
+
+export type RunSummaryStatus = typeof RunSummaryStatus[keyof typeof RunSummaryStatus];
+
+
+export const RunSummaryStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  FINISHED: 'FINISHED',
+} as const;
+
+export interface RunSummary {
+  brand_id: string;
+  brand_revision: number;
+  brief_revision: number | null;
+  campaign_id: string | null;
+  created_at: string;
+  entry_point: RunSummaryEntryPoint;
+  finished_at: string | null;
+  id: string;
+  intended_use: RunSummaryIntendedUse;
+  outcome: string | null;
+  stage: string;
+  status: RunSummaryStatus;
+}
+
+export interface PageRunSummary {
+  items: RunSummary[];
   limit: number;
   offset: number;
 }
@@ -1517,6 +1647,162 @@ export interface VideoSpecRecord {
   revision: number;
 }
 
+export interface CaptionEdit {
+  /**
+     * @minimum 0
+     * @maximum 4
+     */
+  beat_index: number;
+  /**
+     * @minLength 1
+     * @maxLength 110
+     */
+  text: string;
+}
+
+/**
+ * Caption and layout edits reuse the parent research and media.
+ */
+export interface Regenerate {
+  /** @maxItems 5 */
+  caption_edits?: CaptionEdit[];
+  caption_y?: number | null;
+  /** @minimum 1 */
+  expected_revision: number;
+  mute_audio?: boolean;
+  replace_media?: Partial<Record<'PICTURE' | 'FOREGROUND' | 'BACKGROUND' | 'MUSIC', string>>;
+}
+
+export interface PlanReceipt {
+  plan_id: string;
+  revision: number;
+}
+
+export const ApprovalValue = {
+  acknowledge_claim_review: true,
+} as const;
+export type Approval = typeof ApprovalValue;
+
+export interface RenderSubmission {
+  /** @pattern ^[a-zA-Z0-9._-]{1,100}$ */
+  request_key: string;
+}
+
+export interface RenderReceipt {
+  id: string;
+}
+
+export type WorkspaceRunEntryPoint = typeof WorkspaceRunEntryPoint[keyof typeof WorkspaceRunEntryPoint];
+
+
+export const WorkspaceRunEntryPoint = {
+  ONBOARDING: 'ONBOARDING',
+  CAMPAIGN: 'CAMPAIGN',
+} as const;
+
+export type WorkspaceRunIntendedUse = typeof WorkspaceRunIntendedUse[keyof typeof WorkspaceRunIntendedUse];
+
+
+export const WorkspaceRunIntendedUse = {
+  PRIVATE_DRAFT: 'PRIVATE_DRAFT',
+  COMMERCIAL: 'COMMERCIAL',
+} as const;
+
+export type WorkspaceRunStatus = typeof WorkspaceRunStatus[keyof typeof WorkspaceRunStatus];
+
+
+export const WorkspaceRunStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  FINISHED: 'FINISHED',
+} as const;
+
+export interface Caption {
+  beat_index: number;
+  text: string;
+}
+
+export interface MediaChoice {
+  ref: string;
+  thumbnail_url: string | null;
+}
+
+export type PlanMediaRole = typeof PlanMediaRole[keyof typeof PlanMediaRole];
+
+
+export const PlanMediaRole = {
+  PICTURE: 'PICTURE',
+  FOREGROUND: 'FOREGROUND',
+  BACKGROUND: 'BACKGROUND',
+  MUSIC: 'MUSIC',
+} as const;
+
+export interface PlanMedia {
+  alternatives: MediaChoice[];
+  role: PlanMediaRole;
+  selected: MediaChoice;
+}
+
+export interface WorkspacePlan {
+  approved: boolean;
+  audience: string;
+  can_edit: boolean;
+  caption_y: number;
+  captions: Caption[];
+  has_sound: boolean;
+  hook: string;
+  media: PlanMedia[];
+  needs_claim_review: boolean;
+  payoff: string;
+  plan_id: string;
+  purpose: string;
+  revision: number;
+  state: string;
+}
+
+export interface Playback {
+  download_url: string;
+  play_url: string;
+  preview_url: string;
+}
+
+export type WorkspaceRenderStatus = typeof WorkspaceRenderStatus[keyof typeof WorkspaceRenderStatus];
+
+
+export const WorkspaceRenderStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+} as const;
+
+export interface WorkspaceRender {
+  created_at: string;
+  id: string;
+  plan_id: string;
+  plan_revision: number;
+  playback: Playback | null;
+  status: WorkspaceRenderStatus;
+}
+
+export interface WorkspaceRun {
+  brand_id: string;
+  brand_revision: number;
+  brief_revision: number | null;
+  campaign_id: string | null;
+  created_at: string;
+  current: boolean;
+  entry_point: WorkspaceRunEntryPoint;
+  finished_at: string | null;
+  id: string;
+  intended_use: WorkspaceRunIntendedUse;
+  outcome: string | null;
+  plans: WorkspacePlan[];
+  renders: WorkspaceRender[];
+  stage: string;
+  status: WorkspaceRunStatus;
+}
+
 export type ProductionRegenerateMode = typeof ProductionRegenerateMode[keyof typeof ProductionRegenerateMode];
 
 
@@ -1758,6 +2044,16 @@ export const SearchMediaPurpose = {
   BRAND: 'BRAND',
 } as const;
 
+export type RecommendationsParams = {
+  /**
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: number;
+  /** @minimum 0 */
+  offset?: number;
+};
+
 export type ListRendersV1BrandsBrandIdRendersGetParams = {
   /**
    * @minimum 1
@@ -1768,6 +2064,7 @@ export type ListRendersV1BrandsBrandIdRendersGetParams = {
   offset?: number;
   status?: ListRendersV1BrandsBrandIdRendersGetStatus;
   spec_id?: string | null;
+  render_id?: string | null;
 };
 
 export type ListRendersV1BrandsBrandIdRendersGetStatus = typeof ListRendersV1BrandsBrandIdRendersGetStatus[keyof typeof ListRendersV1BrandsBrandIdRendersGetStatus] | null;
@@ -1785,6 +2082,16 @@ export type ListConceptsParams = {
   /**
    * @minimum 1
    * @maximum 100
+   */
+  limit?: number;
+  /** @minimum 0 */
+  offset?: number;
+};
+
+export type CampaignRunsParams = {
+  /**
+   * @minimum 1
+   * @maximum 50
    */
   limit?: number;
   /** @minimum 0 */
@@ -1813,6 +2120,18 @@ export type ListProductionsParams = {
   limit?: number;
   /** @minimum 0 */
   offset?: number;
+};
+
+export type RevisePlanParams = {
+  receipt_only?: boolean;
+};
+
+export type ApprovePlanParams = {
+  receipt_only?: boolean;
+};
+
+export type RenderPlanParams = {
+  receipt_only?: boolean;
 };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -3592,6 +3911,212 @@ export const useConfirmProfile = <TError = HTTPValidationError,
       return useMutation(getConfirmProfileMutationOptions(options), queryClient);
     }
 
+export const getRecommendationsUrl = (brandId: string,
+    params?: RecommendationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/brands/${brandId}/recommendation-runs?${stringifiedParams}` : `/v1/brands/${brandId}/recommendation-runs`
+}
+
+/**
+ * Discover automatic and explicit brand recommendations for review.
+ * @summary Recommendations
+ */
+export const recommendations = async (brandId: string,
+    params?: RecommendationsParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<PageRunReceipt> => {
+
+  return gatewayFetch<PageRunReceipt>(getRecommendationsUrl(brandId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getRecommendationsQueryKey = (brandId: string,
+    params?: RecommendationsParams,) => {
+    return [
+    `/v1/brands/${brandId}/recommendation-runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getRecommendationsQueryOptions = <TData = Awaited<ReturnType<typeof recommendations>>, TError = HTTPValidationError>(brandId: string,
+    params?: RecommendationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRecommendationsQueryKey(brandId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof recommendations>>> = ({ signal }) => recommendations(brandId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RecommendationsQueryResult = NonNullable<Awaited<ReturnType<typeof recommendations>>>
+export type RecommendationsQueryError = HTTPValidationError
+
+
+/**
+ * Discover automatic and explicit brand recommendations for review.
+ * @summary Recommendations
+ */
+export function useRecommendations<TData = Awaited<ReturnType<typeof recommendations>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: undefined |  RecommendationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof recommendations>>,
+          TError,
+          Awaited<ReturnType<typeof recommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Discover automatic and explicit brand recommendations for review.
+ * @summary Recommendations
+ */
+export function useRecommendations<TData = Awaited<ReturnType<typeof recommendations>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: RecommendationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof recommendations>>,
+          TError,
+          Awaited<ReturnType<typeof recommendations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Discover automatic and explicit brand recommendations for review.
+ * @summary Recommendations
+ */
+export function useRecommendations<TData = Awaited<ReturnType<typeof recommendations>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: RecommendationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Discover automatic and explicit brand recommendations for review.
+ * @summary Recommendations
+ */
+export function useRecommendations<TData = Awaited<ReturnType<typeof recommendations>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: RecommendationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof recommendations>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRecommendationsQueryOptions(brandId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRunRecommendationsUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/recommendation-runs`
+}
+
+/**
+ * Queue an explicit recommendation run against a confirmed profile.
+ * @summary Run Recommendations
+ */
+export const runRecommendations = async (brandId: string,
+    runRequest: RunRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<RunReceipt> => {
+
+  return gatewayFetch<RunReceipt>(getRunRecommendationsUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(runRequest)
+  }
+);}
+
+
+
+
+
+export const getRunRecommendationsMutationKey = () => ['runRecommendations'] as const;
+
+export const getRunRecommendationsMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runRecommendations>>, TError,RunRecommendationsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runRecommendations>>, TError,RunRecommendationsMutationVariables, TContext> => {
+
+const mutationKey = getRunRecommendationsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runRecommendations>>, RunRecommendationsMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  runRecommendations(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunRecommendationsMutationResult = NonNullable<Awaited<ReturnType<typeof runRecommendations>>>
+    export type RunRecommendationsMutationBody = RunRequest
+    export type RunRecommendationsMutationError = HTTPValidationError
+    export type RunRecommendationsMutationVariables = {brandId: string;data: RunRequest}
+
+    /**
+ * Queue an explicit recommendation run against a confirmed profile.
+ * @summary Run Recommendations
+ */
+export const useRunRecommendations = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runRecommendations>>, TError,RunRecommendationsMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runRecommendations>>,
+        TError,
+        RunRecommendationsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunRecommendationsMutationOptions(options), queryClient);
+    }
+
 export const getListRendersV1BrandsBrandIdRendersGetUrl = (brandId: string,
     params?: ListRendersV1BrandsBrandIdRendersGetParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -3609,7 +4134,7 @@ export const getListRendersV1BrandsBrandIdRendersGetUrl = (brandId: string,
 }
 
 /**
- * List render summaries for a brand without returning storage paths or job leases.
+ * List legacy and layered videos, including brand-only recommendations.
  * @summary List Renders
  */
 export const listRendersV1BrandsBrandIdRendersGet = async (brandId: string,
@@ -3660,7 +4185,7 @@ export type ListRendersV1BrandsBrandIdRendersGetQueryError = HTTPValidationError
 
 
 /**
- * List render summaries for a brand without returning storage paths or job leases.
+ * List legacy and layered videos, including brand-only recommendations.
  * @summary List Renders
  */
 export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnType<typeof listRendersV1BrandsBrandIdRendersGet>>, TError = HTTPValidationError>(
@@ -3675,7 +4200,7 @@ export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnTy
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List render summaries for a brand without returning storage paths or job leases.
+ * List legacy and layered videos, including brand-only recommendations.
  * @summary List Renders
  */
 export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnType<typeof listRendersV1BrandsBrandIdRendersGet>>, TError = HTTPValidationError>(
@@ -3690,7 +4215,7 @@ export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnTy
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List render summaries for a brand without returning storage paths or job leases.
+ * List legacy and layered videos, including brand-only recommendations.
  * @summary List Renders
  */
 export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnType<typeof listRendersV1BrandsBrandIdRendersGet>>, TError = HTTPValidationError>(
@@ -3699,7 +4224,7 @@ export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnTy
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * List render summaries for a brand without returning storage paths or job leases.
+ * List legacy and layered videos, including brand-only recommendations.
  * @summary List Renders
  */
 export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnType<typeof listRendersV1BrandsBrandIdRendersGet>>, TError = HTTPValidationError>(
@@ -4111,6 +4636,212 @@ export function useListConcepts<TData = Awaited<ReturnType<typeof listConcepts>>
 
 
 
+
+export const getCampaignRunsUrl = (campaignId: string,
+    params?: CampaignRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/campaigns/${campaignId}/creative-runs?${stringifiedParams}` : `/v1/campaigns/${campaignId}/creative-runs`
+}
+
+/**
+ * Find saved runs for this campaign across revisions of its brief.
+ * @summary Campaign Runs
+ */
+export const campaignRuns = async (campaignId: string,
+    params?: CampaignRunsParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<PageRunSummary> => {
+
+  return gatewayFetch<PageRunSummary>(getCampaignRunsUrl(campaignId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCampaignRunsQueryKey = (campaignId: string,
+    params?: CampaignRunsParams,) => {
+    return [
+    `/v1/campaigns/${campaignId}/creative-runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCampaignRunsQueryOptions = <TData = Awaited<ReturnType<typeof campaignRuns>>, TError = HTTPValidationError>(campaignId: string,
+    params?: CampaignRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCampaignRunsQueryKey(campaignId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof campaignRuns>>> = ({ signal }) => campaignRuns(campaignId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: campaignId !== null && campaignId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CampaignRunsQueryResult = NonNullable<Awaited<ReturnType<typeof campaignRuns>>>
+export type CampaignRunsQueryError = HTTPValidationError
+
+
+/**
+ * Find saved runs for this campaign across revisions of its brief.
+ * @summary Campaign Runs
+ */
+export function useCampaignRuns<TData = Awaited<ReturnType<typeof campaignRuns>>, TError = HTTPValidationError>(
+ campaignId: string,
+    params: undefined |  CampaignRunsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof campaignRuns>>,
+          TError,
+          Awaited<ReturnType<typeof campaignRuns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Find saved runs for this campaign across revisions of its brief.
+ * @summary Campaign Runs
+ */
+export function useCampaignRuns<TData = Awaited<ReturnType<typeof campaignRuns>>, TError = HTTPValidationError>(
+ campaignId: string,
+    params?: CampaignRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof campaignRuns>>,
+          TError,
+          Awaited<ReturnType<typeof campaignRuns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Find saved runs for this campaign across revisions of its brief.
+ * @summary Campaign Runs
+ */
+export function useCampaignRuns<TData = Awaited<ReturnType<typeof campaignRuns>>, TError = HTTPValidationError>(
+ campaignId: string,
+    params?: CampaignRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Find saved runs for this campaign across revisions of its brief.
+ * @summary Campaign Runs
+ */
+export function useCampaignRuns<TData = Awaited<ReturnType<typeof campaignRuns>>, TError = HTTPValidationError>(
+ campaignId: string,
+    params?: CampaignRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof campaignRuns>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCampaignRunsQueryOptions(campaignId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRunCampaignUrl = (campaignId: string,) => {
+
+
+
+
+  return `/v1/campaigns/${campaignId}/creative-runs`
+}
+
+/**
+ * Queue a run against the customer's exact campaign brief revision.
+ * @summary Run Campaign
+ */
+export const runCampaign = async (campaignId: string,
+    runRequest: RunRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<RunReceipt> => {
+
+  return gatewayFetch<RunReceipt>(getRunCampaignUrl(campaignId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(runRequest)
+  }
+);}
+
+
+
+
+
+export const getRunCampaignMutationKey = () => ['runCampaign'] as const;
+
+export const getRunCampaignMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runCampaign>>, TError,RunCampaignMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runCampaign>>, TError,RunCampaignMutationVariables, TContext> => {
+
+const mutationKey = getRunCampaignMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runCampaign>>, RunCampaignMutationVariables> = (props) => {
+          const {campaignId,data} = props ?? {};
+
+          return  runCampaign(campaignId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunCampaignMutationResult = NonNullable<Awaited<ReturnType<typeof runCampaign>>>
+    export type RunCampaignMutationBody = RunRequest
+    export type RunCampaignMutationError = HTTPValidationError
+    export type RunCampaignMutationVariables = {campaignId: string;data: RunRequest}
+
+    /**
+ * Queue a run against the customer's exact campaign brief revision.
+ * @summary Run Campaign
+ */
+export const useRunCampaign = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runCampaign>>, TError,RunCampaignMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runCampaign>>,
+        TError,
+        RunCampaignMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunCampaignMutationOptions(options), queryClient);
+    }
 
 export const getListGenerationsUrl = (campaignId: string,
     params?: ListGenerationsParams,) => {
@@ -5225,6 +5956,382 @@ export function useGetGeneration<TData = Awaited<ReturnType<typeof getGeneration
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetGenerationQueryOptions(jobId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRevisePlanUrl = (planId: string,
+    params?: RevisePlanParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/creative-plans/${planId}/revisions?${stringifiedParams}` : `/v1/creative-plans/${planId}/revisions`
+}
+
+/**
+ * Edit a caption, its placement or a retrieved asset as a new revision.
+ * @summary Revise Plan
+ */
+export const revisePlan = async (planId: string,
+    regenerate: Regenerate,
+    params?: RevisePlanParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<PlanReceipt> => {
+
+  return gatewayFetch<PlanReceipt>(getRevisePlanUrl(planId,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(regenerate)
+  }
+);}
+
+
+
+
+
+export const getRevisePlanMutationKey = () => ['revisePlan'] as const;
+
+export const getRevisePlanMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revisePlan>>, TError,RevisePlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revisePlan>>, TError,RevisePlanMutationVariables, TContext> => {
+
+const mutationKey = getRevisePlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revisePlan>>, RevisePlanMutationVariables> = (props) => {
+          const {planId,data,params} = props ?? {};
+
+          return  revisePlan(planId,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevisePlanMutationResult = NonNullable<Awaited<ReturnType<typeof revisePlan>>>
+    export type RevisePlanMutationBody = Regenerate
+    export type RevisePlanMutationError = HTTPValidationError
+    export type RevisePlanMutationVariables = {planId: string;data: Regenerate;params?: RevisePlanParams}
+
+    /**
+ * Edit a caption, its placement or a retrieved asset as a new revision.
+ * @summary Revise Plan
+ */
+export const useRevisePlan = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revisePlan>>, TError,RevisePlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revisePlan>>,
+        TError,
+        RevisePlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevisePlanMutationOptions(options), queryClient);
+    }
+
+export const getApprovePlanUrl = (planId: string,
+    number: number,
+    params?: ApprovePlanParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/creative-plans/${planId}/revisions/${number}/approve?${stringifiedParams}` : `/v1/creative-plans/${planId}/revisions/${number}/approve`
+}
+
+/**
+ * Record human review of the shown copy, use and media selection.
+ * @summary Approve Plan
+ */
+export const approvePlan = async (planId: string,
+    number: number,
+    approval: Approval,
+    params?: ApprovePlanParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<PlanReceipt> => {
+
+  return gatewayFetch<PlanReceipt>(getApprovePlanUrl(planId,number,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approval)
+  }
+);}
+
+
+
+
+
+export const getApprovePlanMutationKey = () => ['approvePlan'] as const;
+
+export const getApprovePlanMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePlan>>, TError,ApprovePlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvePlan>>, TError,ApprovePlanMutationVariables, TContext> => {
+
+const mutationKey = getApprovePlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvePlan>>, ApprovePlanMutationVariables> = (props) => {
+          const {planId,number,data,params} = props ?? {};
+
+          return  approvePlan(planId,number,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovePlanMutationResult = NonNullable<Awaited<ReturnType<typeof approvePlan>>>
+    export type ApprovePlanMutationBody = Approval
+    export type ApprovePlanMutationError = HTTPValidationError
+    export type ApprovePlanMutationVariables = {planId: string;number: number;data: Approval;params?: ApprovePlanParams}
+
+    /**
+ * Record human review of the shown copy, use and media selection.
+ * @summary Approve Plan
+ */
+export const useApprovePlan = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePlan>>, TError,ApprovePlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvePlan>>,
+        TError,
+        ApprovePlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovePlanMutationOptions(options), queryClient);
+    }
+
+export const getRenderPlanUrl = (planId: string,
+    number: number,
+    params?: RenderPlanParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/creative-plans/${planId}/revisions/${number}/renders?${stringifiedParams}` : `/v1/creative-plans/${planId}/revisions/${number}/renders`
+}
+
+/**
+ * Compile and enqueue an approved revision without another model request.
+ * @summary Render Plan
+ */
+export const renderPlan = async (planId: string,
+    number: number,
+    renderSubmission: RenderSubmission,
+    params?: RenderPlanParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<RenderReceipt> => {
+
+  return gatewayFetch<RenderReceipt>(getRenderPlanUrl(planId,number,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(renderSubmission)
+  }
+);}
+
+
+
+
+
+export const getRenderPlanMutationKey = () => ['renderPlan'] as const;
+
+export const getRenderPlanMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderPlan>>, TError,RenderPlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renderPlan>>, TError,RenderPlanMutationVariables, TContext> => {
+
+const mutationKey = getRenderPlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renderPlan>>, RenderPlanMutationVariables> = (props) => {
+          const {planId,number,data,params} = props ?? {};
+
+          return  renderPlan(planId,number,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenderPlanMutationResult = NonNullable<Awaited<ReturnType<typeof renderPlan>>>
+    export type RenderPlanMutationBody = RenderSubmission
+    export type RenderPlanMutationError = HTTPValidationError
+    export type RenderPlanMutationVariables = {planId: string;number: number;data: RenderSubmission;params?: RenderPlanParams}
+
+    /**
+ * Compile and enqueue an approved revision without another model request.
+ * @summary Render Plan
+ */
+export const useRenderPlan = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renderPlan>>, TError,RenderPlanMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renderPlan>>,
+        TError,
+        RenderPlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenderPlanMutationOptions(options), queryClient);
+    }
+
+export const getWorkspaceRunUrl = (runId: string,) => {
+
+
+
+
+  return `/v1/creative-runs/${runId}/workspace`
+}
+
+/**
+ * Show progress, reviewable copy and playback without internal model data.
+ * @summary Workspace Run
+ */
+export const workspaceRun = async (runId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<WorkspaceRun> => {
+
+  return gatewayFetch<WorkspaceRun>(getWorkspaceRunUrl(runId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getWorkspaceRunQueryKey = (runId: string,) => {
+    return [
+    `/v1/creative-runs/${runId}/workspace`
+    ] as const;
+    }
+
+
+export const getWorkspaceRunQueryOptions = <TData = Awaited<ReturnType<typeof workspaceRun>>, TError = HTTPValidationError>(runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getWorkspaceRunQueryKey(runId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof workspaceRun>>> = ({ signal }) => workspaceRun(runId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type WorkspaceRunQueryResult = NonNullable<Awaited<ReturnType<typeof workspaceRun>>>
+export type WorkspaceRunQueryError = HTTPValidationError
+
+
+/**
+ * Show progress, reviewable copy and playback without internal model data.
+ * @summary Workspace Run
+ */
+export function useWorkspaceRun<TData = Awaited<ReturnType<typeof workspaceRun>>, TError = HTTPValidationError>(
+ runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceRun>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceRun>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Show progress, reviewable copy and playback without internal model data.
+ * @summary Workspace Run
+ */
+export function useWorkspaceRun<TData = Awaited<ReturnType<typeof workspaceRun>>, TError = HTTPValidationError>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceRun>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceRun>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Show progress, reviewable copy and playback without internal model data.
+ * @summary Workspace Run
+ */
+export function useWorkspaceRun<TData = Awaited<ReturnType<typeof workspaceRun>>, TError = HTTPValidationError>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Show progress, reviewable copy and playback without internal model data.
+ * @summary Workspace Run
+ */
+export function useWorkspaceRun<TData = Awaited<ReturnType<typeof workspaceRun>>, TError = HTTPValidationError>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof workspaceRun>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getWorkspaceRunQueryOptions(runId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

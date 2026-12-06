@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import urljoin
+from uuid import uuid4
 
 import uvicorn
 from alembic.config import Config
@@ -17,11 +18,16 @@ from sqlalchemy.engine import make_url
 
 from alembic import command
 from app.config import get_settings
+from app.creative.engine.schemas import EvaluationResult
+from app.creative.engine.service import queue_on_confirmation
+from app.creative.engine.worker import RunWorker
 from app.creative.models import Campaign, CreativeConcept, CreativeJob, ResearchSnapshot
 from app.creative.schemas import CampaignBrief
 from app.creative.worker import CreativeWorker
 from app.db import session_factory
 from app.enrichment import Document, SourceBundle
+from app.media_library.intake import Intake, library_for
+from app.media_library.schemas import Permissions
 from app.models import Brand, ExtractionJob, Profile, now
 from app.schemas import BIP, DraftFactualResult, DraftMarketingResult
 from app.video.models import RenderJob, VideoArtifact, VideoSpec
@@ -217,7 +223,7 @@ def fixture_stock(provider, _query, media_type):
     ), None
 
 
-def prepare_stock(clip):
+def prepare_stock(clip, color="0x334454"):
     subprocess.run(
         [
             "ffmpeg",
@@ -226,13 +232,15 @@ def prepare_stock(clip):
             "-f",
             "lavfi",
             "-i",
-            "color=0x334454:s=720x1280:r=30:d=12",
+            f"color={color}:s=720x1280:r=30:d=12",
             "-c:v",
             "libx264",
             "-pix_fmt",
             "yuv420p",
             "-threads",
             "2",
+            "-metadata",
+            f"comment={clip.parent.name}",
             str(clip),
         ],
         check=True,
@@ -252,6 +260,120 @@ def specify_visual_direction(result):
     ]
 
 
+class FixtureEngine:
+    """Return a timed plan using the actual frozen profile and eligible example footage."""
+
+    name = "openai_chatgpt"
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    async def request_structured(self, payload, schema, _prompt, _stage, _model, _effort, _tokens):
+        if schema is EvaluationResult:
+            return {
+                "assessments": [
+                    {
+                        "key": plan["key"],
+                        "decision": "SELECT",
+                        "purpose_fit": "SUPPORTED",
+                        "copy_grounding": "SUPPORTED",
+                        "media_fit": "SUPPORTED",
+                        "background_fit": "SUPPORTED",
+                        "timing": "SUPPORTED",
+                        "reason": "The captions connect planning time with the study setting.",
+                        "counterevidence": None,
+                    }
+                    for plan in payload["plans"]
+                ],
+                "overlap_groups": [],
+                "no_fit_reason": None,
+            }
+        brief = payload["research"]["brief"]
+        if brief["objective"] == "Fixture no fit":
+            return {"plans": [], "no_fit_reason": "No suitable treatment for this message"}
+        proof = next(item for item in payload["research"]["items"] if item["capability"])
+        duration = brief["duration_seconds"] * 1_000
+
+        def times(start, end):
+            return {"start_ms": start, "end_ms": end}
+
+        hook = "Make room for a study session"
+        return {
+            "plans": [
+                {
+                    "key": "study-session",
+                    "starting_point": "BRAND",
+                    "purpose": "Help students plan a study interval.",
+                    "objective": brief["objective"] or "Awareness",
+                    "audience": brief["audience"] or "Students",
+                    "audience_origin": "BRIEF" if brief["audience"] else "HYPOTHESIS",
+                    "audience_response": "Think about their next study session.",
+                    "offering_key": brief["offering_key"],
+                    "evidence_ids": [proof["id"]],
+                    "format": "TEXT_OVER_BACKGROUND",
+                    "duration_ms": duration,
+                    "mechanism": "Relatable use case",
+                    "driver": "RELEVANCE",
+                    "hook": hook,
+                    "alternative_hooks": [],
+                    "payoff": "Plan your next study interval.",
+                    "cta": None,
+                    "beats": [
+                        {
+                            "role": role,
+                            "visual": "Study desk",
+                            "output": times(start, end),
+                            "caption": caption,
+                            "caption_time": times(start, end),
+                            "anchor_ref": None,
+                            "anchor_frame_id": None,
+                            "anchor_output_ms": None,
+                        }
+                        for role, start, end, caption in [
+                            ("HOOK", 0, 2500, hook),
+                            ("PAYOFF", 2500, duration, "Plan time to focus"),
+                        ]
+                    ],
+                    "slots": [
+                        {
+                            "role": "BACKGROUND",
+                            "ref": "b1",
+                            "source": times(0, duration),
+                            "output": times(0, duration),
+                            "audio": "MUTE",
+                            "segment_ids": [],
+                        }
+                    ],
+                    "claims": [],
+                    "fit_reason": "The caption ties the study setting to planning time.",
+                }
+            ],
+            "no_fit_reason": None,
+        }
+
+
+def fixture_library(factory, settings, stock, alternative):
+    """Store two reusable private backgrounds with test grants."""
+    grants = Permissions(
+        private_draft=True,
+        private_authorization_ref="synthetic test footage",
+        workspace_ids=[settings.creative_workspace_id],
+    ).model_dump(mode="json")
+    with factory() as session:
+        library = library_for(session, None)
+        for path in (stock, alternative):
+            Intake(session, settings).ingest(
+                library,
+                path,
+                "BACKGROUND",
+                {"source_type": "UPLOAD", "source_identity": path.name},
+                "Portrait study desk",
+                [],
+                grants,
+                {"test_fixture": True},
+            )
+
+
 def offline_app(database, stock):
     from app.main import create_app
 
@@ -261,6 +383,10 @@ def offline_app(database, stock):
     creative = CreativeWorker(
         factory, settings, MockCreativeTransport(settings, on_generate=specify_visual_direction)
     )
+    engine = RunWorker(factory, settings, FixtureEngine(settings))
+    alternative = stock.with_name("second-background.mp4")
+    prepare_stock(alternative, "0x80573e")
+    fixture_library(factory, settings, stock, alternative)
     render = RenderWorker(factory, settings)
     production = ProductionWorker(factory, settings)
 
@@ -273,12 +399,18 @@ def offline_app(database, stock):
     def download_stock(_provider, _candidate, destination):
         shutil.copyfile(stock, destination)
 
+    def queue_selected_profile(session, brand):
+        if brand.website_url.startswith("https://engine-auto-"):
+            queue_on_confirmation(session, brand)
+
     @asynccontextmanager
     async def lifespan(_app):
         stop = asyncio.Event()
         with (
             patch("app.api.routes.extraction_binding", return_value={}),
             patch("app.creative.routes.extraction_binding", return_value={}),
+            patch("app.creative.engine.routes.extraction_binding", return_value={}),
+            patch("app.creative.engine.service.queue_on_confirmation", queue_selected_profile),
             patch.object(PixabayMediaProvider, "_request_search", fixture_stock),
             patch.object(PixabayMediaProvider, "download", download_stock),
         ):
@@ -287,6 +419,7 @@ def offline_app(database, stock):
                 for run in (
                     extraction.process_once,
                     creative.process_once,
+                    engine.process_once,
                     produce_once,
                     render_once,
                 )
@@ -323,6 +456,12 @@ def main():
                 "LLM_MAX_ATTEMPTS": "1",
                 "JOB_MAX_ATTEMPTS": "1",
                 "PIXABAY_API_KEY": "browser-fixture-key",
+                "MEDIA_STORAGE_BACKEND": "local",
+                "CREATIVE_WORKSPACE_ID": str(uuid4()),
+                "CREATIVE_RECOMMENDATIONS_ENABLED": "true",
+                "CREATIVE_RECOMMENDATIONS_AUTO_RENDER": "true",
+                "CREATIVE_RECOMMENDATIONS_DURATION_SECONDS": "6",
+                "CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE": "true",
             }
         )
         get_settings.cache_clear()

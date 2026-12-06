@@ -19,7 +19,12 @@ import {brandName, briefName, renderPreview, renderStatus, workspaceHref} from '
 export function Dashboard({brand}: {brand: BrandRecord}) {
   return <>
     <PageHead section="Overview" title="Let's create something." subtitle="Your brand, ideas and videos in one place."
-      action={<Button asChild><Link href={workspaceHref(brand.id, 'campaigns/new')}>New campaign</Link></Button>} />
+      action={<div className="workflow-actions">
+        {brand.profile_status === 'CONFIRMED' && <Button asChild><Link href={workspaceHref(brand.id, 'recommendations')}>Video recommendations</Link></Button>}
+        <Button asChild variant={brand.profile_status === 'CONFIRMED' ? 'outline' : 'default'}>
+          <Link href={workspaceHref(brand.id, 'campaigns/new')}>New campaign</Link>
+        </Button>
+      </div>} />
     <div className="page-content space-y-5">
       <Card className="workspace-card profile-callout">
         <CardContent className="grid justify-items-start gap-3.5">

@@ -334,6 +334,9 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
         assert response.status_code == 200, response.text
     runs = client.get(f"/v1/brands/{brand}/recommendation-runs").json()["items"]
     assert len(runs) == 1 and runs[0]["campaign_id"] is None
+    workspace_url = runs[0]["poll_url"] + "/workspace"
+    pending = client.get(workspace_url).json()
+    assert pending["stage"] == "QUEUED" and pending["plans"] == []
     transport = MockCreative(settings)
     assert await RunWorker(factory, settings, transport).process_once()
     run = client.get(runs[0]["poll_url"]).json()
@@ -349,10 +352,25 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     link = job["artifact"]["play_url"]
     response = client.get(link, headers={"Range": "bytes=0-63"})
     assert response.status_code == 206 and len(response.content) == 64
+    workspace = client.get(workspace_url).json()
+    (plan,) = workspace["plans"]
+    (render,) = workspace["renders"]
+    assert plan["can_edit"] and plan["approved"] and plan["captions"][0]["beat_index"] == 0
+    assert render["playback"]["play_url"] == link
+    assert not {"calls", "model", "diagnostics"} & workspace.keys()
+    thumbnail = plan["media"][0]["selected"]["thumbnail_url"]
+    assert client.get(thumbnail).headers["content-type"] == "image/jpeg"
+    (card,) = client.get(f"/v1/brands/{brand}/renders").json()["items"]
+    assert card["id"] == render["id"] and card["run_id"] == workspace["id"]
+    assert card["plan_id"] == plan["plan_id"]
     with factory.begin() as session:
         row = session.get(MediaAsset, asset)
         row.permissions = {**row.permissions, "private_draft": False}
     assert client.get(link).json()["error"]["code"] == "ENGINE_MEDIA_CHANGED"
+    assert client.get(thumbnail).status_code == 404
+    assert client.get(workspace_url).json()["renders"][0]["playback"] is None
+    query = f"/v1/brands/{brand}/renders?render_id={render['id']}"
+    assert client.get(query).json()["items"][0]["preview_url"] is None
 
 
 async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory, tmp_path):
@@ -367,6 +385,9 @@ async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory,
     assert first.status_code == 202, first.text
     assert client.post(url, json=body).json()["id"] == first.json()["id"]
     assert client.post(url, json={**body, "auto_render": True}).status_code == 409
+    new_key = client.post(url, json={**body, "request_key": "concurrent"})
+    assert new_key.json()["error"]["code"] == "ENGINE_RUN_ACTIVE"
+    assert client.get(url).json()["items"][0]["id"] == first.json()["id"]
     transport = MockCreative(settings, state="REJECT")
     worker = RunWorker(factory, settings, transport)
     assert await worker.process_once()
@@ -374,6 +395,7 @@ async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory,
     assert result["outcome"] == "NO_CREATIVE_FIT", result
     assert not result["renders"] and len(transport.calls) == 2
     assert result["plans"][0]["decision"]["state"] == "REJECTED"
+    assert client.get(first.json()["poll_url"] + "/workspace").json()["plans"] == []
 
     new = client.post(url, json={**body, "request_key": "interrupted"}).json()
     key, token = worker.claim()

@@ -12,7 +12,7 @@ import {Card, CardContent, CardTitle} from '@/components/ui/card';
 export function Panel({children, className = '', title}: {children: ReactNode; className?: string; title?: string}) {
   return <Card className={`workspace-card ${className}`}>
     <CardContent className="panel-content">
-      {title && <CardTitle>{title}</CardTitle>}
+      {title && <CardTitle role="heading" aria-level={2}>{title}</CardTitle>}
       {children}
     </CardContent>
   </Card>;

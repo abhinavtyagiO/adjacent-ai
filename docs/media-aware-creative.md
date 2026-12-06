@@ -61,12 +61,17 @@ Repeat a request key with the same body to return the same run. A different body
 | Endpoint | Result |
 | --- | --- |
 | `GET /v1/creative-runs/{id}` | Saved candidates, revision and decision history, coverage counts, model usage and render links. |
+| `GET /v1/creative-runs/{id}/workspace` | Customer-facing progress, reviewable captions, compatible media options and authorized playback. |
+| `GET /v1/campaigns/{id}/creative-runs` | Saved runs for a campaign, including older brief revisions. |
+| `GET /v1/brands/{id}/renders` | v1 and v2 video history, including recommendations without a campaign. Optionally filter by `render_id`. |
 | `POST /v1/creative-plans/{id}/revisions/{n}/approve` | Send `{"acknowledge_claim_review":true}` after checking the final copy and selection. Approval covers that revision and its recorded use. |
 | `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile and render without an inference call. |
 | `POST /v1/creative-plans/{id}/revisions` | Send the `expected_revision` and `caption_y`, `caption_edits`, `replace_media` or `mute_audio`. Caption edits take `beat_index` and `text`. Media replacements map a role to an alias in that run's frozen catalogue. |
 | `GET /v1/renders/{id}` | Render status, compiled timeline and output links. The private video endpoint handles playback and download. |
 
 A layout edit keeps the approved text and bindings. Changing copy or footage needs review of the updated revision. Queued approval and rendering check the brand and brief revisions. Earlier artifacts can still be reviewed while their original grants remain valid. Failed renders can use a new render request key after the cause is fixed. An interrupted model request with an unknown result is recorded and cannot be retried automatically.
+
+The workspace starts private drafts. The separate commercial submission contract remains available to authorized operators. The frontend edits v2 plans and plays saved renders. The interactive legacy studio remains available for v1 videos.
 
 If policy permits, selected private plans produce MP4s automatically. `CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE` also permits private drafts with only provisional BIP support or brand-rule review flags, when the evaluator supports the exact pairing. Those plans still show `NEEDS_REVIEW`. Neither setting provides commercial clearance or overrides weak fit, sensitive copy or missing rights.
 

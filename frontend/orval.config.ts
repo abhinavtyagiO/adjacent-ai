@@ -4,7 +4,7 @@ export default defineConfig({
   workspace: {
     input: {
       target: './openapi.json',
-      filters: {mode: 'include', tags: ['workspace-dashboard', 'workspace-workflow']},
+      filters: {mode: 'include', tags: ['workspace-dashboard', 'workspace-workflow', 'workspace-creative-engine']},
     },
     output: {
       target: './src/api/generated/workspace.ts',

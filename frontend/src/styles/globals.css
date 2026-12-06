@@ -601,6 +601,17 @@ summary { cursor: pointer; font-weight: 540; font-size: 14px; }
 .render-review-canvas video { max-height: min(68svh, 560px); max-width: 100%; width: auto; border-radius: 8px; }
 .render-review-canvas .studio-preview-empty { aspect-ratio: 9 / 16; width: min(100%, 245px); }
 .render-review-columns { grid-template-columns: 1.05fr 1fr; }
+.engine-brief { display: grid; gap: 12px; }
+.engine-brief > div { display: grid; gap: 3px; }
+.engine-brief dt { font-size: 13px; color: var(--muted); }
+.engine-brief dd { overflow-wrap: anywhere; }
+.engine-progress, .engine-history { display: grid; gap: 12px; }
+.engine-progress li { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.engine-progress li[aria-current] { color: var(--primary); font-weight: 600; }
+.engine-history button { text-align: left; }
+.engine-history button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+.engine-media-choice { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; }
+.engine-thumbnail { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
 
 .caption-editor-grid { grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); }
 .caption-editor-canvas { position: sticky; top: 16px; }

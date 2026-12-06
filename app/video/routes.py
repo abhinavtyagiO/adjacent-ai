@@ -24,6 +24,8 @@ from app.api.workflow_views import (
     VideoSpecRecord,
 )
 from app.config import get_settings
+from app.creative.engine.models import CreativePlanRevision, CreativeRun
+from app.creative.engine.workspace import playback
 from app.creative.models import Campaign, CreativeConcept
 from app.creative.service import require, view
 from app.db import get_session
@@ -410,7 +412,10 @@ def job_view(job, session):
 
 
 @router.get(
-    "/brands/{brand_id}/renders", response_model=Page[RenderRecord], tags=["workspace-dashboard"]
+    "/brands/{brand_id}/renders",
+    response_model=Page[RenderRecord],
+    response_model_exclude_unset=True,
+    tags=["workspace-dashboard"],
 )
 def list_renders(
     brand_id: UUID,
@@ -419,43 +424,78 @@ def list_renders(
     offset: Annotated[int, Query(ge=0)] = 0,
     status: Annotated[RenderStatus | None, Query()] = None,
     spec_id: UUID | None = None,
+    render_id: UUID | None = None,
 ):
-    """List render summaries for a brand without returning storage paths or job leases."""
+    """List legacy and layered videos, including brand-only recommendations."""
     require(session, Brand, brand_id)
+    workspace = get_settings().creative_workspace_id
+    owner = CreativeRun.inputs["workspace_id"].astext
+    same_workspace = owner == str(workspace) if workspace else owner.is_(None)
     statement = (
-        select(RenderJob, VideoArtifact.id, CreativeConcept.content["title"].astext)
+        select(
+            RenderJob,
+            VideoSpec,
+            VideoArtifact.id,
+            CreativeConcept.content["title"].astext,
+            CreativeRun.id,
+            CreativePlanRevision.payload["plan"]["hook"].astext,
+        )
         .join(VideoSpec, RenderJob.spec_id == VideoSpec.id)
-        .join(Campaign, VideoSpec.campaign_id == Campaign.id)
-        .join(CreativeConcept, VideoSpec.concept_id == CreativeConcept.id)
+        .outerjoin(Campaign, VideoSpec.campaign_id == Campaign.id)
+        .outerjoin(CreativeConcept, VideoSpec.concept_id == CreativeConcept.id)
+        .outerjoin(
+            CreativePlanRevision,
+            (VideoSpec.plan_id == CreativePlanRevision.plan_id)
+            & (VideoSpec.plan_revision == CreativePlanRevision.revision),
+        )
+        .outerjoin(CreativeRun, CreativePlanRevision.run_id == CreativeRun.id)
         .outerjoin(VideoArtifact, VideoArtifact.id == RenderJob.id)
-        .where(Campaign.brand_id == brand_id)
+        .where(
+            or_(
+                (VideoSpec.schema_version == 1) & (Campaign.brand_id == brand_id),
+                (VideoSpec.schema_version == 2)
+                & (CreativeRun.brand_id == brand_id)
+                & same_workspace,
+            )
+        )
     )
     if status:
         statement = statement.where(RenderJob.status == status)
     if spec_id:
         statement = statement.where(RenderJob.spec_id == spec_id)
+    if render_id:
+        statement = statement.where(RenderJob.id == render_id)
     rows = session.execute(
         statement.order_by(RenderJob.created_at.desc(), RenderJob.id.desc())
         .limit(limit)
         .offset(offset)
     )
-    return {
-        "items": [
+    items = []
+    for job, spec, artifact_id, title, run_id, hook in rows:
+        output = playback(session, job, spec, artifact_id)
+        source = (
+            {
+                "run_id": run_id,
+                "plan_id": spec.plan_id,
+                "plan_revision": spec.plan_revision,
+            }
+            if run_id
+            else {}
+        )
+        items.append(
             RenderRecord(
                 id=job.id,
                 spec_id=job.spec_id,
                 spec_revision=job.spec_revision,
                 status=job.status,
-                concept_title=title or "Video render",
+                concept_title=title or hook or "Video render",
                 duration_seconds=job.inputs["duration_frames"] / job.inputs["fps"],
-                preview_url=f"/v1/renders/{job.id}/preview" if artifact_id else None,
+                preview_url=output.preview_url if output else None,
                 created_at=job.created_at,
+                **source,
             )
-            for job, artifact_id, title in rows
-        ],
-        "limit": limit,
-        "offset": offset,
-    }
+        )
+    return {"items": items, "limit": limit, "offset": offset}
 
 
 def render_access(session, job_id, *, check_grants):
@@ -465,8 +505,6 @@ def render_access(session, job_id, *, check_grants):
         if check_grants:
             check_v2_access(session, spec)
         else:
-            from app.creative.engine.models import CreativePlanRevision, CreativeRun
-
             row = session.get(CreativePlanRevision, (spec.plan_id, spec.plan_revision))
             if row is None:
                 raise DomainError("NOT_FOUND", "The video plan was removed", 404)
