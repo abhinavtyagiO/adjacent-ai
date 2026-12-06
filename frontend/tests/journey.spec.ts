@@ -281,16 +281,43 @@ test('an automatically rendered ad supports caption drag, touch and a same-media
   await canvas.press('Shift+ArrowDown');
   await expect.poll(async () => (await caption.boundingBox())!.y - dragged.y).toBeGreaterThan(8);
 
+  const captionPosition = () => canvas.evaluate(stage => {
+    const layer = stage.querySelector('[data-caption-layer="caption-001"]');
+    if (!layer) throw new Error('The first caption is missing from the preview');
+    const preview = stage.getBoundingClientRect();
+    const label = layer.getBoundingClientRect();
+    const center = {x: label.x + label.width / 2, y: label.y + label.height / 2};
+    return {
+      center, width: preview.width, height: preview.height,
+      x: (center.x - preview.x) / preview.width, y: (center.y - preview.y) / preview.height,
+    };
+  });
+  const desktopPosition = await captionPosition();
   await page.setViewportSize({width: 400, height: 844});
-  const touchBox = (await caption.boundingBox())!;
-  const touch = {x: touchBox.x + touchBox.width / 2, y: touchBox.y + touchBox.height / 2};
   const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setTouchEmulationEnabled', {enabled: true});
-  await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [touch]});
-  await session.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: touch.x - 20, y: touch.y + 28}]});
-  await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-  await session.detach();
-  await expect.poll(async () => (await caption.boundingBox())!.y - touchBox.y).toBeGreaterThan(20);
+  try {
+    await session.send('Emulation.setTouchEmulationEnabled', {enabled: true});
+    await caption.scrollIntoViewIfNeeded();
+    // Wait for the Player's resize observer to finish scaling the caption to the new canvas.
+    await expect.poll(async () => {
+      const position = await captionPosition();
+      return Math.hypot(position.x - desktopPosition.x, position.y - desktopPosition.y);
+    }).toBeLessThan(0.005);
+    const before = await captionPosition();
+    const dx = -20, dy = 28;
+    await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [before.center]});
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove', touchPoints: [{x: before.center.x + dx, y: before.center.y + dy}],
+    });
+    await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await expect.poll(async () => {
+      const position = await captionPosition();
+      return Math.hypot((position.x - before.x) * before.width - dx, (position.y - before.y) * before.height - dy);
+    }).toBeLessThan(3);
+  } finally {
+    await session.send('Emulation.setTouchEmulationEnabled', {enabled: false});
+    await session.detach();
+  }
   await page.setViewportSize({width: 1440, height: 900});
   await page.getByLabel('Font family').selectOption('PUBLIC_SANS');
   await page.getByLabel('Font weight').selectOption('800');
