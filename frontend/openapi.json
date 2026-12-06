@@ -1340,6 +1340,24 @@
         "title": "Candidate",
         "type": "object"
       },
+      "Caption": {
+        "properties": {
+          "beat_index": {
+            "title": "Beat Index",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "beat_index",
+          "text"
+        ],
+        "title": "Caption",
+        "type": "object"
+      },
       "CaptionBeat": {
         "additionalProperties": false,
         "properties": {
@@ -3112,6 +3130,31 @@
         "title": "MarketingGuardrails",
         "type": "object"
       },
+      "MediaChoice": {
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "ref",
+          "thumbnail_url"
+        ],
+        "title": "MediaChoice",
+        "type": "object"
+      },
       "MediaDetails": {
         "properties": {
           "audio_streams": {
@@ -4238,6 +4281,58 @@
         "title": "Page[RenderRecord]",
         "type": "object"
       },
+      "Page_RunReceipt_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunReceipt"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[RunReceipt]",
+        "type": "object"
+      },
+      "Page_RunSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[RunSummary]",
+        "type": "object"
+      },
       "Persona": {
         "additionalProperties": false,
         "properties": {
@@ -4332,6 +4427,79 @@
           }
         },
         "title": "Persona",
+        "type": "object"
+      },
+      "PlanMedia": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/MediaChoice"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "PICTURE",
+              "FOREGROUND",
+              "BACKGROUND",
+              "MUSIC"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/MediaChoice"
+          }
+        },
+        "required": [
+          "role",
+          "selected",
+          "alternatives"
+        ],
+        "title": "PlanMedia",
+        "type": "object"
+      },
+      "PlanReceipt": {
+        "properties": {
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id",
+          "revision"
+        ],
+        "title": "PlanReceipt",
+        "type": "object"
+      },
+      "Playback": {
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "play_url": {
+            "title": "Play Url",
+            "type": "string"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "play_url",
+          "download_url",
+          "preview_url"
+        ],
+        "title": "Playback",
         "type": "object"
       },
       "Pricing": {
@@ -5348,6 +5516,20 @@
         "title": "RenderOutput",
         "type": "object"
       },
+      "RenderReceipt": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "RenderReceipt",
+        "type": "object"
+      },
       "RenderRecord": {
         "properties": {
           "concept_title": {
@@ -5368,6 +5550,29 @@
             "title": "Id",
             "type": "string"
           },
+          "plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "plan_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Revision"
+          },
           "preview_url": {
             "anyOf": [
               {
@@ -5378,6 +5583,18 @@
               }
             ],
             "title": "Preview Url"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           },
           "spec_id": {
             "format": "uuid",
@@ -5547,6 +5764,138 @@
         "title": "ReviewFlag",
         "type": "object"
       },
+      "RunReceipt": {
+        "properties": {
+          "brand_id": {
+            "format": "uuid",
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_revision": {
+            "title": "Brand Revision",
+            "type": "integer"
+          },
+          "brief_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Revision"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entry_point": {
+            "enum": [
+              "ONBOARDING",
+              "CAMPAIGN"
+            ],
+            "title": "Entry Point",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "intended_use": {
+            "enum": [
+              "PRIVATE_DRAFT",
+              "COMMERCIAL"
+            ],
+            "title": "Intended Use",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "poll_url": {
+            "title": "Poll Url",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "FINISHED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brand_id",
+          "campaign_id",
+          "entry_point",
+          "brand_revision",
+          "brief_revision",
+          "status",
+          "stage",
+          "outcome",
+          "intended_use",
+          "created_at",
+          "finished_at",
+          "poll_url",
+          "error"
+        ],
+        "title": "RunReceipt",
+        "type": "object"
+      },
       "RunRequest": {
         "additionalProperties": false,
         "description": "An explicit request authorizes the stated number of inference calls.",
@@ -5664,6 +6013,120 @@
           "request_key"
         ],
         "title": "RunRequest",
+        "type": "object"
+      },
+      "RunSummary": {
+        "properties": {
+          "brand_id": {
+            "format": "uuid",
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_revision": {
+            "title": "Brand Revision",
+            "type": "integer"
+          },
+          "brief_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Revision"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entry_point": {
+            "enum": [
+              "ONBOARDING",
+              "CAMPAIGN"
+            ],
+            "title": "Entry Point",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "intended_use": {
+            "enum": [
+              "PRIVATE_DRAFT",
+              "COMMERCIAL"
+            ],
+            "title": "Intended Use",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "FINISHED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brand_id",
+          "campaign_id",
+          "entry_point",
+          "brand_revision",
+          "brief_revision",
+          "status",
+          "stage",
+          "outcome",
+          "intended_use",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "RunSummary",
         "type": "object"
       },
       "ScopedClaim": {
@@ -7173,6 +7636,279 @@
           }
         },
         "title": "VisualIdentity",
+        "type": "object"
+      },
+      "WorkspacePlan": {
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "caption_y": {
+            "title": "Caption Y",
+            "type": "number"
+          },
+          "captions": {
+            "items": {
+              "$ref": "#/components/schemas/Caption"
+            },
+            "title": "Captions",
+            "type": "array"
+          },
+          "has_sound": {
+            "title": "Has Sound",
+            "type": "boolean"
+          },
+          "hook": {
+            "title": "Hook",
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/PlanMedia"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "needs_claim_review": {
+            "title": "Needs Claim Review",
+            "type": "boolean"
+          },
+          "payoff": {
+            "title": "Payoff",
+            "type": "string"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "revision",
+          "state",
+          "approved",
+          "needs_claim_review",
+          "can_edit",
+          "purpose",
+          "audience",
+          "hook",
+          "payoff",
+          "captions",
+          "caption_y",
+          "has_sound",
+          "media"
+        ],
+        "title": "WorkspacePlan",
+        "type": "object"
+      },
+      "WorkspaceRender": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "plan_revision": {
+            "title": "Plan Revision",
+            "type": "integer"
+          },
+          "playback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Playback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plan_id",
+          "plan_revision",
+          "status",
+          "created_at",
+          "playback"
+        ],
+        "title": "WorkspaceRender",
+        "type": "object"
+      },
+      "WorkspaceRun": {
+        "properties": {
+          "brand_id": {
+            "format": "uuid",
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_revision": {
+            "title": "Brand Revision",
+            "type": "integer"
+          },
+          "brief_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Revision"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "entry_point": {
+            "enum": [
+              "ONBOARDING",
+              "CAMPAIGN"
+            ],
+            "title": "Entry Point",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "intended_use": {
+            "enum": [
+              "PRIVATE_DRAFT",
+              "COMMERCIAL"
+            ],
+            "title": "Intended Use",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspacePlan"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "renders": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceRender"
+            },
+            "title": "Renders",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "FINISHED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brand_id",
+          "campaign_id",
+          "entry_point",
+          "brand_revision",
+          "brief_revision",
+          "status",
+          "stage",
+          "outcome",
+          "intended_use",
+          "created_at",
+          "finished_at",
+          "current",
+          "plans",
+          "renders"
+        ],
+        "title": "WorkspaceRun",
         "type": "object"
       }
     }
@@ -10086,7 +10822,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunReceipt_"
+                }
               }
             },
             "description": "Successful Response"
@@ -10104,7 +10842,8 @@
         },
         "summary": "Recommendations",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       },
       "post": {
@@ -10152,7 +10891,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RunReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -10170,13 +10911,14 @@
         },
         "summary": "Run Recommendations",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },
     "/v1/brands/{brand_id}/renders": {
       "get": {
-        "description": "List render summaries for a brand without returning storage paths or job leases.",
+        "description": "List legacy and layered videos, including brand-only recommendations.",
         "operationId": "list_renders_v1_brands__brand_id__renders_get",
         "parameters": [
           {
@@ -10249,6 +10991,23 @@
                 }
               ],
               "title": "Spec Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "render_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Render Id"
             }
           },
           {
@@ -10587,6 +11346,88 @@
       }
     },
     "/v1/campaigns/{campaign_id}/creative-runs": {
+      "get": {
+        "description": "Find saved runs for this campaign across revisions of its brief.",
+        "operationId": "campaign_runs_v1_campaigns__campaign_id__creative_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Campaign Runs",
+        "tags": [
+          "Media-aware creative",
+          "workspace-creative-engine"
+        ]
+      },
       "post": {
         "description": "Queue a run against the customer's exact campaign brief revision.",
         "operationId": "run_campaign_v1_campaigns__campaign_id__creative_runs_post",
@@ -10632,7 +11473,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RunReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -10650,7 +11493,8 @@
         },
         "summary": "Run Campaign",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },
@@ -12012,6 +12856,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "receipt_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Receipt Only",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -12042,7 +12896,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -12060,7 +12916,8 @@
         },
         "summary": "Revise Plan",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },
@@ -12086,6 +12943,16 @@
             "schema": {
               "title": "Number",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "receipt_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Receipt Only",
+              "type": "boolean"
             }
           },
           {
@@ -12119,7 +12986,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -12137,7 +13006,8 @@
         },
         "summary": "Approve Plan",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },
@@ -12163,6 +13033,16 @@
             "schema": {
               "title": "Number",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "receipt_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Receipt Only",
+              "type": "boolean"
             }
           },
           {
@@ -12196,7 +13076,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RenderReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -12214,7 +13096,8 @@
         },
         "summary": "Render Plan",
         "tags": [
-          "Media-aware creative"
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },
@@ -12273,6 +13156,135 @@
         "summary": "Get Run",
         "tags": [
           "Media-aware creative"
+        ]
+      }
+    },
+    "/v1/creative-runs/{run_id}/media/{ref}/thumbnail": {
+      "get": {
+        "description": "Serve a thumbnail only while the saved run still has permission to use it.",
+        "operationId": "run_media_thumbnail_v1_creative_runs__run_id__media__ref__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[mba][1-9][0-9]{0,3}$",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Media Thumbnail",
+        "tags": [
+          "Media-aware creative"
+        ]
+      }
+    },
+    "/v1/creative-runs/{run_id}/workspace": {
+      "get": {
+        "description": "Show progress, reviewable copy and playback without internal model data.",
+        "operationId": "workspace_run_v1_creative_runs__run_id__workspace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workspace Run",
+        "tags": [
+          "Media-aware creative",
+          "workspace-creative-engine"
         ]
       }
     },

@@ -49,7 +49,7 @@ export function IdeaDetail({brand, campaignId, conceptId}: {brand: BrandRecord; 
   return <>
     <PageHead section="Campaigns" title={owned && idea ? idea.content.title : 'Idea details'}
       subtitle="Review the concept, exact captions and supporting evidence."
-      action={<Button variant="outline" asChild><Link href={base + (idea ? '?generation=' + idea.job_id : '')}>Back to ideas</Link></Button>} />
+      action={<Button variant="outline" asChild><Link href={base + '/ideas' + (idea ? '?generation=' + idea.job_id : '')}>Back to ideas</Link></Button>} />
     <div className="page-content workflow-stack">
       {(campaign.isPending || concept.isPending) && <LoadingCards label="Loading idea" />}
       <Problem error={campaign.error || concept.error} />

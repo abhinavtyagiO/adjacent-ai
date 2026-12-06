@@ -1,6 +1,6 @@
 # Phase 2C · The Adjacent AI workspace
 
-Use the local workspace to research a brand, make a campaign, review creative ideas, and render a short video. FastAPI runs these workflows and stores the records in PostgreSQL.
+Use the local workspace to research a brand and make videos from a confirmed profile or a saved campaign. FastAPI runs these workflows and stores the records in PostgreSQL.
 
 ## Start the frontend
 
@@ -16,7 +16,9 @@ npm --prefix frontend run dev
 
 4. Open [the local sign-in page](http://127.0.0.1:3000/sign-in). Enter the **frontend passphrase**. Use the exact address in `ADJACENT_LOCAL_ORIGIN`. To use a different port, update the origin and pass the same port to Next.js.
 
-Local sign-in gives access to the workspace configured on the server. If you want to run brand research or generate ideas, connect your account and select a model using the [ChatGPT provider setup](chatgpt-plan.md). Set `PIXABAY_API_KEY` in the backend's `.env.local` for stock search. You can also use your own uploads and saved media.
+Local sign-in gives access to the workspace configured on the server. To run brand research or generate videos, connect your account and select a model. The new engine uses eligible saved footage. For stock search in the media library or past workflow, set `PIXABAY_API_KEY` in the backend's `.env.local`. [ChatGPT provider setup](chatgpt-plan.md)
+
+Set `CREATIVE_RECOMMENDATIONS_ENABLED=true` to start recommendations when a profile is first confirmed. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=true` to make playable drafts when the selected plan passes the private draft policy. For the ChatGPT-plan provider, set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` or the configured marketing model in the backend. Restart the API and workers after changing these settings. Both automatic settings default to false. Manual generation works with the connected account and model selected for the workspace. [Creative engine setup and media permissions](media-aware-creative.md)
 
 | Server-only setting | Purpose |
 | --- | --- |
@@ -33,12 +35,14 @@ A successful sign-in sets an eight-hour HttpOnly cookie. Sign-out clears the bro
 
 1. **Add a brand.** Choose **Add a brand** and enter the website. **Analyze my brand** registers the brand and starts the research job. You can refresh the progress page or find the last job on the brand page.
 2. **Review the profile.** Check the product catalog, sources, claims, and audience. You can edit the brand summary, positioning, audiences, customer psychology, and voice. Use **Confirm profile** when you have reviewed it. The claims panel shows provisional claims and source references for review.
-3. **Create a campaign.** Set the objective, audience, platform, and duration. You can promote the brand, an offering, or a product family. Save the brief, then select **Generate ideas**. You can return to the same generation or switch between saved generations.
-4. **Review an idea.** Open a shortlisted idea or browse all saved candidates. Check the references and flags, edit the hooks and captions, and complete the three review checks to approve the current revision. Editing copy after approval requires a new review.
-5. **Generate a video.** From the approved idea, select **Generate video** and authorize use of eligible media. Adjacent looks for an authorized clip in your library first. It searches Pixabay when it needs stock footage. If the idea needs a product photo, the page tells you what to upload in **Media library**. Return to the job and select **Try again** when the photo is ready.
-6. **Play, adjust, or download.** You can refresh while the video is being made. When it is ready, play the MP4, download it, change the caption appearance, or ask for a new background. Appearance changes reuse the existing media. Caption wording changes start with editing and reapproving the idea.
+3. **Pick a starting point.** Open **Video recommendations** after confirmation or from an existing brand. Select **Generate recommendations** to use the saved profile. For a custom campaign, enter the objective, audience, platform and duration. Save the brief, then select **Generate videos**.
+4. **Follow progress.** The run is saved when you leave or refresh. The workspace shows when it is finding footage, reviewing ideas or preparing a video. If the engine saves partial results or finds no fit, the run explains what you can review or change.
+5. **Review and play.** Play private drafts and review their purpose and captions. If a plan needs review, check the copy and selected footage, then select **Approve plan** and **Render video**. Open **My videos** to play or download saved MP4s, including recommendations that have no campaign.
+6. **Make another version.** Edit caption text or position, mute audio or choose a compatible saved clip when one is available. Copy, sound and footage changes require review of the new version. To change the direction of a campaign, edit the brief and start a new run. For a recommendation, select **Generate fresh recommendations**. Previous videos remain in the gallery while their media grants allow playback.
 
-Research, idea generation, stock imports, and rendering start from explicit actions. Opening a page restores the saved records and polls active jobs.
+Opening a page only loads saved records and polls active jobs. Use **Past ideas** in a campaign to reopen legacy ideas and their studio. Historical VideoSpec v1 outputs remain in **My videos**.
+
+The updated designs cover recommendations, campaign generation, progress, plan and video review, editing and gallery layouts, including mobile recommendations. [Figma creative engine screens](https://www.figma.com/design/p6G4fHiU9lD71OOTK1VyKG?node-id=15-176)
 
 ## Follow the code
 
@@ -46,11 +50,9 @@ Research, idea generation, stock imports, and rendering start from explicit acti
 - `frontend/src/styles/globals.css` and `frontend/src/components/` hold the shared colors, spacing, Inter typography, shadcn/ui controls, and navigation from the [Figma design](https://www.figma.com/design/p6G4fHiU9lD71OOTK1VyKG).
 - `frontend/src/features/` groups each part of the workflow. React Hook Form and Zod handle form input. TanStack Query loads records, caches them, and polls jobs. Routes and query parameters keep the selected brand, job, and video setup through page refreshes.
 - `frontend/src/features/video-studio/` uses Zustand for the local media and appearance choices. The preview uses Remotion Player with the same compositions as `video-renderer/`. FastAPI serves only the assets bound to the saved VideoSpec through the private gateway.
-- `frontend/src/api/generated/` contains client types and query hooks generated by Orval. The FastAPI OpenAPI document describes the records and operations tagged `workspace-dashboard` and `workspace-workflow`.
-
-The production worker records each video job in PostgreSQL. It builds search queries from the approved visual direction, checks media against the campaign duration and permissions, and queues a VideoSpec with the approved captions, brand label and CTA. It fits newly selected landscape footage inside the vertical frame so props at the edges stay visible. The existing render worker makes and validates the MP4. The renderer stays on its isolated network.
-
-Use `GET /v1/productions/{job_id}` to inspect search queries, candidate scores, cache use, selected media, permissions, timings and the linked spec and render IDs. Retry and regenerate requests link to the earlier job. The earlier video stays available in **My videos**. The separate media library and advanced studio still support manual uploads and setup.
+- `frontend/src/features/creatives/engine.tsx` loads recommendations and campaign runs. `engine-review.tsx` polls run and render status and sends approval, edit and render requests for a specific plan revision.
+- `frontend/src/api/generated/` contains the Orval client and query hooks for `workspace-dashboard`, `workspace-workflow` and `workspace-creative-engine`. The browser gateway permits the customer view of a run. The operator API retains full evidence and inference diagnostics.
+- `app/creative/engine/workspace.py` prepares the customer view, checks clip permissions and filters compatible replacements. The render worker makes and validates the MP4. The backend checks its media permissions every time a browser requests playback.
 
 ### Refresh the API client
 
@@ -78,7 +80,7 @@ TEST_DATABASE_URL=postgresql+psycopg://brand:brand@localhost:5433/phase2c_fronte
   npm --prefix frontend run test:e2e
 ```
 
-Run the `createdb` command once. Playwright starts Next.js and FastAPI with test credentials and migrates the test database. The browser tests cover sign-in, navigation, and the full path from a new website to an MP4 download. The website, model, and Pixabay responses are fixtures. PostgreSQL, FastAPI, job processing, preview playback, and Remotion rendering all run locally. See the [backend test guide](phase2b.md#run-the-offline-checks) for the media and renderer tests.
+Run the `createdb` command once. Playwright starts Next.js and FastAPI with test credentials and migrates the test database. The browser tests cover sign-in, automatic and manual recommendations, campaign generation, saved video playback, edits, a no-fit outcome and legacy video production. The website, model and Pixabay responses are fixtures. PostgreSQL, FastAPI, job processing, playback and Remotion rendering all run locally. [Backend media and renderer tests](phase2b.md#run-the-offline-checks)
 
 ## Production sign-in and ownership proposal
 

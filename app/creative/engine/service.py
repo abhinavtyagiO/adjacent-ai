@@ -77,6 +77,24 @@ class RunService:
             return existing
         campaign = require(self.session, Campaign, campaign_id, True) if campaign_id else None
         revision(campaign or brand, request.expected_revision)
+        s = self.settings
+        workspace = str(s.creative_workspace_id) if s.creative_workspace_id else None
+        workspace_column = CreativeRun.inputs["workspace_id"].astext
+        if not automatic and self.session.scalar(
+            select(CreativeRun.id)
+            .where(
+                CreativeRun.brand_id == brand.id,
+                CreativeRun.campaign_id == campaign_id,
+                CreativeRun.brand_revision == brand.revision,
+                CreativeRun.brief_revision == (campaign.revision if campaign else None),
+                CreativeRun.status.in_(("PENDING", "RUNNING")),
+                workspace_column == workspace if workspace else workspace_column.is_(None),
+            )
+            .limit(1)
+        ):
+            raise DomainError(
+                "ENGINE_RUN_ACTIVE", "Generation is already in progress for this version", 409
+            )
         profile = self.session.get(Profile, brand.id)
         if profile is None or (campaign is None and profile.status != "CONFIRMED"):
             raise DomainError(
@@ -106,10 +124,12 @@ class RunService:
             )
         if parent_id:
             parent = require(self.session, CreativeRun, parent_id)
-            if parent.brand_id != brand.id or parent.campaign_id != campaign_id:
+            if (
+                parent.brand_id != brand.id
+                or parent.campaign_id != campaign_id
+                or parent.inputs.get("workspace_id") != workspace
+            ):
                 raise DomainError("NOT_FOUND", "Parent run is outside this request's scope", 404)
-        s = self.settings
-        workspace = str(s.creative_workspace_id) if s.creative_workspace_id else None
         inputs = {
             "target": target.model_dump(mode="json"),
             "intended_use": request.intended_use,

@@ -53,6 +53,7 @@ async function prepareApprovedConcept(page: Page, duration: number) {
   await page.getByLabel('Platform (optional)').fill('Instagram Reels');
   await page.getByLabel('Duration (seconds)').fill(String(duration));
   await page.getByRole('button', {name: 'Save campaign'}).click();
+  await page.getByRole('link', {name: 'Past ideas'}).click();
   await expect(page.getByText('Your brief is saved', {exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Generate ideas', exact: true}).click();
   await expect(page).toHaveURL(/\?generation=[a-f0-9-]{36}$/);

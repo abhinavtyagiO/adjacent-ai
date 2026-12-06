@@ -13,11 +13,11 @@ const mediaFilters = [
 ];
 
 type Method = 'GET' | 'POST' | 'PATCH';
-type Policy = {path: RegExp; methods: Method[]; query: string[]; upload: boolean; media: boolean};
+type Policy = {path: RegExp; methods: Method[]; query: string[]; upload: boolean; media: boolean; receipt: boolean};
 
-function allow(path: string, methods: Method[], query: string[] = [], options?: {upload?: boolean; media?: boolean}): Policy {
+function allow(path: string, methods: Method[], query: string[] = [], options?: {upload?: boolean; media?: boolean; receipt?: boolean}): Policy {
   return {path: new RegExp(`^/v1${path}$`), methods, query,
-    upload: options?.upload ?? false, media: options?.media ?? false};
+    upload: options?.upload ?? false, media: options?.media ?? false, receipt: options?.receipt ?? false};
 }
 
 const policies = [
@@ -30,9 +30,15 @@ const policies = [
   allow(`${brand}/(?:offerings|sources)`, ['GET']),
   allow(`${brand}/catalog`, ['GET'], [...pagination, 'category', 'linked_only']),
   allow(`${brand}/campaigns`, ['GET', 'POST'], pagination),
+  allow(`${brand}/recommendation-runs`, ['GET', 'POST'], pagination),
   allow(campaign, ['GET']),
   allow(`${campaign}/brief`, ['PATCH']),
   allow(`${campaign}/generations`, ['GET', 'POST'], pagination),
+  allow(`${campaign}/creative-runs`, ['GET', 'POST'], pagination),
+  allow(`/creative-runs/${uuid}/workspace`, ['GET']),
+  allow(`/creative-runs/${uuid}/media/[mba][1-9][0-9]{0,3}/thumbnail`, ['GET'], [], {media: true}),
+  allow(`/creative-plans/${uuid}/revisions`, ['POST'], [], {receipt: true}),
+  allow(`/creative-plans/${uuid}/revisions/[1-9][0-9]{0,8}/(?:approve|renders)`, ['POST'], [], {receipt: true}),
   allow(`/creative-generations/${uuid}`, ['GET']),
   allow(`${campaign}/research/${uuid}`, ['GET']),
   allow(`${campaign}/(?:concepts|shortlist)`, ['GET'], [...pagination, 'job_id']),
@@ -52,7 +58,7 @@ const policies = [
   allow(spec, ['GET', 'PATCH']),
   allow(`${spec}/media/${uuid}`, ['GET'], [], {media: true}),
   allow(`${spec}/(?:renders|caption-render)`, ['POST']),
-  allow(`${brand}/renders`, ['GET'], [...pagination, 'status', 'spec_id']),
+  allow(`${brand}/renders`, ['GET'], [...pagination, 'status', 'spec_id', 'render_id']),
   allow(render, ['GET']),
   allow(`${render}/preview`, ['GET'], [], {media: true}),
   allow(`${render}/video`, ['GET'], ['download'], {media: true}),
@@ -69,6 +75,7 @@ export function workflowRequest(method: Method, parts: string[], params: URLSear
     const value = params.get(key);
     if (value !== null) query.set(key, value);
   }
+  if (policy.receipt) query.set('receipt_only', 'true');
   return {path: query.size ? `${path}?${query}` : path, upload: policy.upload, media: policy.media};
 }
 

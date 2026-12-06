@@ -4,7 +4,7 @@ import {ArrowLeft, ArrowRight} from 'lucide-react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useEffect, useState} from 'react';
-import type {BrandRecord, RenderRecord} from '@/api/generated/workspace';
+import {useListRendersV1BrandsBrandIdRendersGet, type BrandRecord, type PageRenderRecord, type RenderRecord} from '@/api/generated/workspace';
 import {WorkspaceShell, type WorkspaceSection} from '@/components/layout/workspace-shell';
 import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback';
 import {PageHead} from '@/components/shared/page-head';
@@ -18,6 +18,8 @@ import {ResearchProgress} from './onboarding';
 import {CampaignForm} from '@/features/campaigns/brief';
 import {IdeaGallery} from '@/features/creatives/gallery';
 import {IdeaDetail} from '@/features/creatives/concept';
+import {EngineCampaign, Recommendations} from '@/features/creatives/engine';
+import {EngineVideo} from '@/features/creatives/engine-review';
 import {MediaPage} from '@/features/media/library';
 import {VideoStudio} from '@/features/video-studio/studio';
 import {RenderReview} from '@/features/video-studio/render-review';
@@ -26,7 +28,7 @@ import {CaptionEditor} from '@/features/video-studio/caption-editor';
 import {brandName, workspaceHref} from './labels';
 
 export function WorkspacePage({brandId, section = 'overview', detail = []}: {
-  brandId?: string; section?: WorkspaceSection | 'research' | 'studio'; detail?: string[];
+  brandId?: string; section?: WorkspaceSection | 'research' | 'studio' | 'recommendations'; detail?: string[];
 }) {
   const brandsQuery = useWorkspaceBrands();
   const brands = brandsQuery.data ?? [];
@@ -40,7 +42,8 @@ export function WorkspacePage({brandId, section = 'overview', detail = []}: {
   if (brand && section === 'research') return <ResearchProgress brand={brand} jobId={detail[0]} />;
   if (brand && section === 'studio') return <VideoStudio brand={brand} conceptId={detail[0]} />;
 
-  return <WorkspaceShell brands={brands} selected={brand} section={section === 'research' || section === 'studio' ? 'overview' : section}>
+  const nav = section === 'recommendations' ? 'videos' : section === 'research' || section === 'studio' ? 'overview' : section;
+  return <WorkspaceShell brands={brands} selected={brand} section={nav}>
     {brandsQuery.isPending || fallback
       ? <>
         <PageHead title="Workspace" section="Overview" />
@@ -74,20 +77,32 @@ export function WorkspacePage({brandId, section = 'overview', detail = []}: {
 function BrandSection({brand, section, detail}: {brand: BrandRecord; section: string; detail: string[]}) {
   if (section === 'brand') return <BrandProfile brand={brand} />;
   if (section === 'media') return <MediaPage brand={brand} />;
+  if (section === 'recommendations') return <Recommendations brand={brand} />;
   if (section === 'campaigns') {
     const [campaignId, mode, ideaId] = detail;
     if (campaignId === 'new') return <CampaignForm brand={brand} />;
     if (mode === 'edit') return <CampaignForm brand={brand} campaignId={campaignId} />;
-    if (mode === 'ideas') return <IdeaDetail brand={brand} campaignId={campaignId} conceptId={ideaId} />;
-    if (campaignId) return <IdeaGallery brand={brand} campaignId={campaignId} />;
+    if (mode === 'ideas') return ideaId ? <IdeaDetail brand={brand} campaignId={campaignId} conceptId={ideaId} />
+      : <IdeaGallery brand={brand} campaignId={campaignId} />;
+    if (campaignId) return <EngineCampaign brand={brand} campaignId={campaignId} />;
     return <History brand={brand} section="campaigns" />;
   }
   if (section === 'videos') {
     if (detail[0] === 'production') return <ProductionReview brand={brand} productionId={detail[1]} />;
     if (detail[0] === 'captions') return <CaptionEditor brand={brand} specId={detail[1]} />;
-    return detail[0] ? <RenderReview brand={brand} jobId={detail[0]} /> : <History brand={brand} section="videos" />;
+    return detail[0] ? <SavedVideo brand={brand} id={detail[0]} /> : <History brand={brand} section="videos" />;
   }
   return <Dashboard brand={brand} />;
+}
+
+function SavedVideo({brand, id}: {brand: BrandRecord; id: string}) {
+  const query = useListRendersV1BrandsBrandIdRendersGet<PageRenderRecord, Error>(brand.id, {render_id: id, limit: 1});
+  if (query.isPending) return <div className="page-content"><LoadingCards label="Loading video" /></div>;
+  if (query.error) return <div className="page-content"><LoadError error={query.error} retry={() => void query.refetch()} /></div>;
+  const item = query.data.items[0];
+  if (!item) return <div className="page-content"><EmptyState title="This video is unavailable for this brand" /></div>;
+  return item.run_id ? <EngineVideo brand={brand} runId={item.run_id} renderId={id} />
+    : <RenderReview brand={brand} jobId={id} />;
 }
 
 function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | 'videos'}) {
@@ -110,7 +125,9 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   return <>
     <PageHead title={videos ? 'My videos' : 'Campaigns'} section={videos ? 'Videos' : 'Campaigns'}
       subtitle={videos ? 'Your generated videos and previous render versions.' : `Saved campaign briefs for ${brandName(brand)}.`}
-      action={!videos && <Button asChild><Link href={workspaceHref(brand.id, 'campaigns/new')}>New campaign</Link></Button>} />
+      action={<Button asChild variant={videos ? 'outline' : 'default'}><Link href={workspaceHref(brand.id, videos ? 'recommendations' : 'campaigns/new')}>
+        {videos ? 'Video recommendations' : 'New campaign'}
+      </Link></Button>} />
     <div className="page-content workflow-stack">
       {videos && <div className="workflow-actions" aria-label="Filter videos">
         {([[undefined, 'All videos'], ['SUCCEEDED', 'Ready'], ['RUNNING', 'Rendering'], ['PENDING', 'Queued'], ['FAILED', 'Failed']] as const)

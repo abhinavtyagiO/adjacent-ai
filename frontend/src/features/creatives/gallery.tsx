@@ -47,7 +47,7 @@ export function IdeaGallery({brand, campaignId}: {brand: BrandRecord; campaignId
       cache.setQueryData(getGetGenerationQueryKey(row.id), row);
       void cache.invalidateQueries({queryKey: getListGenerationsQueryKey(campaignId)});
       setShowAll(false);
-      router.replace(base + '?generation=' + encodeURIComponent(row.id));
+      router.replace(base + '/ideas?generation=' + encodeURIComponent(row.id));
     },
   });
 
@@ -68,7 +68,7 @@ export function IdeaGallery({brand, campaignId}: {brand: BrandRecord; campaignId
           </Button>
           <Button variant="outline" asChild><Link href={base + '/edit'}>Edit brief</Link></Button>
           {!!generations.data?.items.length && <label className="workflow-control">Generation
-            <select value={jobId} onChange={event => router.replace(base + '?generation=' + event.target.value)}>
+            <select value={jobId} onChange={event => router.replace(base + '/ideas?generation=' + event.target.value)}>
               {!generations.data.items.some(row => row.id === jobId) && <option value={jobId}>Selected generation</option>}
               {generations.data.items.map(row => <option key={row.id} value={row.id}>
                 {dateLabel(row.created_at)} · {prettyStatus(row.id === jobId ? job?.status ?? row.status : row.status)} · {row.id.slice(0, 5)}

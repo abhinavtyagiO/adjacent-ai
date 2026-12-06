@@ -18,6 +18,7 @@ import {byPointer, dateLabel, isActive, pollJob, prettyStatus} from '@/lib/workf
 import {brandName, workspaceHref} from './labels';
 import {ResearchActions} from './onboarding';
 import {ProfileEditor, type EditPanel} from './profile-editor';
+import {RecommendationLink} from '@/features/creatives/engine';
 
 type ProfilePanel = EditPanel | 'catalog' | 'claims' | 'sources';
 
@@ -35,6 +36,7 @@ export function BrandProfile({brand}: {brand: BrandRecord}) {
       {query.error?.code === 'PROFILE_NOT_FOUND'
         ? <Panel title="Your brand profile is waiting for research"><ResearchActions brand={brand} /></Panel>
         : query.error && <LoadError error={query.error} retry={() => void query.refetch()} />}
+      {profile?.status === 'CONFIRMED' && <RecommendationLink brandId={brand.id} />}
       {profile && <ProfileBody brand={brand} profile={profile} reload={() => void query.refetch()} />}
     </div>
   </>;
