@@ -374,9 +374,12 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     assert client.get(query).json()["items"][0]["preview_url"] is None
 
 
-def test_confirmation_queues_once_with_saved_model_and_marketing_defaults(engine, factory):
+@pytest.mark.parametrize("fixture_name", ["opal", "minimalist"])
+def test_confirmation_queues_once_with_saved_model_and_marketing_defaults(
+    engine, factory, fixture_name
+):
     client, _ = engine
-    brand, source = seed(factory)
+    brand, source = seed(factory, fixture_name)
     account_id = uuid4()
     with factory.begin() as session:
         extraction = session.get(ExtractionJob, source)
