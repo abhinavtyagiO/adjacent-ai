@@ -32,7 +32,7 @@ Use a local bearer token from your trusted environment. The examples expect `ADJ
 
 ### Onboarding recommendations
 
-Enable `CREATIVE_RECOMMENDATIONS_ENABLED` for automatic runs. With the ChatGPT-plan provider, set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` or the configured marketing model. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER` for automatic private MP4s. A new BIP confirmation queues one run per revision and policy version. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
+Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=true` for automatic private MP4s. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
 
 Explicitly request recommendations for a profile that is already confirmed.
 

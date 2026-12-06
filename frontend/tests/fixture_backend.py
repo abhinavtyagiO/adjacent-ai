@@ -176,6 +176,33 @@ class FixtureOnboarding:
                         "description": "A timer for planning study sessions",
                         "features": ["Set a study interval", "Temporarily block apps"],
                         "benefits": ["Set aside time to study"],
+                        "pricing_tiers": [
+                            {
+                                "name": "Focus Free",
+                                "pricing": {
+                                    "model": "Free",
+                                    "amount": "0",
+                                    "currency": "USD",
+                                    "billing_period": "month",
+                                    "details": "Free forever",
+                                    "pricing_url": sources.documents[0].url,
+                                },
+                            },
+                            {
+                                "name": "Focus Pro",
+                                "pricing": {
+                                    "amount": "12",
+                                    "currency": "USD",
+                                    "billing_period": "month",
+                                },
+                                "features": ["Advanced blocks"],
+                            },
+                            {
+                                "name": "Teams",
+                                "pricing": {"model": "Contact for pricing"},
+                                "features": ["Shared focus settings"],
+                            },
+                        ],
                     }
                 ],
             },

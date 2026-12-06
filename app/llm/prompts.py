@@ -96,7 +96,9 @@ product families/services and marketable products, features, benefits, ingredien
 pricing/tiers, voice expressed in website copy and existing content/assets where available.
 The registered website_url is authoritative. Copy product names faithfully. A trading name
 is not a legal entity. Preserve limitations/qualifiers and scope of all claims.
-SaaS Starter/Growth/Pro plans belong in pricing_tiers, not independent offerings. Group
+Keep every explicitly named plan from the pricing page under the product's pricing_tiers,
+including free and team plans. Attach price, billing period and features to the named plan.
+Keep a contact-for-pricing plan without inventing a price. Group
 sizes/flavours as variants; use FAMILY/PRODUCT/VARIANT and parent_offering_key for hierarchy.
 Parent keys are lowercase names with non-alphanumeric characters replaced by single hyphens.
 Free calculators, templates and editorial resources are supporting assets unless explicitly

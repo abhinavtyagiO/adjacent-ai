@@ -3,6 +3,7 @@
 import os
 import shutil
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -15,7 +16,7 @@ from app.errors import DomainError
 from app.media_library.intake import Intake, library_for
 from app.media_library.schemas import Permissions
 from app.media_understanding.models import MomentVersion, UnderstandingJob, VisualEvidence
-from app.models import now
+from app.models import ExtractionJob, Profile, now
 from app.transcription.models import MachineTranscript, MediaAnalysis
 from app.video.models import MediaAsset, RenderJob
 from app.video.process import run_local
@@ -373,6 +374,53 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     assert client.get(query).json()["items"][0]["preview_url"] is None
 
 
+def test_confirmation_queues_once_with_saved_model_and_marketing_defaults(engine, factory):
+    client, _ = engine
+    brand, source = seed(factory)
+    account_id = uuid4()
+    with factory.begin() as session:
+        extraction = session.get(ExtractionJob, source)
+        extraction.chatgpt_account_id = account_id
+        extraction.marketing_model = "fixture-model"
+        profile = session.get(Profile, brand)
+        profile.sections = {
+            **profile.sections,
+            "marketing_defaults": {
+                "objectives": ["Awareness"],
+                "target_channels": ["Instagram"],
+                "target_regions": ["India"],
+                "content_language": "English",
+                "preferred_cta": "Learn more",
+                "video_duration_seconds": 8,
+            },
+        }
+    url = f"/v1/brands/{brand}/profile/confirm"
+    assert client.post(url, json={"expected_revision": 5}).status_code == 200
+    assert client.post(url, json={"expected_revision": 6}).status_code == 200
+    with factory() as session:
+        (run,) = session.scalars(select(CreativeRun).where(CreativeRun.brand_id == brand)).all()
+        assert run.inputs["account_id"] == str(account_id)
+        assert run.inputs["model"] == "fixture-model"
+        assert {
+            key: run.inputs["target"][key]
+            for key in (
+                "objective",
+                "target_platform",
+                "region",
+                "language",
+                "cta",
+                "duration_seconds",
+            )
+        } == {
+            "objective": "Awareness",
+            "target_platform": "Instagram",
+            "region": "India",
+            "language": "English",
+            "cta": "Learn more",
+            "duration_seconds": 8,
+        }
+
+
 async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory, tmp_path):
     client, settings = engine
     brand, _ = seed(factory, "minimalist")
@@ -538,6 +586,7 @@ async def test_no_eligible_media_excludes_other_brands_and_reference_assets(
     detail = client.get(response.json()["poll_url"]).json()
     assert detail["outcome"] == "NO_ELIGIBLE_MEDIA"
     assert detail["diagnostics"]["retrieval"]["eligible_acquisitions"] == 0
+    assert detail["diagnostics"]["retrieval"]["excluded_by_availability_or_permissions"] == 1
     assert transport.calls == []
 
 

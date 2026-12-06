@@ -11,6 +11,25 @@ async function onboard(page: Page, auto: boolean) {
   await page.getByLabel('Brand website').fill(`https://${prefix}-${randomUUID()}.example/`);
   await page.getByRole('button', {name: 'Analyze my brand'}).click();
   await page.getByRole('link', {name: 'Review profile'}).click({timeout: 30_000});
+  if (auto) {
+    await page.getByRole('button', {name: /Products and catalog/}).click();
+    const catalog = page.getByRole('dialog', {name: 'Products and catalog'});
+    await expect(catalog.getByText('Focus Pro', {exact: true})).toBeVisible();
+    await expect(catalog.getByText('Teams', {exact: true})).toBeVisible();
+    await expect(catalog.getByText('12 USD per month', {exact: true})).toBeVisible();
+    await catalog.getByRole('button', {name: 'Close dialog'}).click();
+    await page.getByRole('button', {name: 'Review claims'}).click();
+    const claims = page.getByRole('dialog', {name: 'Review claims'});
+    await claims.getByText('Pricing to verify before advertising').click();
+    await expect(claims.getByText('Free forever', {exact: true})).toBeVisible();
+    await expect(claims.getByText('USD', {exact: true})).toHaveCount(0);
+    await claims.getByRole('button', {name: 'Close dialog'}).click();
+    await expect(page.getByRole('button', {name: 'Generate audience insights'})).toHaveCount(0);
+    await page.getByRole('button', {name: 'Edit marketing defaults'}).click();
+    await page.getByLabel('Video length in seconds').fill('6');
+    await page.getByRole('button', {name: 'Save changes'}).click();
+    await expect(page.getByText('Portrait (9:16) · 6 seconds')).toBeVisible();
+  }
   await page.getByRole('button', {name: 'Confirm profile'}).click();
   await expect(page.getByText('Confirmed profile', {exact: true})).toBeVisible();
 }
@@ -50,6 +69,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await page.getByRole('link', {name: /Make room for a study session/}).click();
   expect(await checkPlayback(page)).toBe(first);
   await page.getByRole('link', {name: 'Change creative direction'}).click();
+  await page.getByText('More recommendation options', {exact: true}).click();
   await page.getByRole('button', {name: 'Generate fresh recommendations'}).click();
   await expect.poll(async () => {
     const video = page.getByLabel('Rendered video');

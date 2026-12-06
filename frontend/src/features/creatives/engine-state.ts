@@ -10,7 +10,7 @@ export function runMessage(run: RunSummary) {
     case 'READY': return {title: 'Creative options ready', detail: 'Play available videos or review a plan before rendering.'};
     case 'NEEDS_REVIEW': return {title: 'Review before rendering', detail: 'Check the captions, claims and footage before making a video.'};
     case 'PARTIAL': return {title: 'Partial results saved', detail: 'The run stopped early. Saved ideas are available for inspection.'};
-    case 'NO_ELIGIBLE_MEDIA': return {title: 'No eligible footage', detail: 'Add media with the right permissions or try a different brief.'};
+    case 'NO_ELIGIBLE_MEDIA': return {title: 'No eligible footage', detail: 'This run stopped before generating ideas. Upload footage you have permission to use for this brand, or ask your library manager to approve suitable shared footage.'};
     case 'NO_CREATIVE_FIT': return {title: 'No strong match this time', detail: 'Try a different audience, message or mix of footage.'};
     case 'INSUFFICIENT_EVIDENCE': return {title: 'More brand information needed', detail: 'Review the saved brand profile before starting another run.'};
     case 'PREFLIGHT_READY': return {title: 'Sources ready', detail: 'This request checked available material without generating creative.'};

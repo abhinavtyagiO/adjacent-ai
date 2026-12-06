@@ -15,7 +15,7 @@ from app.creative.schemas import CampaignBrief, ResearchTarget
 from app.creative.service import require, revision
 from app.errors import DomainError
 from app.media_library.intake import digest_json
-from app.models import Brand, CustomerConcern, Profile, SourceDocument, now
+from app.models import Brand, CustomerConcern, ExtractionJob, Profile, SourceDocument, now
 from app.repository import Repository
 
 
@@ -108,14 +108,35 @@ class RunService:
             raise DomainError(
                 "ENGINE_BRIEF_REQUIRED", "Set campaign rendering constraints in the brief", 422
             )
+        defaults = profile.sections.get("marketing_defaults") or {}
+
+        def preference(value):
+            value = value.strip() if isinstance(value, str) else ""
+            return value if 0 < len(value) <= 200 else None
+
+        duration = defaults.get("video_duration_seconds")
+        if (
+            not isinstance(duration, int)
+            or not 5 <= duration <= s.creative_engine_max_duration_seconds
+        ):
+            duration = None
         target = (
             CampaignBrief.model_validate(campaign.brief)
             if campaign
             else ResearchTarget(
-                region=request.region,
-                target_platform=request.channel,
+                objective=preference(next(iter(defaults.get("objectives") or []), None)),
+                region=request.region
+                or preference(next(iter(defaults.get("target_regions") or []), None)),
+                target_platform=request.channel
+                or preference(next(iter(defaults.get("target_channels") or []), None)),
+                language=preference(defaults.get("content_language")),
+                cta=preference(defaults.get("preferred_cta")),
                 duration_seconds=request.duration_seconds
-                or self.settings.creative_recommendations_duration_seconds,
+                or duration
+                or min(
+                    s.creative_recommendations_duration_seconds,
+                    s.creative_engine_max_duration_seconds,
+                ),
             )
         )
         if target.duration_seconds > self.settings.creative_engine_max_duration_seconds:
@@ -403,12 +424,33 @@ def approval(run, row, authority):
 
 
 def queue_on_confirmation(session, brand):
-    """Enqueue the opted-in automatic request in the BIP confirmation transaction."""
+    """Queue once for the confirmed revision using the saved extraction's model binding."""
     settings = get_settings()
     if not settings.creative_recommendations_enabled:
         return
-    account = settings.creative_recommendations_account_id
-    model = settings.creative_recommendations_model or settings.marketing_model
+    workspace = settings.creative_workspace_id
+    column = CreativeRun.inputs["workspace_id"].astext
+    if session.scalar(
+        select(CreativeRun.id)
+        .where(
+            CreativeRun.brand_id == brand.id,
+            CreativeRun.campaign_id.is_(None),
+            CreativeRun.brand_revision == brand.revision,
+            column == str(workspace) if workspace else column.is_(None),
+        )
+        .limit(1)
+    ):
+        return
+    profile = session.get(Profile, brand.id)
+    source = session.get(ExtractionJob, profile.source_job_id) if profile.source_job_id else None
+    account = settings.creative_recommendations_account_id or (
+        source.chatgpt_account_id if source else None
+    )
+    model = (
+        settings.creative_recommendations_model
+        or settings.marketing_model
+        or (source.marketing_model if source else None)
+    )
     request = RunRequest(
         expected_revision=brand.revision,
         request_key=f"{brand.revision}.{settings.creative_recommendations_policy_version}",

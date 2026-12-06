@@ -53,9 +53,9 @@ class Settings(BaseSettings):
     creative_evaluator_max_output_tokens: int = Field(4000, ge=1024, le=8000)
     creative_generator_timeout_seconds: float = Field(120, gt=0)
     creative_evaluator_timeout_seconds: float = Field(60, gt=0)
-    # Shared creative engine. Automatic generation requires explicit operator opt-in.
+    # Shared creative engine. Confirmation queues recommendations unless disabled.
     creative_workspace_id: UUID | None = None
-    creative_recommendations_enabled: bool = False
+    creative_recommendations_enabled: bool = True
     creative_recommendations_auto_render: bool = False
     creative_engine_auto_draft_reviewable: bool = False
     creative_recommendations_account_id: UUID | None = None

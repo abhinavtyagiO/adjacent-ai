@@ -198,14 +198,17 @@ def catalog(session, run, settings):
         )
     )
     pool, backgrounds, music = {}, [], []
+    rejected_permissions = missing_originals = 0
     for asset in session.scalars(
         select(MediaAsset).where(MediaAsset.library_id.in_(libraries)).order_by(MediaAsset.id)
     ):
         modes = permitted_modes(asset, run.brand_id, inputs)
         if not modes:
+            rejected_permissions += 1
             continue
         file = describe_file(session, asset)
         if not file:
+            missing_originals += 1
             continue
         details = asset.details
         # Operator descriptions are useful context. Filenames, URLs and license text are omitted.
@@ -353,6 +356,8 @@ def catalog(session, run, settings):
     }
     return output, {
         "eligible_acquisitions": len(pool),
+        "excluded_by_availability_or_permissions": rejected_permissions,
+        "excluded_missing_original": missing_originals,
         "eligible_moments": len(rows),
         "omitted_moments": len(rows) - len(selected),
         "moment_routes": routes,

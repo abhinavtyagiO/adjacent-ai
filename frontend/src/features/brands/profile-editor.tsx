@@ -34,6 +34,14 @@ const editable = {
     fields: [['tone', 'Tone', 'list'], ['language_style', 'Language style', 'long'],
       ['preferred_terms', 'Preferred terms', 'list'], ['avoided_terms', 'Terms to avoid', 'list']],
   },
+  defaults: {
+    section: 'marketing_defaults', title: 'Edit marketing defaults',
+    fields: [
+      ['objectives', 'Campaign objectives', 'list'], ['target_channels', 'Channels', 'list'],
+      ['target_regions', 'Regions', 'list'], ['content_language', 'Language', 'single'],
+      ['preferred_cta', 'Call to action', 'single'], ['video_duration_seconds', 'Video length in seconds', 'duration'],
+    ],
+  },
 } as const satisfies Record<string, {section: keyof Bip; title: string; fields: readonly (readonly [string, string, string])[]}>;
 
 export type EditPanel = keyof typeof editable | 'audience';
@@ -68,7 +76,7 @@ function FieldsEditor(props: EditorProps & {section: keyof typeof editable}) {
   const data: Record<string, unknown> = {...props.profile.profile[config.section]};
   const values = Object.fromEntries(config.fields.map(([key]) => {
     const value = data[key];
-    return [key, Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''];
+    return [key, Array.isArray(value) ? value.join('\n') : typeof value === 'string' || typeof value === 'number' ? String(value) : ''];
   }));
   const {register, handleSubmit, formState: {errors}} = useForm<z.infer<typeof fieldsSchema>>({
     resolver: zodResolver(fieldsSchema), defaultValues: {values},
@@ -78,14 +86,18 @@ function FieldsEditor(props: EditorProps & {section: keyof typeof editable}) {
   return <Dialog title={config.title} close={props.close}>
     <form className="workflow-form" onSubmit={handleSubmit(data => {
       const edits = Object.fromEntries(config.fields.map(([key, , type]) => [
-        key, type === 'list' ? splitLines(data.values[key] ?? '') : nullable(data.values[key]),
+        key, type === 'list' ? splitLines(data.values[key] ?? '')
+          : type === 'duration' && data.values[key] ? Number(data.values[key]) : nullable(data.values[key]),
       ]));
       save.mutate({[config.section]: edits});
     })}>
       {config.fields.map(([key, label, type]) => <Field key={key} label={label} error={errors.values?.[key]?.message}
-        hint={type === 'list' ? 'One entry per line.' : undefined}>
-        {type === 'single'
-          ? <Input {...register(`values.${key}`)} maxLength={key === 'name' ? 300 : 1000} />
+        hint={type === 'list' ? props.section === 'defaults'
+          ? 'One entry per line. Recommendations use the first entry.' : 'One entry per line.' : undefined}>
+        {type === 'duration'
+          ? <Input type="number" min={5} max={60} step={1} {...register(`values.${key}`)} />
+          : type === 'single'
+          ? <Input {...register(`values.${key}`)} maxLength={key === 'preferred_cta' ? 110 : key === 'content_language' ? 200 : key === 'name' ? 300 : 1000} />
           : <textarea rows={type === 'long' ? 4 : 3} {...register(`values.${key}`)} maxLength={8000} />}
       </Field>)}
       <Problem error={save.error} reload={props.reload} />
