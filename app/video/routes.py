@@ -31,6 +31,7 @@ from app.errors import DomainError
 from app.media_library.storage import media_storage
 from app.models import Brand, now
 from app.video.automatic_media import acquire_stock
+from app.video.layered import check_v2_access
 from app.video.models import (
     MediaAsset,
     MediaSearchCache,
@@ -329,7 +330,12 @@ def create_spec(concept_id: UUID, request: CreateVideoSpec, session: DB):
     tags=[WORKSPACE_WORKFLOW],
 )
 def get_spec(spec_id: UUID, session: DB):
-    return view(require(session, VideoSpec, spec_id))
+    spec = require(session, VideoSpec, spec_id)
+    if spec.schema_version != 1:
+        raise DomainError(
+            "ENGINE_PLAN_REVISION_REQUIRED", "Read the owning creative plan and render job", 409
+        )
+    return view(spec)
 
 
 @router.patch(
@@ -367,8 +373,22 @@ def render_captions(spec_id: UUID, request: CaptionRenderRequest, session: DB):
 
 def job_view(job, session):
     values = {
-        key: val for key, val in view(job).items() if key not in {"lease_token", "lease_until"}
+        key: val
+        for key, val in view(job).items()
+        if key not in {"lease_token", "lease_until", "request_key"}
     }
+    if job.inputs.get("schema_version") == 2:
+        # Keep the timeline and checksums visible without disclosing internal object locators.
+        values["inputs"] = {
+            **job.inputs,
+            **{
+                name: [
+                    {**layer, "file": {"sha256": layer["file"]["sha256"]}}
+                    for layer in job.inputs[name]
+                ]
+                for name in ("visual_layers", "audio_layers")
+            },
+        }
     artifact = session.get(VideoArtifact, job.id)
     production = session.scalar(
         select(ProductionJob.id)
@@ -438,13 +458,32 @@ def list_renders(
     }
 
 
+def render_access(session, job_id, *, check_grants):
+    job = require(session, RenderJob, job_id)
+    if job.inputs.get("schema_version") == 2:
+        spec = require(session, VideoSpec, job.spec_id)
+        if check_grants:
+            check_v2_access(session, spec)
+        else:
+            from app.creative.engine.models import CreativePlanRevision, CreativeRun
+
+            row = session.get(CreativePlanRevision, (spec.plan_id, spec.plan_revision))
+            if row is None:
+                raise DomainError("NOT_FOUND", "The video plan was removed", 404)
+            run = require(session, CreativeRun, row.run_id)
+            workspace = get_settings().creative_workspace_id
+            if run.inputs.get("workspace_id") != (str(workspace) if workspace else None):
+                raise DomainError("NOT_FOUND", "The video is outside this workspace", 404)
+    return job
+
+
 @router.get(
     "/renders/{job_id}",
     responses={200: {"model": RenderJobRecord}},
     tags=[WORKSPACE_WORKFLOW],
 )
 def get_job(job_id: UUID, session: DB):
-    return job_view(require(session, RenderJob, job_id), session)
+    return job_view(render_access(session, job_id, check_grants=False), session)
 
 
 def object_response(key, content_type, byte_range=None, disposition=None):
@@ -490,6 +529,7 @@ def video(
     download: bool = False,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
 ):
+    render_access(session, job_id, check_grants=True)
     artifact = require(session, VideoArtifact, job_id)
     mode = "attachment" if download else "inline"
     return object_response(
@@ -499,6 +539,7 @@ def video(
 
 @router.get("/renders/{job_id}/preview")
 def preview(job_id: UUID, session: DB):
+    render_access(session, job_id, check_grants=True)
     return object_response(require(session, VideoArtifact, job_id).thumbnail_key, "image/jpeg")
 
 
@@ -511,6 +552,8 @@ def preview_spec_asset(
 ):
     """Stream only media bound to this saved spec for private composition preview."""
     spec = require(session, VideoSpec, spec_id)
+    if spec.schema_version != 1:
+        raise DomainError("NOT_FOUND", "Media is unavailable", 404)
     plan = VideoPlan.model_validate(spec.payload)
     refs = [scene.asset for scene in plan.products]
     if plan.background:

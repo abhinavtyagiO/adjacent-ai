@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +53,36 @@ class Settings(BaseSettings):
     creative_evaluator_max_output_tokens: int = Field(4000, ge=1024, le=8000)
     creative_generator_timeout_seconds: float = Field(120, gt=0)
     creative_evaluator_timeout_seconds: float = Field(60, gt=0)
+    # Shared creative engine. Automatic generation requires explicit operator opt-in.
+    creative_workspace_id: UUID | None = None
+    creative_recommendations_enabled: bool = False
+    creative_recommendations_auto_render: bool = False
+    creative_engine_auto_draft_reviewable: bool = False
+    creative_recommendations_account_id: UUID | None = None
+    creative_recommendations_model: str | None = None
+    creative_recommendations_policy_version: str = Field("1", pattern=r"^[a-zA-Z0-9.-]{1,32}$")
+    creative_recommendations_region: str | None = None
+    creative_recommendations_channel: str | None = None
+    creative_recommendations_duration_seconds: int = Field(15, ge=5, le=60)
+    creative_engine_max_duration_seconds: int = Field(60, ge=5, le=60)
+    creative_engine_max_moments: int = Field(24, ge=1, le=64)
+    creative_engine_relevant_moments: int = Field(16, ge=0, le=64)
+    creative_engine_diverse_moments: int = Field(8, ge=0, le=64)
+    creative_engine_moments_per_clip: int = Field(2, ge=1, le=8)
+    creative_engine_max_backgrounds: int = Field(8, ge=1, le=24)
+    creative_engine_max_plans: int = Field(3, ge=1, le=8)
+    creative_engine_catalogue_chars: int = Field(12000, ge=1000, le=32000)
+    creative_engine_research_chars: int = Field(9000, ge=4000, le=24000)
+    creative_engine_planner_input_tokens: int = Field(12000, ge=3000, le=50000)
+    creative_engine_evaluator_input_tokens: int = Field(10000, ge=3000, le=50000)
+    creative_engine_planner_output_tokens: int = Field(3000, ge=512, le=16000)
+    creative_engine_evaluator_output_tokens: int = Field(2000, ge=512, le=8000)
+    creative_engine_total_tokens: int = Field(27000, ge=2000, le=100000)
+    creative_engine_planner_timeout_seconds: float = Field(120, gt=0, le=300)
+    creative_engine_evaluator_timeout_seconds: float = Field(90, gt=0, le=300)
+    creative_engine_inference_requests: int = Field(2, ge=0, le=2)
+    creative_engine_auto_render_limit: int = Field(1, ge=0, le=8)
+    creative_engine_max_staged_bytes: int = Field(192 * 1024 * 1024, ge=1024, le=1024**3)
     llm_provider: str = "openai_chatgpt"
     deepseek_api_key: SecretStr | None = None
     deepseek_model: str = "deepseek-flash"

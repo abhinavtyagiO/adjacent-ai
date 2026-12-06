@@ -1,0 +1,192 @@
+"""Inspect co-located saved evidence and export a completed private validation run."""
+
+import argparse
+import json
+import shutil
+from pathlib import Path
+from uuid import UUID
+
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import func, select
+
+from app.config import get_settings
+from app.creative.engine.models import CreativeRun, CreativeRunCall
+from app.creative.engine.retrieval import catalog
+from app.creative.engine.routes import get_run
+from app.creative.engine.schemas import RunRequest
+from app.creative.engine.service import RunService
+from app.creative.models import Campaign
+from app.creative.service import require, view
+from app.db import session_factory
+from app.errors import DomainError
+from app.media_library.schemas import Permissions
+from app.media_library.storage import media_storage
+from app.media_understanding.models import MomentVersion
+from app.models import Brand, Profile
+from app.video.layered import check_v2_access
+from app.video.models import MediaAsset, RenderJob, VideoArtifact, VideoSpec
+
+
+def preflight(session, settings, args):
+    """Select from saved records in a transaction the command always rolls back."""
+    campaign = require(session, Campaign, args.campaign) if args.campaign else None
+    brand = require(session, Brand, campaign.brand_id if campaign else args.brand)
+    profile = session.get(Profile, brand.id)
+    if profile is None:
+        raise DomainError("ENGINE_PROFILE_REQUIRED", "The saved profile is unavailable")
+    original_status = profile.status
+    if not campaign and original_status == "DRAFT":
+        # Preview the trigger without recording any approval or changing the saved profile.
+        profile.status = "CONFIRMED"
+    run = RunService(session, settings).submit(
+        RunRequest(
+            request_key="validation-preview",
+            expected_revision=(campaign or brand).revision,
+            inference_requests=0,
+            intended_use=args.intended_use,
+            region=args.region,
+            channel=args.channel,
+            duration_seconds=args.duration,
+        ),
+        {},
+        brand_id=brand.id,
+        campaign_id=campaign.id if campaign else None,
+    )
+    choices, coverage = catalog(session, run, settings) if run.research else ({}, {})
+    return {
+        "brand": brand.name,
+        "brand_id": brand.id,
+        "profile_status": original_status,
+        "target": run.inputs["target"],
+        "research_error": run.error,
+        "profiles_in_database": session.scalar(select(func.count()).select_from(Profile)),
+        "moment_revisions_in_database": session.scalar(
+            select(func.count()).select_from(MomentVersion)
+        ),
+        "coverage": coverage,
+        "eligible_media": [
+            {
+                "alias": alias,
+                "file_hash": item["file"]["sha256"],
+                "modes": item["modes"],
+                "orientation": item["orientation"],
+            }
+            for alias, item in choices.items()
+        ],
+        "inference_requests": 0,
+    }
+
+
+def export(session, settings, run_id, output):
+    """Export saved decisions and authorized MP4s. Recheck grants before copying bytes."""
+    run = require(session, CreativeRun, run_id)
+    report = get_run(run_id, session)
+    report["research"] = run.research
+    report["candidate_catalogue"] = {
+        key: {k: v for k, v in item.items() if k not in {"file", "speech", "grant_digest"}}
+        for key, item in (run.catalogue or {}).items()
+    }
+    report["stage_results"] = [
+        view(call)
+        for call in session.scalars(select(CreativeRunCall).where(CreativeRunCall.run_id == run.id))
+    ]
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    storage = media_storage(settings)
+    for render in report["renders"]:
+        job = require(session, RenderJob, render["id"])
+        artifact = session.get(VideoArtifact, job.id)
+        if artifact is None:
+            continue
+        try:
+            check_v2_access(session, require(session, VideoSpec, job.spec_id))
+            with (
+                storage.read(artifact.output_key) as source,
+                (output / f"{job.id}.mp4").open("xb") as target,
+            ):
+                shutil.copyfileobj(source, target)
+            with (
+                storage.read(artifact.thumbnail_key) as source,
+                (output / f"{job.id}.jpg").open("xb") as target,
+            ):
+                shutil.copyfileobj(source, target)
+        except DomainError as exc:
+            render["export_error"] = exc.code
+    (output / "report.json").write_text(json.dumps(jsonable_encoder(report), indent=2) + "\n")
+
+
+def private_grant(session, args):
+    """Record previously granted private use on named acquisitions only."""
+    if not args.authorization_ref.strip():
+        raise DomainError(
+            "ENGINE_DRAFT_AUTHORIZATION", "Supply a written private-use authorization"
+        )
+    for asset_id in sorted(set(args.asset)):
+        asset = require(session, MediaAsset, asset_id, True)
+        if asset.status != "READY" or asset.permissions.get("revoked"):
+            raise DomainError("ENGINE_DRAFT_AUTHORIZATION", "The acquisition is unavailable")
+        # Keep commercial grants and any restriction dates, workspace or territory intact.
+        changes = {
+            "private_draft": True,
+            "private_authorization_ref": args.authorization_ref,
+            "private_audio": args.allow_audio,
+            "private_dialogue": args.allow_dialogue,
+        }
+        valid = Permissions.model_validate(
+            {
+                key: val
+                for key, val in {**asset.permissions, **changes}.items()
+                if key in Permissions.model_fields
+            }
+        )
+        asset.permissions = {
+            **asset.permissions,
+            **valid.model_dump(mode="json", include=set(changes)),
+        }
+    session.commit()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    preview = commands.add_parser(
+        "preflight", help="Check saved input and permission-filtered media"
+    )
+    target = preview.add_mutually_exclusive_group(required=True)
+    target.add_argument("--brand", type=UUID)
+    target.add_argument("--campaign", type=UUID)
+    preview.add_argument(
+        "--intended-use", choices=("PRIVATE_DRAFT", "COMMERCIAL"), default="PRIVATE_DRAFT"
+    )
+    preview.add_argument("--region")
+    preview.add_argument("--channel")
+    preview.add_argument("--duration", type=int)
+    result = commands.add_parser("export", help="Export a completed run and playable artifacts")
+    result.add_argument("run_id", type=UUID)
+    result.add_argument("output", type=Path)
+    grants = commands.add_parser(
+        "private-draft-grant",
+        help="Record written private test authorization on exact assets",
+    )
+    grants.add_argument("--asset", action="append", type=UUID, required=True)
+    grants.add_argument("--authorization-ref", required=True)
+    grants.add_argument("--allow-audio", action="store_true")
+    grants.add_argument("--allow-dialogue", action="store_true")
+    args = parser.parse_args()
+    settings = get_settings()
+    factory = session_factory(settings.database_url)
+    try:
+        with factory() as session:
+            if args.command == "preflight":
+                print(json.dumps(jsonable_encoder(preflight(session, settings, args)), indent=2))
+            elif args.command == "export":
+                export(session, settings, args.run_id, args.output)
+            else:
+                private_grant(session, args)
+    except DomainError as exc:
+        parser.exit(1, f"{exc.code}: {exc.message}\n")
+    finally:
+        factory.kw["bind"].dispose()
+
+
+if __name__ == "__main__":
+    main()

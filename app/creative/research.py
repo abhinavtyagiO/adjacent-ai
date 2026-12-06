@@ -74,7 +74,7 @@ def audience_terms(audience):
 def ranked_passages(documents, brief, offerings, focus):
     """Select exact excerpts from across the saved pages and retain their location."""
     audience = audience_terms(brief.audience or "")
-    concern, objective = terms(brief.concern or ""), terms(brief.objective)
+    concern, objective = terms(brief.concern or ""), terms(brief.objective or "")
     if objective & {"awareness", "brand"}:
         objective |= {"mission", "designed", "built", "help", "benefit", "feature"}
     if objective & {"consideration", "conversion", "sale"}:
@@ -143,7 +143,9 @@ def ranked_passages(documents, brief, offerings, focus):
     return passages, filtered, irrelevant, len(ranked) - len(passages)
 
 
-def build_context(bip, provenance, documents, brief, concerns, max_chars):
+def build_context(
+    bip, provenance, documents, brief, concerns, max_chars, *, allow_positioning=False
+):
     """Reference IDs are path-derived within this snapshot; origins never come from the LLM.
 
     Source passages and quotes are observations/opinions, not new product substantiation.
@@ -381,10 +383,20 @@ def build_context(bip, provenance, documents, brief, concerns, max_chars):
         omitted_bip_items + len(passages) - selected_passages + len(concerns) - selected_concerns
     )
     # A tiny context cannot claim successful research if all product capabilities were omitted.
-    if not any(i["capability"] for i in payload["items"]):
+    if not any(
+        i["capability"] or allow_positioning and is_grounded_positioning(i)
+        for i in payload["items"]
+    ):
         raise DomainError(
             "RESEARCH_INSUFFICIENT", "Saved BIP has no usable product/brand capability", 422
         )
     if len(json.dumps(payload, ensure_ascii=False)) > max_chars:
         raise DomainError("RESEARCH_BUDGET", "Research context exceeds its limit", 422)
     return payload
+
+
+def is_grounded_positioning(item):
+    """Identify saved brand positioning that can anchor a brand-scope concept."""
+    return item["kind"] in {"VERIFIED_SOURCE_OBSERVATION", "USER_ASSERTION"} and item[
+        "path"
+    ].startswith(("/brand_identity/description", "/business_positioning/", "/value_propositions/"))

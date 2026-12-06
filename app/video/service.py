@@ -305,6 +305,10 @@ class VideoService:
 
     def edit_spec(self, spec_id, request):
         row = require(self.session, VideoSpec, spec_id, True)
+        if row.schema_version != 1:
+            raise DomainError(
+                "ENGINE_PLAN_REVISION_REQUIRED", "Edit the owning creative plan revision", 409
+            )
         revision(row, request.expected_revision)
         changes = request.changes.model_dump(exclude_unset=True)
         if row.payload.get("caption_layout") and "style" in changes:
@@ -325,6 +329,10 @@ class VideoService:
     def render_captions(self, spec_id, request):
         """Save a layout revision and queue it atomically against the existing frozen media."""
         spec = require(self.session, VideoSpec, spec_id, True)
+        if spec.schema_version != 1:
+            raise DomainError(
+                "ENGINE_PLAN_REVISION_REQUIRED", "Use the owning creative plan revision", 409
+            )
         revision(spec, request.expected_revision)
         if self.active_render(spec_id):
             raise DomainError("RENDER_ACTIVE", "Wait for the current render to finish", 409)
@@ -359,6 +367,10 @@ class VideoService:
 
     def enqueue(self, spec_id, expected, *, commit=True):
         spec = require(self.session, VideoSpec, spec_id, True)
+        if spec.schema_version != 1:
+            raise DomainError(
+                "ENGINE_PLAN_REVISION_REQUIRED", "Use the owning creative plan revision", 409
+            )
         revision(spec, expected)
         plan = VideoPlan.model_validate(spec.payload)
         self.current(plan)

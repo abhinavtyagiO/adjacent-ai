@@ -18,8 +18,10 @@ Hook = Annotated[str, Field(min_length=1, max_length=180)]
 Scope = Literal["BRAND", "FAMILY", "PRODUCT"]
 
 
-class CampaignBrief(Schema):
-    objective: Short
+class ResearchTarget(Schema):
+    """Target constraints shared by campaign briefs and brand-only recommendations."""
+
+    objective: Short | None = None
     audience: Short | None = None
     concern: Short | None = None
     promotion_scope: Scope = "BRAND"
@@ -45,6 +47,10 @@ class CampaignBrief(Schema):
         validated = urlsplit(normalize_url(value))
         # Validate host/scheme without discarding campaign tracking or landing anchors.
         return urlunsplit(validated._replace(query=original.query, fragment=original.fragment))
+
+
+class CampaignBrief(ResearchTarget):
+    objective: Short
 
     @model_validator(mode="after")
     def targeting(self):

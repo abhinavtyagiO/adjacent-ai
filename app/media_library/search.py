@@ -28,8 +28,8 @@ class MomentRetriever:
     def __init__(self, session):
         self.session = session
 
-    def search(self, access: MomentAccess, filters: MomentFilters):
-        if not access.library_ids:
+    def search(self, access: MomentAccess, filters: MomentFilters, *, asset_ids=None):
+        if not access.library_ids or asset_ids is not None and not asset_ids:
             return []
         current = (
             select(
@@ -44,6 +44,7 @@ class MomentRetriever:
             .outerjoin(MediaAnalysis, MediaAnalysis.id == UnderstandingJob.transcript_analysis_id)
             .where(
                 MediaAsset.library_id.in_(access.library_ids),
+                True if asset_ids is None else MediaAsset.id.in_(asset_ids),
                 MediaAsset.status == "READY",
                 MediaAsset.content_hash == UnderstandingJob.source_hash,
                 MediaAsset.details["usage_permission"].astext.in_(

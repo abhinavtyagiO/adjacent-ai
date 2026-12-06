@@ -105,7 +105,9 @@ def factory(database_url, monkeypatch):
     with factory.begin() as session:
         session.execute(
             text(
-                "TRUNCATE media_import_items, media_import_batches, media_moment_versions, "
+                "TRUNCATE creative_plan_media, creative_plan_revisions, "
+                "creative_run_calls, creative_runs, "
+                "media_import_items, media_import_batches, media_moment_versions, "
                 "media_understandings, media_visual_evidence, "
                 "transcript_edits, media_analyses, machine_transcripts, "
                 "production_jobs, video_artifacts, render_jobs, video_specs, "

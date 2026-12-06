@@ -20,6 +20,10 @@ class Permissions(Record):
     store_dialogue: StrictBool = False
     transfer_frames: StrictBool = False
     transfer_dialogue: StrictBool = False
+    private_draft: StrictBool = False
+    private_audio: StrictBool = False
+    private_dialogue: StrictBool = False
+    private_authorization_ref: str | None = Field(None, min_length=1, max_length=1000)
     customer_preview: StrictBool = False
     commercial_picture: StrictBool = False
     commercial_audio: StrictBool = False
@@ -52,6 +56,10 @@ class Permissions(Record):
             and not self.license_reference
         ):
             raise ValueError("Customer or commercial permissions need a license reference")
+        if (self.private_audio or self.private_dialogue) and not self.private_draft:
+            raise ValueError("Private audio and dialogue need private draft approval")
+        if self.private_draft and not (self.private_authorization_ref or self.license_reference):
+            raise ValueError("Private drafts need a written authorization reference")
         if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
             raise ValueError("License end date must follow its start date")
         return self

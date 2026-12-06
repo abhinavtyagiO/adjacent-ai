@@ -2,6 +2,7 @@ import {useEffect, useState} from "react";
 import {Composition, registerRoot, useDelayRender} from "remotion";
 import {loadCaptionFonts} from "./caption-fonts";
 import {captionCollisions} from "./caption-layout";
+import {LayeredCreative, type LayeredProps} from "./templates/LayeredCreative";
 import {ProductReveal} from "./templates/ProductReveal";
 import {TextOverBroll} from "./templates/TextOverBroll";
 import type {RenderProps} from "./types";
@@ -39,7 +40,14 @@ function RenderComposition(props: RenderProps) {
 
 function Root() {
   const metadata = ({props}: {props: RenderProps}) => ({durationInFrames: props.duration_frames});
+  const layered: LayeredProps = {
+    schema_version: 2, template_version: 1, duration_frames: 450,
+    picture_file: "picture.mp4", sound_file: null, captions: [], subtitles: [],
+  };
   return <>
+    <Composition id="LayeredCreative" component={LayeredCreative}
+      width={1080} height={1920} fps={30} durationInFrames={450}
+      defaultProps={layered} calculateMetadata={({props}) => ({durationInFrames: props.duration_frames})}/>
     <Composition id="TextOverBroll" component={RenderComposition}
       width={1080} height={1920} fps={30} durationInFrames={450}
       defaultProps={defaults} calculateMetadata={metadata}/>

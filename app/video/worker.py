@@ -19,6 +19,8 @@ from app.creative.service import require
 from app.db import session_factory
 from app.errors import DomainError
 from app.models import now
+from app.video.layered import VideoPlanV2, check_v2_access
+from app.video.layered_render import stage_v2
 from app.video.models import RenderJob, VideoArtifact, VideoSpec
 from app.video.process import run_local
 from app.video.schemas import VideoPlan
@@ -37,18 +39,29 @@ class RemotionRenderer:
         if not browser or not browser.is_file():
             raise DomainError("RENDER_BROWSER_MISSING", "Configure a local Chrome or Chromium", 503)
         # Pass only props the composition uses. The child receives no API keys.
-        props = {
-            **plan.model_dump(mode="json", exclude={"background", "products"}),
-            "background_file": "background.mp4" if plan.background else None,
-            "product_files": [
-                {
-                    "file": f"product-{i}.{scene.asset.extension}",
-                    "start_frame": scene.start_frame,
-                    "end_frame": scene.end_frame,
-                }
-                for i, scene in enumerate(plan.products)
-            ],
-        }
+        if isinstance(plan, VideoPlanV2):
+            props = {
+                "schema_version": 2,
+                "template_version": plan.template_version,
+                "duration_frames": plan.duration_frames,
+                "picture_file": "picture.mp4",
+                "sound_file": "sound.wav" if plan.audio_layers else None,
+                "captions": [cue.model_dump(mode="json") for cue in plan.captions],
+                "subtitles": [cue.model_dump(mode="json") for cue in plan.subtitles],
+            }
+        else:
+            props = {
+                **plan.model_dump(mode="json", exclude={"background", "products"}),
+                "background_file": "background.mp4" if plan.background else None,
+                "product_files": [
+                    {
+                        "file": f"product-{i}.{scene.asset.extension}",
+                        "start_frame": scene.start_frame,
+                        "end_frame": scene.end_frame,
+                    }
+                    for i, scene in enumerate(plan.products)
+                ],
+            }
         (folder / "plan.json").write_text(plan.model_dump_json(indent=2))
         (folder / "props.json").write_text(json.dumps(props))
         env = {
@@ -112,9 +125,10 @@ class RenderWorker:
             if job is None:
                 return None
             job.status, job.started_at, job.lease_token = "RUNNING", now(), uuid.uuid4()
+            media_steps = 14 if job.inputs.get("schema_version") == 2 else 6
             job.lease_until = now() + timedelta(
                 seconds=self.settings.render_timeout_seconds
-                + 6 * self.settings.media_process_timeout_seconds
+                + media_steps * self.settings.media_process_timeout_seconds
                 + 30
             )
             return job.id, job.lease_token
@@ -137,7 +151,12 @@ class RenderWorker:
         if spec.revision != job.spec_revision or spec.payload != job.inputs:
             raise DomainError("VIDEO_SPEC_STALE", "The VideoSpec changed during rendering", 409)
         service = VideoService(session, self.settings, self.storage)
-        service.current(plan)
+        if isinstance(plan, VideoPlanV2):
+            if spec.schema_version != 2:
+                raise DomainError("VIDEO_SPEC_STALE", "VideoSpec ownership changed", 409)
+            check_v2_access(session, spec, for_render=True)
+        else:
+            service.current(plan)
         return service
 
     def checkpoint(self, job_id, token, stage):
@@ -160,7 +179,8 @@ class RenderWorker:
                 job = self.owned(session, job_id, token)
                 if job is None:
                     return True
-                plan = VideoPlan.model_validate(job.inputs)
+                schema = VideoPlanV2 if job.inputs.get("schema_version") == 2 else VideoPlan
+                plan = schema.model_validate(job.inputs)
                 service = self.check_current(session, job, plan)
             with tempfile.TemporaryDirectory(prefix="adjacent-render-") as temp:
                 folder = Path(temp)
@@ -168,23 +188,29 @@ class RenderWorker:
                 self.checkpoint(job_id, token, stage)
                 assets = folder / "assets"
                 assets.mkdir()
-                inputs = [
-                    (scene.asset, f"product-{i}.{scene.asset.extension}")
-                    for i, scene in enumerate(plan.products)
-                ]
-                if plan.background:
-                    inputs.append((plan.background, "background.mp4"))
-                for asset, filename in inputs:
-                    destination = assets / filename
-                    with (
-                        service.storage.read(asset.object_key) as src,
-                        destination.open("wb") as dst,
-                    ):
-                        shutil.copyfileobj(src, dst, length=1024 * 1024)
-                    if sha256(destination) != asset.render_hash:
-                        raise DomainError(
-                            "MEDIA_HASH_MISMATCH", "Media differs from the frozen input", 409
-                        )
+                staging_started = time.monotonic()
+                preparation = {}
+                if isinstance(plan, VideoPlanV2):
+                    preparation = stage_v2(plan, service.storage, assets, self.settings)
+                else:
+                    inputs = [
+                        (scene.asset, f"product-{i}.{scene.asset.extension}")
+                        for i, scene in enumerate(plan.products)
+                    ]
+                    if plan.background:
+                        inputs.append((plan.background, "background.mp4"))
+                    for asset, filename in inputs:
+                        destination = assets / filename
+                        with (
+                            service.storage.read(asset.object_key) as src,
+                            destination.open("wb") as dst,
+                        ):
+                            shutil.copyfileobj(src, dst, length=1024 * 1024)
+                        if sha256(destination) != asset.render_hash:
+                            raise DomainError(
+                                "MEDIA_HASH_MISMATCH", "Media differs from the frozen input", 409
+                            )
+                staging_seconds = time.monotonic() - staging_started
                 path = folder / "output.mp4"
                 stage = "rendering"
                 self.checkpoint(job_id, token, stage)
@@ -194,7 +220,11 @@ class RenderWorker:
                 stage = "validation"
                 self.checkpoint(job_id, token, stage)
                 validation = service.processor.validate_render(
-                    path, plan.duration_frames, plan.audio == "BACKGROUND"
+                    path,
+                    plan.duration_frames,
+                    bool(plan.audio_layers)
+                    if isinstance(plan, VideoPlanV2)
+                    else plan.audio == "BACKGROUND",
                 )
                 thumbnail = folder / "preview.jpg"
                 service.processor.thumbnail(path, thumbnail)
@@ -205,7 +235,8 @@ class RenderWorker:
                     if job is None:
                         return True
                     self.check_current(session, job, plan)
-                    base = f"renders/{plan.brand_id}/{plan.campaign_id}/{job_id}"
+                    parent = plan.plan_id if isinstance(plan, VideoPlanV2) else plan.campaign_id
+                    base = f"renders/{plan.brand_id}/{parent}/{job_id}"
                     key, preview = f"{base}/output.mp4", f"{base}/preview.jpg"
                     stored = []
                     try:
@@ -223,24 +254,28 @@ class RenderWorker:
                         )
                         job.status, job.finished_at = "SUCCEEDED", now()
                         job.lease_token = job.lease_until = None
+                        legacy = isinstance(plan, VideoPlan)
+                        layout = plan.caption_layout if legacy else None
                         job.diagnostics = {
                             "stage": "finished",
                             "render_seconds": round(render_seconds, 3),
+                            "staging_seconds": round(staging_seconds, 3),
+                            **preparation,
                             "total_seconds": round(time.monotonic() - started, 3),
                             "file_bytes": path.stat().st_size,
                             "validation_passed": True,
-                            "renderer_version": plan.renderer_version,
-                            "caption_layout_version": plan.caption_layout.version
-                            if plan.caption_layout
-                            else None,
+                            "renderer_version": plan.renderer_version if legacy else "2.0.0",
+                            "caption_layout_version": layout.version if layout else None,
                             "caption_fonts": sorted(
                                 {
                                     f"{layer.style.font_family}:{layer.style.font_weight}"
-                                    for layer in plan.caption_layout.layers
+                                    for layer in layout.layers
                                 }
                             )
-                            if plan.caption_layout
-                            else [],
+                            if layout
+                            else []
+                            if legacy
+                            else ["TIKTOK_SANS:700"],
                             "build_revision": self.settings.app_build_revision or None,
                         }
                         session.flush()
