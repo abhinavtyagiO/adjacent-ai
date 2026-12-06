@@ -45,7 +45,9 @@ export function RunContent({brand, runId, campaignId, renderId}: {
   if (run.brand_id !== brand.id || (campaignId !== undefined && run.campaign_id !== campaignId)) {
     return <EmptyState title="This creative run is unavailable for this brand" />;
   }
-  const message = runMessage(run);
+  const message = run.outcome === 'NEEDS_REVIEW' && run.renders.some(render => render.playback)
+    ? {title: 'Private draft ready for review', detail: 'Play the video and check the captions and footage.'}
+    : runMessage(run);
   const active = isActive(run.status);
   const steps = ['Find a story and footage', 'Review creative options', 'Prepare playable videos'];
   const stepIndex = run.stage === 'EVALUATOR' ? 1 : 0;
@@ -174,6 +176,15 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
           <div><h3>On-screen captions</h3><ol className="workflow-list list-decimal pl-5">
             {plan.captions.map(caption => <li key={caption.beat_index}>{caption.text}</li>)}
           </ol></div>
+          {!render?.playback && plan.media.some(media => media.selected.thumbnail_url) && <div>
+            <h3>Selected footage</h3>
+            <ul className="workflow-actions" aria-label="Selected footage">
+              {plan.media.filter(media => media.selected.thumbnail_url).map(media => <li key={media.role}>
+                <Thumbnail option={media.selected} />
+                <small>{layerLabel[media.role]}</small>
+              </li>)}
+            </ul>
+          </div>}
           <p className="text-sm text-muted-foreground">{run.intended_use === 'PRIVATE_DRAFT'
             ? 'Private draft for this workspace.'
             : 'Commercial use requires approval for the saved copy and footage.'}</p>
@@ -242,7 +253,8 @@ function PlanEdit({plan, busy, cancel, save}: {
       return <div className="engine-media-choice" key={media.role}>
         <Thumbnail option={option} />
         <Field label={layerLabel[media.role]} hint={media.alternatives.length ? undefined : 'No compatible replacement available for this version.'}>
-          <select {...register(`replacements.${media.role}`)} disabled={!media.alternatives.length}>
+          <select aria-label={layerLabel[media.role]} {...register(`replacements.${media.role}`)}
+            disabled={!media.alternatives.length}>
             <option value="">Keep current footage</option>
             {media.alternatives.map((item, index) => <option key={item.ref} value={item.ref}>Alternative {index + 1}</option>)}
           </select>
