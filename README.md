@@ -449,3 +449,7 @@ source limits, historical compatibility and estimated efficiency changes.
 ## Writing documentation
 
 Use plain English for new and updated documentation. Follow the [repository writing standard](AGENTS.md#documentation-standard) and use the [Phase 2A guide](docs/phase2a.md) as an example.
+
+## Media-aware creative generation
+
+Generate private playable recommendations from a confirmed profile or a saved campaign brief. The guide covers eligible footage, inference limits and reproducible validation. [Media-aware creative engine](docs/media-aware-creative.md)

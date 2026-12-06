@@ -1,0 +1,110 @@
+# Generate a video from a saved brand or campaign
+
+The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searchable moment cards to propose a video. It can start from a brand opportunity or a distinctive visual beat. The evaluator checks whether the chosen footage, caption and brand payoff work together. A result can contain a playable private draft, a plan for review, or a reason that no plan fits.
+
+## Local setup
+
+1. Use one PostgreSQL database containing both the saved profiles and the asset, transcript, card and object catalogue records. Verify the database with the preflight below. If they live in different databases, restore a copy of the brand database into a new validation database, migrate it, and import the library metadata with its original IDs. Keep both source databases available as backups.
+2. Run `alembic upgrade head` with the validation database configured as `DATABASE_URL`. Migration 0012 adds creative runs, call receipts, plans and selected media. VideoSpec v1 rows retain their campaign and concept owners. A v2 spec belongs to a plan revision. Downgrading 0012 requires an empty creative-run table.
+3. Set `API_ACCESS_TOKEN` and configure the existing authorized model and account. The new routes use the trusted local workspace token. Only expose this setup in a trusted environment. A separately authenticated workspace boundary is required before offering it to unrelated customers.
+4. Start the API, the existing `python -m app.worker` process and `python -m app.video.worker`. The API and renderer need the same private `MEDIA_STORAGE_PATH` for outputs. For library inputs on S3, run the renderer on the host or give its deployment access to the saved private object store and versioned originals. The default isolated Compose renderer network has no S3 egress. Install the renderer's locked Node dependencies, FFmpeg and a local Chrome or Chromium. Set `RENDER_BROWSER_EXECUTABLE`.
+
+The renderer stages the exact saved original from the object catalogue and checks SHA-256. It reads only through the configured storage adapter. Final MP4s and thumbnails use the existing private output directory. Playback checks rights on each request and supports HTTP byte ranges.
+
+## Which media qualifies
+
+An existing brand upload marked for campaign use may provide a muted private draft. A platform or research acquisition needs an explicit private draft grant and its written authorization reference. Record the reviewed private grant with the operator command below. Keep existing commercial grants independent. Use `private_audio` and `private_dialogue` only when the same authorization covers sound and dialogue. Research status alone provides no right to render.
+
+Record a private test grant only after the rights holder or authorized operator has documented the permitted use. This command updates the named acquisitions in the configured database. Pass separate flags for audio and dialogue if both are covered by the authorization.
+
+```sh
+python -m evaluations.creative_engine private-draft-grant \
+  --asset "$ASSET_ID" --authorization-ref "$PRIVATE_AUTHORIZATION_REF"
+```
+
+Commercial delivery requires a reviewed license reference and both `customer_preview` and `commercial_picture`. Original audio and dialogue have separate permissions and source evidence. The engine applies any expiry, territory, channel and workspace restrictions. It also checks permission to send evidence to the model. For a workspace-specific license, set `CREATIVE_WORKSPACE_ID` to its approved workspace identifier. A card with uncertain speech can still supply a muted visual beat.
+
+A background can come from a described eligible scene or a saved visual analysis. The planner sees it alongside the reaction. Both the planner and evaluator must explain why the pairing serves the purpose. A keyed idea requires a usable background and a green-screen foreground. The worker checks sample mattes, removes spill and keeps the exact foreground interval. A failed matte or missing background produces a clear outcome. An explicitly tagged `background music` video can supply licensed background audio. Mark an instrumental source `instrumental` when it contains no dialogue.
+
+## Trigger and review a run
+
+Use a local bearer token from your trusted environment. The examples expect `ADJACENT_TOKEN` to already contain it.
+
+### Onboarding recommendations
+
+Enable `CREATIVE_RECOMMENDATIONS_ENABLED` for automatic runs. With the ChatGPT-plan provider, set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` or the configured marketing model. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER` for automatic private MP4s. A new BIP confirmation queues one run per revision and policy version. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
+
+Explicitly request recommendations for a profile that is already confirmed.
+
+```sh
+curl -fsS -X POST "$ADJACENT_API/v1/brands/$BRAND_ID/recommendation-runs" \
+  -H "Authorization: Bearer $ADJACENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"expected_revision":6,"request_key":"opal-private-01","inference_requests":2,"auto_render":true}'
+```
+
+Substitute the profile's current revision. Optional `region`, `channel` and `duration_seconds` set recommendation constraints. You can list both automatic and explicit runs at `GET /v1/brands/{id}/recommendation-runs`.
+
+### Campaign video
+
+Create the brief through the existing campaign endpoint. Put region, channel, audience, selected offering and duration in that brief. Submit a run with the current brief revision.
+
+```sh
+curl -fsS -X POST "$ADJACENT_API/v1/campaigns/$CAMPAIGN_ID/creative-runs" \
+  -H "Authorization: Bearer $ADJACENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"expected_revision":1,"request_key":"aspen-private-01","inference_requests":2,"auto_render":true}'
+```
+
+Repeat a request key with the same body to return the same run. A different body with that key returns HTTP 409. Set `parent_run_id` and use a fresh key to generate another direction. Set `inference_requests: 0` to queue a no-cost research and retrieval check. Use `intended_use: "COMMERCIAL"` only with the appropriate asset grants. Commercial runs require an explicit review before rendering.
+
+### Read, edit and render
+
+| Endpoint | Result |
+| --- | --- |
+| `GET /v1/creative-runs/{id}` | Saved candidates, revision and decision history, coverage counts, model usage and render links. |
+| `POST /v1/creative-plans/{id}/revisions/{n}/approve` | Send `{"acknowledge_claim_review":true}` after checking the final copy and selection. Approval covers that revision and its recorded use. |
+| `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile and render without an inference call. |
+| `POST /v1/creative-plans/{id}/revisions` | Send the `expected_revision` and `caption_y`, `caption_edits`, `replace_media` or `mute_audio`. Caption edits take `beat_index` and `text`. Media replacements map a role to an alias in that run's frozen catalogue. |
+| `GET /v1/renders/{id}` | Render status, compiled timeline and output links. The private video endpoint handles playback and download. |
+
+A layout edit keeps the approved text and bindings. Changing copy or footage needs review of the updated revision. Queued approval and rendering check the brand and brief revisions. Earlier artifacts can still be reviewed while their original grants remain valid. Failed renders can use a new render request key after the cause is fixed. An interrupted model request with an unknown result is recorded and cannot be retried automatically.
+
+If policy permits, selected private plans produce MP4s automatically. `CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE` also permits private drafts with only provisional BIP support or brand-rule review flags, when the evaluator supports the exact pairing. Those plans still show `NEEDS_REVIEW`. Neither setting provides commercial clearance or overrides weak fit, sensitive copy or missing rights.
+
+## Configurable limits
+
+| Setting | Default |
+| --- | --- |
+| `CREATIVE_ENGINE_MAX_MOMENTS`, `CREATIVE_ENGINE_RELEVANT_MOMENTS`, `CREATIVE_ENGINE_DIVERSE_MOMENTS`, `CREATIVE_ENGINE_MOMENTS_PER_CLIP` | 24 total, 16 relevant, 8 varied, normally at most 2 per clip. |
+| `CREATIVE_ENGINE_MAX_BACKGROUNDS`, `CREATIVE_ENGINE_MAX_PLANS` | 8 backgrounds and up to 3 plans. |
+| `CREATIVE_ENGINE_CATALOGUE_CHARS`, `CREATIVE_ENGINE_RESEARCH_CHARS` | 12,000 and 9,000 characters. Counts cover omitted results. |
+| `CREATIVE_ENGINE_PLANNER_INPUT_TOKENS`, `CREATIVE_ENGINE_EVALUATOR_INPUT_TOKENS` | Estimated caps of 12,000 and 10,000 tokens including instructions and schema. |
+| `CREATIVE_ENGINE_PLANNER_OUTPUT_TOKENS`, `CREATIVE_ENGINE_EVALUATOR_OUTPUT_TOKENS`, `CREATIVE_ENGINE_TOTAL_TOKENS` | 3,000, 2,000 and 27,000 estimated total. The existing provider limit can reduce this. |
+| `CREATIVE_ENGINE_INFERENCE_REQUESTS`, `CREATIVE_ENGINE_PLANNER_TIMEOUT_SECONDS`, `CREATIVE_ENGINE_EVALUATOR_TIMEOUT_SECONDS` | 2 requests, with 120 and 90 second deadlines. Zero is retrieval-only. One can retain a planner draft without evaluation. |
+| `CREATIVE_ENGINE_AUTO_RENDER_LIMIT`, `CREATIVE_ENGINE_MAX_DURATION_SECONDS`, `CREATIVE_ENGINE_MAX_STAGED_BYTES` | 1 automatic draft per run, up to 60 seconds, and up to 192 MiB of originals. Existing render and media process timeouts apply. |
+
+## Validate with saved data
+
+Run the preflight before enabling any inference. Use the existing Opal brand ID and the existing or newly created Aspen campaign brief. For a product-specific check, use a Minimalist offering and its exact saved key.
+
+```sh
+python -m evaluations.creative_engine preflight --brand "$OPAL_ID"
+python -m evaluations.creative_engine preflight --campaign "$ASPEN_CAMPAIGN_ID"
+python -m evaluations.creative_engine preflight --campaign "$OFFERING_CAMPAIGN_ID"
+```
+
+The preflight transaction is rolled back. It can inspect the saved Opal draft as a proposed confirmation and reports the original profile status. Try a brief whose required usage and region genuinely leave no media as the fourth case. That case should return `NO_ELIGIBLE_MEDIA` before any model request. If footage is eligible but none fits the actual story, expect `NO_CREATIVE_FIT` after planning or review.
+
+For a live run, confirm that the saved originals are accessible to the renderer, the actual selected library has the right grants, and spend is authorized. Budget up to **six requests** for the three positive cases together. A rights-based no-media run needs zero. Start one run at a time and inspect the saved decision and actual video. The engine skips calls when it can decide locally.
+
+```sh
+python -m evaluations.creative_engine export "$RUN_ID" ".local/creative-validation/$RUN_ID"
+```
+
+The export includes saved plan decisions, candidate and selected moment IDs, rejected alternatives, final captions, frozen render timeline, inference receipts, rendering diagnostics and playable artifacts when delivery is authorized. Keep it private. Review the hook and payoff at normal speed with sound and muted. Check that text stays readable and the action contributes to the message.
+
+## Implementation map
+
+- `app/creative/engine/service.py` freezes research and handles submits, approvals and revision edits. It reuses the existing research builder and caches exact research snapshots.
+- `app/creative/engine/retrieval.py` scopes the indexed moment search, checks acquisition rights and assembles the short list. The compact local rank uses action, expression, creative use, audience signals and unsuitable contexts.
+- `app/creative/engine/worker.py` claims PostgreSQL jobs, uses the configured provider for planning and evaluation, and saves one receipt per stage. A restart reuses completed receipts. The evaluator judges the final copy with the selected moments and can reject every option.
+- `app/video/layered.py` converts source and output intervals into frames, pins sources and performs rights checks. `layered_render.py` stages originals, composes the visual layers and aligns permitted audio tracks with FFmpeg. Remotion draws independent text tracks and encodes the validated artifact through the existing render worker.

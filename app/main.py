@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.routes import router
 from app.chatgpt.routes import router as chatgpt_router
 from app.config import get_settings
+from app.creative.engine.routes import router as creative_engine_router
 from app.creative.routes import router as creative_router
 from app.db import get_factory
 from app.errors import DomainError
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(chatgpt_router)
     app.include_router(creative_router)
+    app.include_router(creative_engine_router)
     app.include_router(video_router)
     app.include_router(production_router)
     app.include_router(transcription_router)

@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     select,
     text,
 )
@@ -67,11 +68,30 @@ class MediaAsset(Base):
 
 class VideoSpec(Base):
     __tablename__ = "video_specs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_id", "plan_revision"],
+            ["creative_plan_revisions.plan_id", "creative_plan_revisions.revision"],
+            name="video_spec_plan_fk",
+            ondelete="CASCADE",
+            match="FULL",
+        ),
+        CheckConstraint(
+            "(schema_version = 1 AND plan_id IS NULL AND concept_id IS NOT NULL "
+            "AND campaign_id IS NOT NULL) OR (schema_version = 2 AND plan_id IS NOT NULL "
+            "AND concept_id IS NULL AND campaign_id IS NULL)",
+            name="video_spec_version_owner",
+        ),
+        UniqueConstraint("plan_id", "plan_revision", name="uq_video_spec_plan_revision"),
+    )
+    schema_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    plan_revision: Mapped[int | None] = mapped_column(Integer)
     id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True, default=uuid.uuid4)
-    concept_id: Mapped[uuid.UUID] = mapped_column(
+    concept_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID, ForeignKey("creative_concepts.id", ondelete="CASCADE"), index=True
     )
-    campaign_id: Mapped[uuid.UUID] = mapped_column(
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID, ForeignKey("campaigns.id", ondelete="CASCADE"), index=True
     )
     revision: Mapped[int] = mapped_column(Integer, default=1)
@@ -92,12 +112,14 @@ class RenderJob(Base):
             unique=True,
             postgresql_where=text("status IN ('PENDING','RUNNING')"),
         ),
+        UniqueConstraint("spec_id", "request_key", name="uq_render_request"),
         Index("ix_render_claim", "status", "created_at"),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True, default=uuid.uuid4)
     spec_id: Mapped[uuid.UUID] = mapped_column(
         UUID, ForeignKey("video_specs.id", ondelete="CASCADE"), index=True
     )
+    request_key: Mapped[str | None] = mapped_column(String(100))
     spec_revision: Mapped[int] = mapped_column(Integer)
     inputs: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="PENDING")

@@ -60,11 +60,13 @@ def choose_audio(
     )
 
 
-def extract_audio(processor, original: Path, source: AudioSource, target: Path) -> bool:
-    """Write bounded 16 kHz mono PCM aligned to video zero and report if samples exist."""
+def extract_audio(
+    processor, original: Path, source: AudioSource, target: Path, *, sample_rate=16000, channels=1
+) -> bool:
+    """Write bounded PCM aligned to video zero and report if samples exist."""
     video_start = float(source.video_start)
     # Copy source PTS. Pad late audio and trim early audio against the video's first frame.
-    filters = f"asetpts=PTS-({video_start:.9f})/TB,aresample=16000:async=1:first_pts=0"
+    filters = f"asetpts=PTS-({video_start:.9f})/TB,aresample={sample_rate}:async=1:first_pts=0"
     processor.ffmpeg(
         original,
         "-map",
@@ -75,7 +77,7 @@ def extract_audio(processor, original: Path, source: AudioSource, target: Path) 
         "-af",
         filters,
         "-ac",
-        "1",
+        str(channels),
         "-c:a",
         "pcm_s16le",
         "-t",
