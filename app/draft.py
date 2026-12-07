@@ -208,7 +208,9 @@ def claim_review(profile, provenance):
     proof = {e["path"]: e for e in provenance}
     output = []
     for path, value in leaves(profile.model_dump()).items():
-        if path.endswith(("/key", "/parent_offering_key", "/scope", "/subject", "/url")):
+        if path.endswith(
+            ("/key", "/parent_offering_key", "/scope", "/subject", "/url", "/pricing_url")
+        ):
             continue
         if (
             path.startswith(("/customer_psychology/", "/customer_personas_and_audience_segments/"))
@@ -222,10 +224,8 @@ def claim_review(profile, provenance):
         if not isinstance(value, str):
             continue
         reasons = []
-        if (
-            "/pricing/" in path
-            or "/pricing_tiers/" in path
-            or re.search(r"\bdiscount|\b\d+%\s*off|\bsale\b", value, re.I)
+        if ("/pricing/" in path and path.endswith(("/amount", "/details"))) or re.search(
+            r"\bdiscount|\b\d+%\s*off|\bsale\b", value, re.I
         ):
             reasons.append("PRICING_OR_PROMOTION")
         if re.search(r"\d+(?:\.\d+)?\s*%", value):

@@ -11,6 +11,8 @@ The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searcha
 
 The renderer stages the exact saved original from the object catalogue and checks SHA-256. It reads only through the configured storage adapter. Final MP4s and thumbnails use the existing private output directory. Playback checks rights on each request and supports HTTP byte ranges.
 
+For an isolated local renderer, an operator can stage approved originals using an authorized host process. Save each original under its full SHA-256 filename in a private directory. Mount that directory read-only in the renderer and set `CREATIVE_ENGINE_ORIGINAL_CACHE_PATH` to the mount path. The renderer checks the staged bytes against the pinned hash and applies the usual media permission checks. If a file is missing, it uses the configured storage adapter.
+
 ## Which media qualifies
 
 An existing brand upload marked for campaign use may provide a muted private draft. A platform or research acquisition needs an explicit private draft grant and its written authorization reference. Record the reviewed private grant with the operator command below. Keep existing commercial grants independent. Use `private_audio` and `private_dialogue` only when the same authorization covers sound and dialogue. Research status alone provides no right to render.
@@ -24,7 +26,7 @@ python -m evaluations.creative_engine private-draft-grant \
 
 Commercial delivery requires a reviewed license reference and both `customer_preview` and `commercial_picture`. Original audio and dialogue have separate permissions and source evidence. The engine applies any expiry, territory, channel and workspace restrictions. It also checks permission to send evidence to the model. For a workspace-specific license, set `CREATIVE_WORKSPACE_ID` to its approved workspace identifier. A card with uncertain speech can still supply a muted visual beat.
 
-A background can come from a described eligible scene or a saved visual analysis. The planner sees it alongside the reaction. Both the planner and evaluator must explain why the pairing serves the purpose. A keyed idea requires a usable background and a green-screen foreground. The worker checks sample mattes, removes spill and keeps the exact foreground interval. A failed matte or missing background produces a clear outcome. An explicitly tagged `background music` video can supply licensed background audio. Mark an instrumental source `instrumental` when it contains no dialogue.
+A background can come from eligible brand media, saved analysis, or imported stock. Set `details.composition_role` to `KEYED_FOREGROUND` for a confirmed green-screen clip to keep it out of background selection. If a private draft lacks a background, the worker uses the existing Pixabay integration. It tries a still first when keyed footage is available and video first otherwise. It can try the other media type if the first search returns no suitable result. It saves at most one licensed background for that brand. Set `PIXABAY_API_KEY` on the worker. The planner and evaluator check whether the scene serves the story. The renderer checks the matte, removes spill and keeps the exact foreground interval. An explicitly tagged `background music` video can supply licensed background audio. Mark an instrumental source `instrumental` when it contains no dialogue.
 
 ## Trigger and review a run
 
@@ -32,7 +34,7 @@ Use a local bearer token from your trusted environment. The examples expect `ADJ
 
 ### Onboarding recommendations
 
-Enable `CREATIVE_RECOMMENDATIONS_ENABLED` for automatic runs. With the ChatGPT-plan provider, set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` or the configured marketing model. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER` for automatic private MP4s. A new BIP confirmation queues one run per revision and policy version. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
+Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=true` for automatic private MP4s. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
 
 Explicitly request recommendations for a profile that is already confirmed.
 
@@ -42,7 +44,7 @@ curl -fsS -X POST "$ADJACENT_API/v1/brands/$BRAND_ID/recommendation-runs" \
   -d '{"expected_revision":6,"request_key":"opal-private-01","inference_requests":2,"auto_render":true}'
 ```
 
-Substitute the profile's current revision. Optional `region`, `channel` and `duration_seconds` set recommendation constraints. You can list both automatic and explicit runs at `GET /v1/brands/{id}/recommendation-runs`.
+Substitute the profile's current revision. Optional `region` and `channel` set the intended use. A request with `duration_seconds` fixes the duration, as does a campaign brief. Otherwise, recommendations use the saved marketing default or the workspace's 15-second preference as guidance. The planner can choose a duration from 3 seconds up to the workspace's maximum. A short reaction can land its payoff in 3 or 4 seconds. The planner can also use a longer treatment if each beat earns its time. You can list both automatic and explicit runs at `GET /v1/brands/{id}/recommendation-runs`.
 
 ### Campaign video
 
@@ -55,6 +57,34 @@ curl -fsS -X POST "$ADJACENT_API/v1/campaigns/$CAMPAIGN_ID/creative-runs" \
 ```
 
 Repeat a request key with the same body to return the same run. A different body with that key returns HTTP 409. Set `parent_run_id` and use a fresh key to generate another direction. Set `inference_requests: 0` to queue a no-cost research and retrieval check. Use `intended_use: "COMMERCIAL"` only with the appropriate asset grants. Commercial runs require an explicit review before rendering.
+
+### What happens when a concept fails
+
+The planner tries up to three distinct treatments in one response. A valid treatment can move on even if another draft is rejected. The worker corrects a format label when the saved layer roles identify one format. It then checks the full plan again. The worker keeps the original model response and records any changes and rejections.
+
+The planner sees which evidence can support a brand-wide or a specific offering claim. Audience hypotheses and customer opinions can shape the story. They cannot prove product facts. A campaign keeps its saved scope and other hard requirements. The evaluator checks the opening second, hook and footage together, pacing, story and payoff. The timeline validator checks caption reading time, rejects excess time on still frames and rejects padding after the payoff.
+
+| Result | What it means |
+| --- | --- |
+| `NO_CREATIVE_FIT` | The planner explained the lack of a treatment, or the evaluator rejected the viable ideas. Try a different direction. |
+| `PLAN_VALIDATION_FAILED` | The model returned plans but none passed the technical and evidence checks. Review the saved reasons or try a different direction. |
+| `MODEL_OUTPUT_INVALID` | The creative service returned a response the worker could not parse. Use a fresh request. |
+| `NO_ELIGIBLE_MEDIA` / `BACKGROUND_REQUIRED` | The run needs permitted footage or a background for its green-screen footage. Check the media library. |
+| `MEDIA_UNAVAILABLE` | The stock service or a selected source could not be accessed. Check the media and try again. |
+| `RENDER_PREPARATION_FAILED` | A concept passed review and its render could not be queued. The reviewed plan is still available. |
+
+The workspace also recognizes older saved runs whose only concepts failed validation. The operator endpoint keeps their original outcome and diagnostics.
+
+### Model call budget
+
+| Request | Behavior |
+| --- | --- |
+| 0 | Read saved research and media. No stock downloads or model calls. |
+| 1 | Plan only. Valid ideas stay saved for inspection without rendering. |
+| 2 (default) | One planner call and one evaluator call if any ideas pass validation. Automatic confirmation and the standard frontend stay within this limit. |
+| 3 (explicit recovery) | Set `CREATIVE_ENGINE_INFERENCE_REQUESTS=3` on the server and send `inference_requests: 3` for the run. If the first planner leaves no valid ideas or returns invalid structured output, the worker may try one fresh direction. It makes the extra call only if it can also reserve enough tokens for separate evaluation. |
+
+The extra call uses the same stored brief, research and eligible media. It receives the first attempt's failure reasons. A timeout, transport failure, or interrupted call is never retried automatically. If the evaluator rejects all ideas, start a new request with a different direction. The worker never renders a plan that missed evaluation.
 
 ### Read, edit and render
 
@@ -84,7 +114,7 @@ If policy permits, selected private plans produce MP4s automatically. `CREATIVE_
 | `CREATIVE_ENGINE_CATALOGUE_CHARS`, `CREATIVE_ENGINE_RESEARCH_CHARS` | 12,000 and 9,000 characters. Counts cover omitted results. |
 | `CREATIVE_ENGINE_PLANNER_INPUT_TOKENS`, `CREATIVE_ENGINE_EVALUATOR_INPUT_TOKENS` | Estimated caps of 12,000 and 10,000 tokens including instructions and schema. |
 | `CREATIVE_ENGINE_PLANNER_OUTPUT_TOKENS`, `CREATIVE_ENGINE_EVALUATOR_OUTPUT_TOKENS`, `CREATIVE_ENGINE_TOTAL_TOKENS` | 3,000, 2,000 and 27,000 estimated total. The existing provider limit can reduce this. |
-| `CREATIVE_ENGINE_INFERENCE_REQUESTS`, `CREATIVE_ENGINE_PLANNER_TIMEOUT_SECONDS`, `CREATIVE_ENGINE_EVALUATOR_TIMEOUT_SECONDS` | 2 requests, with 120 and 90 second deadlines. Zero is retrieval-only. One can retain a planner draft without evaluation. |
+| `CREATIVE_ENGINE_INFERENCE_REQUESTS`, `CREATIVE_ENGINE_PLANNER_TIMEOUT_SECONDS`, `CREATIVE_ENGINE_EVALUATOR_TIMEOUT_SECONDS` | 2 requests by default, with 120 seconds for each planner attempt and 90 seconds for evaluation. |
 | `CREATIVE_ENGINE_AUTO_RENDER_LIMIT`, `CREATIVE_ENGINE_MAX_DURATION_SECONDS`, `CREATIVE_ENGINE_MAX_STAGED_BYTES` | 1 automatic draft per run, up to 60 seconds, and up to 192 MiB of originals. Existing render and media process timeouts apply. |
 
 ## Validate with saved data
@@ -98,6 +128,10 @@ python -m evaluations.creative_engine preflight --campaign "$OFFERING_CAMPAIGN_I
 ```
 
 The preflight transaction is rolled back. It can inspect the saved Opal draft as a proposed confirmation and reports the original profile status. Try a brief whose required usage and region genuinely leave no media as the fourth case. That case should return `NO_ELIGIBLE_MEDIA` before any model request. If footage is eligible but none fits the actual story, expect `NO_CREATIVE_FIT` after planning or review.
+
+The saved Opal run `cbddf2e1-54ab-4074-a1a1-2fb5e3a97960` is covered by an offline fixture. It had an eligible Pixabay still and green-screen footage. Its single draft paired layers for one format with the label for another. It cited a brand benefit as proof for a specific offering and held a still more than 12 seconds after the reaction. The tests confirm the format label can be repaired while the evidence and timing issues still block the saved draft.
+
+For the next Opal live check, use one request with the confirmed brand, the same approved account and model, and `auto_render: true`. Leave `duration_seconds` out. The proposed budget is at most **three model calls** for this one run, including one possible replan and one separate evaluation. Enable the three-call server limit and use a 42,000-token ceiling for the engine and provider if the operator authorizes this budget with the default stage limits. If only two calls are authorized, keep the default. Review the opening second, natural timing, caption readability, claim scope and finished MP4 before assuming the changes improved creative quality.
 
 For a live run, confirm that the saved originals are accessible to the renderer, the actual selected library has the right grants, and spend is authorized. Budget up to **six requests** for the three positive cases together. A rights-based no-media run needs zero. Start one run at a time and inspect the saved decision and actual video. The engine skips calls when it can decide locally.
 

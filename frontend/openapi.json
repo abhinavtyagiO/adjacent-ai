@@ -1022,7 +1022,7 @@
           "duration_seconds": {
             "default": 15,
             "maximum": 60.0,
-            "minimum": 5.0,
+            "minimum": 3.0,
             "title": "Duration Seconds",
             "type": "integer"
           },
@@ -5934,7 +5934,7 @@
             "anyOf": [
               {
                 "maximum": 60.0,
-                "minimum": 5.0,
+                "minimum": 3.0,
                 "type": "integer"
               },
               {
@@ -5950,7 +5950,7 @@
           },
           "inference_requests": {
             "default": 2,
-            "maximum": 2.0,
+            "maximum": 3.0,
             "minimum": 0.0,
             "title": "Inference Requests",
             "type": "integer"
@@ -7419,7 +7419,7 @@
           },
           "duration_frames": {
             "maximum": 1800.0,
-            "minimum": 150.0,
+            "minimum": 90.0,
             "multipleOf": 30.0,
             "title": "Duration Frames",
             "type": "integer"
@@ -7663,6 +7663,10 @@
             "title": "Captions",
             "type": "array"
           },
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
           "has_sound": {
             "title": "Has Sound",
             "type": "boolean"
@@ -7713,6 +7717,7 @@
           "can_edit",
           "purpose",
           "audience",
+          "duration_seconds",
           "hook",
           "payoff",
           "captions",

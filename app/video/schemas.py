@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, StrictBool, model_validator
 
-from app.creative.schemas import SequentialCaptions, SingleCaption
+from app.creative.schemas import MIN_VIDEO_SECONDS, SequentialCaptions, SingleCaption
 from app.schemas import Schema
 from app.video.captions import minimum_frames
 
@@ -184,7 +184,7 @@ class VideoPlan(DisplayOptions):
     width: Literal[1080] = 1080
     height: Literal[1920] = 1920
     fps: Literal[30] = 30
-    duration_frames: int = Field(ge=150, le=1800, multiple_of=30)
+    duration_frames: int = Field(ge=30 * MIN_VIDEO_SECONDS, le=1800, multiple_of=30)
     format: Literal["MP4"] = "MP4"
     codec: Literal["H264"] = "H264"
     pixel_format: Literal["yuv420p"] = "yuv420p"

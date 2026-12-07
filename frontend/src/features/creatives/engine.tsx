@@ -18,7 +18,7 @@ import {Button} from '@/components/ui/button';
 import {brandName, briefName, workspaceHref} from '@/features/brands/labels';
 import {dateLabel, isActive, isUuid} from '@/lib/workflow';
 import {RunContent} from './engine-review';
-import {runMessage} from './engine-state';
+import {canTryAnotherDirection, runMessage} from './engine-state';
 
 const pageSize = 12;
 const pollRuns = (data?: {items: RunSummary[]}) => data?.items.some(run => isActive(run.status)) ? 2000 : false;
@@ -65,6 +65,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
   const query = campaign ? campaigns : recommendations;
   const rows = query.data?.items ?? [];
   const selected = isUuid(requestedRun ?? undefined) ? requestedRun! : rows[0]?.id;
+  const recommendationError = recommendations.data?.items.find(run => run.id === selected)?.error?.code;
   const revision = campaign?.revision ?? brand.revision;
   const runsKey = campaign ? getCampaignRunsQueryKey(scope) : getRecommendationsQueryKey(scope);
   const allowed = campaign ? !!brand.profile_status : brand.profile_status === 'CONFIRMED';
@@ -102,8 +103,11 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
 
   const brief = campaign?.brief;
   const active = start.isPending || rows.some(run => isActive(run.status));
+  const needsFootage = ['NO_ELIGIBLE_MEDIA', 'BACKGROUND_REQUIRED', 'MEDIA_UNAVAILABLE'].includes(rows[0]?.outcome ?? '');
+  const firstRunMissing = query.isSuccess && !selected && offset === 0;
   const generateLabel = campaign ? (rows.length ? 'Generate new videos' : 'Generate videos')
-    : rows.length ? 'Generate fresh recommendations' : 'Generate recommendations';
+    : needsFootage ? 'Retry after adding footage'
+      : firstRunMissing ? 'Start recommendations' : 'Generate fresh recommendations';
 
   return <>
     <PageHead section={campaign ? 'Campaigns' : 'Videos'} title={campaign ? briefName(campaign) : 'Video recommendations'}
@@ -112,7 +116,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
         {campaign ? 'All campaigns' : 'My videos'}
       </Link></Button>} />
     <div className="page-content workflow-stack">
-      <Panel title={campaign ? 'Campaign brief' : 'Generate recommendations'}>
+      {(campaign || !allowed) && <Panel title={campaign ? 'Campaign brief' : 'Confirm your brand profile'}>
         {brief && <dl className="engine-brief">
           <div><dt>Objective</dt><dd>{brief.objective}</dd></div>
           {brief.audience && <div><dt>Audience</dt><dd>{brief.audience}</dd></div>}
@@ -120,29 +124,41 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
           {brief.region && <div><dt>Region</dt><dd>{brief.region}</dd></div>}
           {brief.concern && <div><dt>Customer concern</dt><dd>{brief.concern}</dd></div>}
         </dl>}
-        {!campaign && <p className="text-muted-foreground">Use your saved brand research to find another marketing angle and suitable footage.</p>}
         {!allowed && <p><Link className="text-link" href={workspaceHref(brand.id, 'brand')}>
           {campaign ? 'Set up your brand profile' : 'Confirm your brand profile'}
         </Link> to get started.</p>}
         <div className="workflow-actions">
-          <Button type="button" disabled={!allowed || active || query.isPending || !!query.error} onClick={() => start.mutate()}>
+          {campaign && <Button type="button" disabled={!allowed || active || query.isPending || !!query.error} onClick={() => start.mutate()}>
             <Sparkles aria-hidden="true" />{start.isPending ? 'Starting…' : generateLabel}
-          </Button>
+          </Button>}
           {campaign && <>
             <Button variant="outline" asChild><Link href={workspaceHref(brand.id, base + '/edit')}>Edit brief</Link></Button>
             <Button variant="ghost" asChild><Link href={workspaceHref(brand.id, base + '/ideas')}>Past ideas</Link></Button>
           </>}
         </div>
-        <Problem error={start.error instanceof WorkspaceApiError
-          && ['CHATGPT_SIGN_IN_REQUIRED', 'CHATGPT_MODEL_REQUIRED'].includes(start.error.code ?? '')
-          ? 'Connect the workspace’s AI account before starting generation.' : start.error} reload={reload} />
-      </Panel>
+      </Panel>}
+      <Problem error={start.error instanceof WorkspaceApiError
+        && ['CHATGPT_SIGN_IN_REQUIRED', 'CHATGPT_MODEL_REQUIRED'].includes(start.error.code ?? '')
+        ? 'Connect the workspace’s AI account before starting generation.' : start.error} reload={reload} />
       {query.isPending && <LoadingCards label="Finding saved creative runs" />}
       <Problem error={query.error} reload={reload} />
       {!selected && query.isSuccess && <EmptyState title="No videos generated yet">
-        {allowed ? 'Start a run when you’re ready.' : 'Complete the brand profile to start.'}
+        {campaign ? 'Start a run when you’re ready.' : 'Newly confirmed profiles start recommendations automatically.'}
       </EmptyState>}
-      {selected && <RunContent key={selected} brand={brand} runId={selected} campaignId={campaign?.id ?? null} />}
+      {selected && <RunContent key={selected} brand={brand} runId={selected} campaignId={campaign?.id ?? null}
+        retry={{action: () => start.mutate(), disabled: !allowed || active || !!query.error}} />}
+      {!campaign && ['ENGINE_ACCOUNT_REQUIRED', 'CHATGPT_ACCOUNT_REQUIRED', 'CHATGPT_MODEL_REQUIRED']
+        .some(code => code === recommendationError) &&
+        <Problem error="Connect the workspace’s ChatGPT account and select a model before retrying." />}
+      {!campaign && allowed && (rows[0]?.status === 'FINISHED' || firstRunMissing)
+        && !canTryAnotherDirection(rows[0]?.outcome ?? null) && <details className="workspace-card workflow-details">
+        <summary>{needsFootage ? 'Retry options' : 'More recommendation options'}</summary>
+        <div className="workflow-stack">
+          <Button type="button" variant="outline" disabled={active || !!query.error} onClick={() => start.mutate()}>
+            {start.isPending ? 'Starting…' : generateLabel}
+          </Button>
+        </div>
+      </details>}
       {rows.length > 0 && <Panel title="Previous runs">
         <ul className="engine-history">
           {rows.map(row => <li key={row.id}><button type="button" className="text-link"

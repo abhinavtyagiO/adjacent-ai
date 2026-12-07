@@ -11,11 +11,11 @@ from app.creative.engine.schemas import Plan, RunRequest
 from app.creative.engine.validation import validate_plan
 from app.creative.models import Campaign
 from app.creative.research import build_context
-from app.creative.schemas import CampaignBrief, ResearchTarget
+from app.creative.schemas import MIN_VIDEO_SECONDS, CampaignBrief, ResearchTarget
 from app.creative.service import require, revision
 from app.errors import DomainError
 from app.media_library.intake import digest_json
-from app.models import Brand, CustomerConcern, Profile, SourceDocument, now
+from app.models import Brand, CustomerConcern, ExtractionJob, Profile, SourceDocument, now
 from app.repository import Repository
 
 
@@ -78,6 +78,10 @@ class RunService:
         campaign = require(self.session, Campaign, campaign_id, True) if campaign_id else None
         revision(campaign or brand, request.expected_revision)
         s = self.settings
+        if request.inference_requests == 3 and s.creative_engine_inference_requests < 3:
+            raise DomainError(
+                "ENGINE_RECOVERY_NOT_ENABLED", "This workspace allows two creative model calls", 422
+            )
         workspace = str(s.creative_workspace_id) if s.creative_workspace_id else None
         workspace_column = CreativeRun.inputs["workspace_id"].astext
         if not automatic and self.session.scalar(
@@ -108,20 +112,52 @@ class RunService:
             raise DomainError(
                 "ENGINE_BRIEF_REQUIRED", "Set campaign rendering constraints in the brief", 422
             )
+        defaults = profile.sections.get("marketing_defaults") or {}
+
+        def preference(value):
+            value = value.strip() if isinstance(value, str) else ""
+            return value if 0 < len(value) <= 200 else None
+
+        duration = defaults.get("video_duration_seconds")
+        if (
+            not isinstance(duration, int)
+            or not MIN_VIDEO_SECONDS <= duration <= s.creative_engine_max_duration_seconds
+        ):
+            duration = None
         target = (
             CampaignBrief.model_validate(campaign.brief)
             if campaign
             else ResearchTarget(
-                region=request.region,
-                target_platform=request.channel,
+                objective=preference(next(iter(defaults.get("objectives") or []), None)),
+                region=request.region
+                or preference(next(iter(defaults.get("target_regions") or []), None)),
+                target_platform=request.channel
+                or preference(next(iter(defaults.get("target_channels") or []), None)),
+                language=preference(defaults.get("content_language")),
+                cta=preference(defaults.get("preferred_cta")),
                 duration_seconds=request.duration_seconds
-                or self.settings.creative_recommendations_duration_seconds,
+                or duration
+                or min(
+                    s.creative_recommendations_duration_seconds,
+                    s.creative_engine_max_duration_seconds,
+                ),
             )
         )
         if target.duration_seconds > self.settings.creative_engine_max_duration_seconds:
             raise DomainError(
                 "ENGINE_DURATION_LIMIT", "The requested video exceeds the configured duration", 422
             )
+        fixed_duration = campaign is not None or request.duration_seconds is not None
+        preferred_ms = target.duration_seconds * 1000
+        duration_policy = {
+            "mode": "FIXED" if fixed_duration else "FLEXIBLE",
+            "preferred_ms": preferred_ms,
+            "min_ms": preferred_ms if fixed_duration else MIN_VIDEO_SECONDS * 1000,
+            "max_ms": preferred_ms
+            if fixed_duration
+            else s.creative_engine_max_duration_seconds * 1000,
+        }
+        prior_direction = None
         if parent_id:
             parent = require(self.session, CreativeRun, parent_id)
             if (
@@ -130,6 +166,28 @@ class RunService:
                 or parent.inputs.get("workspace_id") != workspace
             ):
                 raise DomainError("NOT_FOUND", "Parent run is outside this request's scope", 404)
+            prior_plans = self.session.scalars(
+                select(CreativePlanRevision)
+                .where(CreativePlanRevision.run_id == parent.id, CreativePlanRevision.revision == 1)
+                .order_by(CreativePlanRevision.candidate_key)
+                .limit(3)
+            )
+            prior_direction = {
+                "outcome": parent.outcome,
+                "treatments": [
+                    {
+                        "hook": row.payload["plan"]["hook"],
+                        "format": row.payload["plan"]["format"],
+                        "mechanism": row.payload["plan"]["mechanism"],
+                        "blocking_codes": [
+                            flag["code"]
+                            for flag in row.decision.get("flags", [])
+                            if flag["severity"] == "BLOCK"
+                        ],
+                    }
+                    for row in prior_plans
+                ],
+            }
         inputs = {
             "target": target.model_dump(mode="json"),
             "intended_use": request.intended_use,
@@ -159,9 +217,10 @@ class RunService:
             ],
             "token_budget": min(s.creative_engine_total_tokens, s.llm_max_total_tokens),
             "effort": s.marketing_reasoning_effort,
+            "previous_direction": prior_direction,
         }
         research_version = digest_json(
-            [brand.revision, inputs["target"], s.creative_engine_research_chars, 1]
+            [brand.revision, inputs["target"], s.creative_engine_research_chars, duration_policy, 2]
         )
         inputs["research_version"] = research_version
         previous = self.session.scalar(
@@ -208,6 +267,7 @@ class RunService:
                     allow_positioning=True,
                 )
                 research["source_job_id"] = str(source_id)
+                research["duration_policy"] = duration_policy
             except DomainError as exc:
                 error = {"code": exc.code, "message": exc.message}
         run = CreativeRun(
@@ -403,16 +463,37 @@ def approval(run, row, authority):
 
 
 def queue_on_confirmation(session, brand):
-    """Enqueue the opted-in automatic request in the BIP confirmation transaction."""
+    """Queue once for the confirmed revision using the saved extraction's model binding."""
     settings = get_settings()
     if not settings.creative_recommendations_enabled:
         return
-    account = settings.creative_recommendations_account_id
-    model = settings.creative_recommendations_model or settings.marketing_model
+    workspace = settings.creative_workspace_id
+    column = CreativeRun.inputs["workspace_id"].astext
+    if session.scalar(
+        select(CreativeRun.id)
+        .where(
+            CreativeRun.brand_id == brand.id,
+            CreativeRun.campaign_id.is_(None),
+            CreativeRun.brand_revision == brand.revision,
+            column == str(workspace) if workspace else column.is_(None),
+        )
+        .limit(1)
+    ):
+        return
+    profile = session.get(Profile, brand.id)
+    source = session.get(ExtractionJob, profile.source_job_id) if profile.source_job_id else None
+    account = settings.creative_recommendations_account_id or (
+        source.chatgpt_account_id if source else None
+    )
+    model = (
+        settings.creative_recommendations_model
+        or settings.marketing_model
+        or (source.marketing_model if source else None)
+    )
     request = RunRequest(
         expected_revision=brand.revision,
         request_key=f"{brand.revision}.{settings.creative_recommendations_policy_version}",
-        inference_requests=settings.creative_engine_inference_requests,
+        inference_requests=min(2, settings.creative_engine_inference_requests),
         auto_render=settings.creative_recommendations_auto_render,
         region=settings.creative_recommendations_region,
         channel=settings.creative_recommendations_channel,

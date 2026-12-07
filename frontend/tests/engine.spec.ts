@@ -11,6 +11,25 @@ async function onboard(page: Page, auto: boolean) {
   await page.getByLabel('Brand website').fill(`https://${prefix}-${randomUUID()}.example/`);
   await page.getByRole('button', {name: 'Analyze my brand'}).click();
   await page.getByRole('link', {name: 'Review profile'}).click({timeout: 30_000});
+  if (auto) {
+    await page.getByRole('button', {name: /Products and catalog/}).click();
+    const catalog = page.getByRole('dialog', {name: 'Products and catalog'});
+    await expect(catalog.getByText('Focus Pro', {exact: true})).toBeVisible();
+    await expect(catalog.getByText('Teams', {exact: true})).toBeVisible();
+    await expect(catalog.getByText('12 USD per month', {exact: true})).toBeVisible();
+    await catalog.getByRole('button', {name: 'Close dialog'}).click();
+    await page.getByRole('button', {name: 'Review claims'}).click();
+    const claims = page.getByRole('dialog', {name: 'Review claims'});
+    await claims.getByText('Pricing to verify before advertising').click();
+    await expect(claims.getByText('Free forever', {exact: true})).toBeVisible();
+    await expect(claims.getByText('USD', {exact: true})).toHaveCount(0);
+    await claims.getByRole('button', {name: 'Close dialog'}).click();
+    await expect(page.getByRole('button', {name: 'Generate audience insights'})).toHaveCount(0);
+    await page.getByRole('button', {name: 'Edit marketing defaults'}).click();
+    await page.getByLabel('Video length in seconds').fill('6');
+    await page.getByRole('button', {name: 'Save changes'}).click();
+    await expect(page.getByText('Portrait (9:16) · 6 seconds')).toBeVisible();
+  }
   await page.getByRole('button', {name: 'Confirm profile'}).click();
   await expect(page.getByText('Confirmed profile', {exact: true})).toBeVisible();
 }
@@ -38,10 +57,14 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   });
   await onboard(page, true);
   await page.getByRole('link', {name: 'View recommendations'}).click();
-  await expect(page.getByRole('heading', {name: 'Video recommendations', exact: true})).toBeVisible();
+  await expect(page).toHaveURL(/\/recommendations$/);
+  await expect(page.getByRole('heading', {name: 'Video recommendations', exact: true, level: 1})).toBeVisible();
   await page.setViewportSize({width: 390, height: 844});
   await page.reload();
   const first = await checkPlayback(page);
+  await expect.poll(() => page.getByLabel('Rendered video').evaluate(
+    (video: HTMLVideoElement) => video.duration,
+  )).toBeCloseTo(3.6, 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await expect(page.getByText('Help students plan a study interval.')).toBeVisible();
   await page.setViewportSize({width: 1440, height: 900});
@@ -50,6 +73,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await page.getByRole('link', {name: /Make room for a study session/}).click();
   expect(await checkPlayback(page)).toBe(first);
   await page.getByRole('link', {name: 'Change creative direction'}).click();
+  await page.getByText('More recommendation options', {exact: true}).click();
   await page.getByRole('button', {name: 'Generate fresh recommendations'}).click();
   await expect.poll(async () => {
     const video = page.getByLabel('Rendered video');
@@ -73,7 +97,7 @@ test('campaign videos use the new engine, support reviewed edits and retain prev
   await page.getByRole('link', {name: 'Create campaign'}).click();
   await page.getByLabel('Objective').fill('Awareness');
   await page.getByLabel('Audience', {exact: true}).fill('Students');
-  await page.getByLabel('Duration (seconds)').fill('6');
+  await page.getByLabel('Duration (seconds)').fill('4');
   await page.getByRole('button', {name: 'Save campaign'}).click();
   await expect(page.getByRole('heading', {name: 'Campaign brief'})).toBeVisible();
   expect(engineRequests).toBe(0);
@@ -81,6 +105,9 @@ test('campaign videos use the new engine, support reviewed edits and retain prev
   await expect(page.getByRole('heading', {name: 'Previous runs'})).toBeVisible();
   await page.reload();
   const original = await checkPlayback(page);
+  await expect.poll(() => page.getByLabel('Rendered video').evaluate(
+    (video: HTMLVideoElement) => video.duration,
+  )).toBeCloseTo(4, 1);
   await page.getByRole('button', {name: 'Edit captions or media'}).click();
   await page.getByLabel('Caption 1', {exact: true}).fill('Save a little study time');
   await page.getByLabel('Background', {exact: true}).selectOption({label: 'Alternative 1'});

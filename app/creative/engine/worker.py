@@ -10,19 +10,40 @@ from uuid import uuid4
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.creative.engine.inference import STAGES, evaluation_payload, planner_payload, reservation
+from app.creative.engine.inference import (
+    evaluation_payload,
+    planner_payload,
+    recovery_payload,
+    reservation,
+    stage_contract,
+)
 from app.creative.engine.models import CreativePlanRevision, CreativeRun, CreativeRunCall
 from app.creative.engine.retrieval import catalog, check_live
 from app.creative.engine.schemas import Plan
 from app.creative.engine.service import RunService, approval, save_media
-from app.creative.engine.validation import decide, evaluation_map, validate_plan
+from app.creative.engine.validation import (
+    decide,
+    duration_bounds,
+    evaluation_map,
+    layer_format,
+    validate_plan,
+)
+from app.creative.research import terms
 from app.creative.validation import normalized
 from app.errors import DomainError
 from app.media_library.intake import digest_json
 from app.models import now
+from app.video.automatic_media import acquire_stock, stock_license
+from app.video.pixabay import PixabayMediaProvider
 
 logger = logging.getLogger(__name__)
 PRIVATE_DRAFT_REVIEW_FLAGS = {"BRAND_RULES_REVIEW", "PROVISIONAL_BRAND_SUPPORT"}
+INVALID_MODEL_OUTPUT = {
+    "ENGINE_MODEL_OUTPUT_INVALID",
+    "LLM_INVALID_OUTPUT",
+    "CHATGPT_OUTPUT_INVALID",
+    "ENGINE_EVALUATION_INVALID",
+}
 
 
 class RunWorker:
@@ -80,8 +101,11 @@ class RunWorker:
             if not run:
                 return None
             run.status, run.lease_token = "RUNNING", uuid4()
+            model_seconds = sum(run.inputs["timeouts"])
+            if run.inputs["requests"] >= 3:
+                model_seconds += run.inputs["timeouts"][0]
             run.lease_until = now() + timedelta(
-                seconds=max(self.settings.job_lease_seconds, sum(run.inputs["timeouts"]) + 90)
+                seconds=max(self.settings.job_lease_seconds, model_seconds + 90)
             )
             return run.id, run.lease_token
 
@@ -127,12 +151,16 @@ class RunWorker:
 
     async def call(self, claim, provider, stage, payload, catalogue):
         """Commit the reservation before dispatch and save the result before advancing."""
-        schema, prompt, provider_stage = STAGES[stage]
         with self.factory.begin() as session:
             run = self.owned(session, claim)
+            schema, prompt, provider_stage = stage_contract(run, stage)
             previous = session.get(CreativeRunCall, (run.id, stage))
             if previous and previous.state == "SUCCEEDED":
                 return schema.model_validate(previous.result)
+            if previous and previous.state == "FAILED":
+                raise DomainError(
+                    previous.error_code or "ENGINE_STAGE_FAILED", "This stage already failed", 502
+                )
             RunService(session, self.settings).current(run)
             for ref in payload["media"]:
                 check_live(session, run, catalogue[ref], transfer=True)
@@ -203,7 +231,70 @@ class RunWorker:
             {"latency_seconds": round(time.monotonic() - started, 3), "tokens_reported": False}
         ]
 
-    def preflight(self, claim):
+    def prepare_background(self, claim):
+        """Try the existing stock provider when a private run lacks a background."""
+        with self.factory() as session:
+            run = self.owned(session, claim)
+            if (
+                run.catalogue is not None
+                or run.inputs["intended_use"] != "PRIVATE_DRAFT"
+                or not run.inputs["requests"]
+            ):
+                return None
+            RunService(session, self.settings).current(run)
+            items, _ = catalog(session, run, self.settings)
+            if any(k.startswith("b") for k in items):
+                return None
+            keyed = any(k.startswith("m") and item["keyable"] for k, item in items.items())
+            media_types = ("IMAGE", "VIDEO") if keyed else ("VIDEO", "IMAGE")
+            minimum_ms, _ = duration_bounds(run.research)
+            brand_id = run.brand_id
+            target = run.inputs["target"]
+            signals = terms(" ".join(target.get(key) or "" for key in ("audience", "concern")))
+            query = next(
+                (
+                    query
+                    for words, query in (
+                        ({"student", "study", "school", "exam"}, "study desk"),
+                        ({"travel", "commuter", "hiking"}, "outdoor commute"),
+                        ({"fitness", "training", "workout"}, "fitness studio"),
+                        ({"cook", "cooking", "recipe"}, "home kitchen"),
+                        ({"work", "office", "focus", "attention"}, "minimal desk"),
+                    )
+                    if signals & words
+                ),
+                "minimal desk" if keyed else "abstract textures",
+            )
+            session.rollback()
+            provider = PixabayMediaProvider(self.settings)
+            try:
+                for media_type in media_types:
+                    _, hits, _ = provider.search(session, query, media_type)
+                    candidate = next(
+                        (
+                            item
+                            for item in hits
+                            if min(item["width"], item["height"]) >= 480
+                            and stock_license(item)
+                            and item.get("tags")
+                            and (
+                                media_type == "IMAGE"
+                                or item["duration_seconds"] * 1000 >= minimum_ms
+                            )
+                        ),
+                        None,
+                    )
+                    if candidate:
+                        acquire_stock(session, self.settings, brand_id, candidate, provider)
+                        return "PIXABAY_BACKGROUND_AVAILABLE"
+                return "PIXABAY_NO_SUITABLE_BACKGROUND"
+            except DomainError as exc:
+                logger.warning(
+                    "creative_background_unavailable run_id=%s code=%s", claim[0], exc.code
+                )
+                return exc.code
+
+    def preflight(self, claim, stock_outcome=None):
         """Freeze just the aliases actually sent, with counts for omitted candidates."""
         with self.factory.begin() as session:
             run = self.owned(session, claim)
@@ -216,34 +307,67 @@ class RunWorker:
                     **run.diagnostics,
                     "retrieval": {
                         **diagnostics,
+                        "stock_background_outcome": stock_outcome,
                         "included": list(run.catalogue),
                         "omitted_by_context": len(items) - len(run.catalogue),
                     },
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "build_revision": self.settings.app_build_revision or None,
                     "planner_payload": payload,
                 }
             run.stage = "PLANNER"
-            if not any(key.startswith(("m", "b")) for key in run.catalogue):
-                self.finish(run, "NO_ELIGIBLE_MEDIA")
+            minimum_ms, _ = duration_bounds(run.research)
+            has_background = any(key.startswith("b") for key in run.catalogue)
+            has_full_frame = any(
+                key.startswith("m") and not item["keyable"] and item["duration_ms"] >= minimum_ms
+                for key, item in run.catalogue.items()
+            )
+            if not (has_background or has_full_frame):
+                unavailable = stock_outcome not in {
+                    None,
+                    "PIXABAY_NOT_CONFIGURED",
+                    "PIXABAY_NO_SUITABLE_BACKGROUND",
+                }
+                self.finish(
+                    run,
+                    "MEDIA_UNAVAILABLE"
+                    if unavailable
+                    else "BACKGROUND_REQUIRED"
+                    if any(item["keyable"] for item in run.catalogue.values())
+                    else "NO_ELIGIBLE_MEDIA",
+                )
                 return None
             if run.inputs["requests"] == 0:
                 self.finish(run, "PREFLIGHT_READY")
                 return None
             return run
 
-    def checkpoint_plans(self, claim, result):
+    def checkpoint_plans(self, claim, result, stage):
         """Retain actual candidates, including rejects and their blocking reasons."""
         with self.factory.begin() as session:
             run = self.owned(session, claim)
+            recovery = stage == "RECOVERY"
+            recovery_key = CreativePlanRevision.candidate_key.startswith("recovery-")
             existing = list(
                 session.scalars(
-                    select(CreativePlanRevision).where(CreativePlanRevision.run_id == run.id)
+                    select(CreativePlanRevision)
+                    .where(
+                        CreativePlanRevision.run_id == run.id,
+                        recovery_key if recovery else ~recovery_key,
+                    )
+                    .order_by(CreativePlanRevision.candidate_key)
                 )
             )
             if not existing:
                 keys, hooks = set(), set()
                 for index, plan in enumerate(result.plans, 1):
+                    corrections = []
+                    inferred = layer_format(plan)
+                    if inferred and inferred != plan.format:
+                        corrections.append(
+                            {"code": "FORMAT_LABEL_NORMALIZED", "from": plan.format, "to": inferred}
+                        )
+                        plan = plan.model_copy(update={"format": inferred})
                     flags = validate_plan(plan, run.research, run.catalogue)
                     if plan.key in keys or normalized(plan.hook) in hooks:
                         flags.append({"code": "DUPLICATE_PLAN", "severity": "BLOCK"})
@@ -252,11 +376,13 @@ class RunWorker:
                     blocked = any(flag["severity"] == "BLOCK" for flag in flags)
                     row = CreativePlanRevision(
                         run_id=run.id,
-                        candidate_key=str(index),
+                        candidate_key=f"recovery-{index}" if recovery else str(index),
                         payload={"plan": plan.model_dump(mode="json")},
                         decision={
                             "state": "REJECTED" if blocked else "PENDING_EVALUATION",
                             "flags": flags,
+                            "corrections": corrections,
+                            "planner_stage": stage,
                         },
                     )
                     session.add(row)
@@ -266,10 +392,105 @@ class RunWorker:
                         hooks.add(normalized(plan.hook))
                     existing.append(row)
             accepted = [row for row in existing if row.decision["state"] == "PENDING_EVALUATION"]
-            if not accepted:
-                run.diagnostics = {**run.diagnostics, "planner_no_fit": result.no_fit_reason}
-                self.finish(run, "NO_CREATIVE_FIT")
-            return accepted
+            reason = result.no_fit_reason.strip() if result.no_fit_reason else None
+            attempt = {
+                "outcome": "VALID"
+                if accepted
+                else "NO_FIT"
+                if not result.plans and reason
+                else "INVALID",
+                "proposed": len(result.plans),
+                "accepted": len(accepted),
+                "blocking_codes": sorted(
+                    {
+                        flag["code"]
+                        for row in existing
+                        for flag in row.decision["flags"]
+                        if flag["severity"] == "BLOCK"
+                    }
+                ),
+                "no_fit_reason": reason,
+            }
+            run.diagnostics = {
+                **run.diagnostics,
+                "planner_attempts": {**run.diagnostics.get("planner_attempts", {}), stage: attempt},
+            }
+            logger.info(
+                "creative_plans_validated run_id=%s stage=%s outcome=%s proposed=%s accepted=%s",
+                run.id,
+                stage,
+                attempt["outcome"],
+                attempt["proposed"],
+                attempt["accepted"],
+            )
+            return accepted, attempt
+
+    def prepare_recovery(self, claim, attempt):
+        """Authorize one fresh plan only if a separate evaluation still fits."""
+        with self.factory.begin() as session:
+            run = self.owned(session, claim)
+            saved = session.get(CreativeRunCall, (run.id, "RECOVERY"))
+            if saved and saved.state != "SUCCEEDED":
+                raise DomainError(
+                    saved.error_code or "ENGINE_RECOVERY_INTERRUPTED",
+                    "The recovery request could not be resumed",
+                )
+            existing = run.diagnostics.get("recovery_payload")
+            if existing:
+                return existing
+            if run.inputs["requests"] < 3:
+                state = "SKIPPED_REQUEST_LIMIT"
+            else:
+                payload = recovery_payload(run.diagnostics["planner_payload"], attempt)
+                initial = session.get(CreativeRunCall, (run.id, "PLANNER"))
+                evaluator_limit = run.inputs["input_tokens"][1] + run.inputs["output_tokens"][1]
+                try:
+                    reserved = initial.reserved_tokens + reservation(run, "RECOVERY", payload)
+                except DomainError:
+                    state = "SKIPPED_INPUT_LIMIT"
+                else:
+                    if reserved + evaluator_limit <= run.inputs["token_budget"]:
+                        run.diagnostics = {
+                            **run.diagnostics,
+                            "recovery": "AUTHORIZED",
+                            "recovery_payload": payload,
+                        }
+                        return payload
+                    state = "SKIPPED_TOKEN_LIMIT"
+            run.diagnostics = {**run.diagnostics, "recovery": state}
+            return None
+
+    async def plan_candidates(self, claim, run, provider):
+        try:
+            initial = await self.call(
+                claim, provider, "PLANNER", run.diagnostics["planner_payload"], run.catalogue
+            )
+        except DomainError as error:
+            if error.code not in INVALID_MODEL_OUTPUT:
+                raise
+            rows = []
+            attempt = {"outcome": "INVALID_RESPONSE", "blocking_codes": [error.code]}
+            with self.factory.begin() as session:
+                saved = self.owned(session, claim)
+                saved.diagnostics = {**saved.diagnostics, "planner_attempts": {"PLANNER": attempt}}
+        else:
+            rows, attempt = self.checkpoint_plans(claim, initial, "PLANNER")
+        if rows:
+            return rows
+        recovery = self.prepare_recovery(claim, attempt)
+        if recovery:
+            result = await self.call(claim, provider, "RECOVERY", recovery, run.catalogue)
+            rows, attempt = self.checkpoint_plans(claim, result, "RECOVERY")
+        if not rows:
+            with self.factory.begin() as session:
+                saved = self.owned(session, claim)
+                outcome = {
+                    "NO_FIT": "NO_CREATIVE_FIT",
+                    "INVALID_RESPONSE": "MODEL_OUTPUT_INVALID",
+                    "INVALID": "PLAN_VALIDATION_FAILED",
+                }[attempt["outcome"]]
+                self.finish(saved, outcome)
+        return rows
 
     def checkpoint_evaluation(self, claim, rows, result):
         """Finish selection and atomically queue permitted private drafts."""
@@ -311,7 +532,9 @@ class RunWorker:
                         and {flag["code"] for flag in row.decision["flags"]}
                         <= PRIVATE_DRAFT_REVIEW_FLAGS
                     )
-                for row in auto_drafts[: run.inputs["max_auto_renders"]]:
+                for row in auto_drafts:
+                    if len(renders) >= run.inputs["max_auto_renders"]:
+                        break
                     try:
                         with session.begin_nested():
                             row.approval = approval(run, row, "AUTO_PRIVATE_DRAFT_POLICY")
@@ -327,9 +550,11 @@ class RunWorker:
                 "auto_render_jobs": renders,
                 "auto_render_errors": errors,
             }
-            self.finish(
-                run, "READY" if selected else "NEEDS_REVIEW" if review else "NO_CREATIVE_FIT"
-            )
+            if errors and not renders:
+                outcome = "RENDER_PREPARATION_FAILED"
+            else:
+                outcome = "READY" if selected else "NEEDS_REVIEW" if review else "NO_CREATIVE_FIT"
+            self.finish(run, outcome)
             session.commit()
 
     async def process_once(self):
@@ -337,14 +562,12 @@ class RunWorker:
         if not claim:
             return False
         try:
-            run = self.preflight(claim)
+            stock_outcome = await asyncio.to_thread(self.prepare_background, claim)
+            run = self.preflight(claim, stock_outcome)
             if not run:
                 return True
             provider = self.bind(run)
-            output = await self.call(
-                claim, provider, "PLANNER", run.diagnostics["planner_payload"], run.catalogue
-            )
-            rows = self.checkpoint_plans(claim, output)
+            rows = await self.plan_candidates(claim, run, provider)
             if rows:
                 plans = [Plan.model_validate(row.payload["plan"]) for row in rows]
                 payload = evaluation_payload(
@@ -379,10 +602,26 @@ class RunWorker:
                         code,
                         now(),
                     )
-                saved = session.get(CreativeRunCall, (run.id, "PLANNER"))
+                saved_plan = session.scalar(
+                    select(CreativePlanRevision.plan_id)
+                    .where(
+                        CreativePlanRevision.run_id == run.id,
+                        CreativePlanRevision.decision["state"].astext == "PENDING_EVALUATION",
+                    )
+                    .limit(1)
+                )
+                if code in INVALID_MODEL_OUTPUT and not saved_plan:
+                    outcome = "MODEL_OUTPUT_INVALID"
+                elif code.startswith("ENGINE_MEDIA_") or code in {
+                    "ENGINE_MOMENT_CHANGED",
+                    "ENGINE_TRANSCRIPT_CHANGED",
+                }:
+                    outcome = "MEDIA_UNAVAILABLE"
+                else:
+                    outcome = "PARTIAL" if saved_plan else "FAILED"
                 self.finish(
                     run,
-                    "PARTIAL" if saved and saved.state == "SUCCEEDED" else "FAILED",
+                    outcome,
                     {
                         "code": code,
                         "message": "Planning stopped. Saved results are available for review.",

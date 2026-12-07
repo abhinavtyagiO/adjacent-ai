@@ -19,7 +19,7 @@ import {Field, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {renderStatus, workspaceHref} from '@/features/brands/labels';
 import {dateLabel, isActive} from '@/lib/workflow';
-import {initialPlan, planChanges, planKey, runMessage, runPoll} from './engine-state';
+import {canTryAnotherDirection, initialPlan, planChanges, planKey, runMessage, runPoll} from './engine-state';
 
 const layerLabel: Record<PlanMedia['role'], string> = {
   PICTURE: 'Main footage', FOREGROUND: 'Reaction footage', BACKGROUND: 'Background', MUSIC: 'Music',
@@ -33,8 +33,9 @@ export function EngineVideo({brand, runId, renderId}: {brand: BrandRecord; runId
   </>;
 }
 
-export function RunContent({brand, runId, campaignId, renderId}: {
+export function RunContent({brand, runId, campaignId, renderId, retry}: {
   brand: BrandRecord; runId: string; campaignId?: string | null; renderId?: string;
+  retry?: {action: () => void; disabled: boolean};
 }) {
   const query = useWorkspaceRun<WorkspaceRun, Error>(runId, {query: {
     refetchInterval: result => runPoll(result.state.data),
@@ -61,8 +62,11 @@ export function RunContent({brand, runId, campaignId, renderId}: {
           {step}
         </li>)}
       </ol>}
-      {run.outcome === 'NO_ELIGIBLE_MEDIA' && <Link className="text-link" href={workspaceHref(brand.id, 'media')}>Open media library</Link>}
+      {['NO_ELIGIBLE_MEDIA', 'BACKGROUND_REQUIRED', 'MEDIA_UNAVAILABLE'].includes(run.outcome ?? '') &&
+        <Link className="text-link" href={workspaceHref(brand.id, 'media')}>Open media library</Link>}
       {run.outcome === 'INSUFFICIENT_EVIDENCE' && <Link className="text-link" href={workspaceHref(brand.id, 'brand')}>Review brand profile</Link>}
+      {!active && run.current && retry && canTryAnotherDirection(run.outcome) &&
+        <Button type="button" variant="outline" disabled={retry.disabled} onClick={retry.action}>Try another direction</Button>}
     </Panel>}
     {!!run.plans.length && <RunPlans key={run.id} brand={brand} run={run} initialRender={renderId}
       reload={() => void query.refetch()} />}
@@ -171,6 +175,7 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
           <p>{plan.purpose}</p>
           <dl className="engine-brief">
             <div><dt>Audience</dt><dd>{plan.audience}</dd></div>
+            <div><dt>Duration</dt><dd>{plan.duration_seconds} seconds</dd></div>
             <div><dt>What viewers take away</dt><dd>{plan.payoff}</dd></div>
           </dl>
           <div><h3>On-screen captions</h3><ol className="workflow-list list-decimal pl-5">

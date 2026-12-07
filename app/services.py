@@ -319,9 +319,9 @@ class BrandService:
                 {**entry, "confirmed_by_user": True, "confirmation_revision": brand.revision}
                 for entry in profile.provenance
             ]
-            from app.creative.engine.service import queue_on_confirmation
+        from app.creative.engine.service import queue_on_confirmation
 
-            queue_on_confirmation(self.session, brand)
+        queue_on_confirmation(self.session, brand)
         self.session.commit()
         return self.read(brand_id)
 
