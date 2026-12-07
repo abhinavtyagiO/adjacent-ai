@@ -18,7 +18,7 @@ import {Button} from '@/components/ui/button';
 import {brandName, briefName, workspaceHref} from '@/features/brands/labels';
 import {dateLabel, isActive, isUuid} from '@/lib/workflow';
 import {RunContent} from './engine-review';
-import {runMessage} from './engine-state';
+import {canTryAnotherDirection, runMessage} from './engine-state';
 
 const pageSize = 12;
 const pollRuns = (data?: {items: RunSummary[]}) => data?.items.some(run => isActive(run.status)) ? 2000 : false;
@@ -103,7 +103,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
 
   const brief = campaign?.brief;
   const active = start.isPending || rows.some(run => isActive(run.status));
-  const needsFootage = rows[0]?.outcome === 'NO_ELIGIBLE_MEDIA';
+  const needsFootage = ['NO_ELIGIBLE_MEDIA', 'BACKGROUND_REQUIRED', 'MEDIA_UNAVAILABLE'].includes(rows[0]?.outcome ?? '');
   const firstRunMissing = query.isSuccess && !selected && offset === 0;
   const generateLabel = campaign ? (rows.length ? 'Generate new videos' : 'Generate videos')
     : needsFootage ? 'Retry after adding footage'
@@ -145,11 +145,13 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
       {!selected && query.isSuccess && <EmptyState title="No videos generated yet">
         {campaign ? 'Start a run when you’re ready.' : 'Newly confirmed profiles start recommendations automatically.'}
       </EmptyState>}
-      {selected && <RunContent key={selected} brand={brand} runId={selected} campaignId={campaign?.id ?? null} />}
+      {selected && <RunContent key={selected} brand={brand} runId={selected} campaignId={campaign?.id ?? null}
+        retry={{action: () => start.mutate(), disabled: !allowed || active || !!query.error}} />}
       {!campaign && ['ENGINE_ACCOUNT_REQUIRED', 'CHATGPT_ACCOUNT_REQUIRED', 'CHATGPT_MODEL_REQUIRED']
         .some(code => code === recommendationError) &&
         <Problem error="Connect the workspace’s ChatGPT account and select a model before retrying." />}
-      {!campaign && allowed && (rows[0]?.status === 'FINISHED' || firstRunMissing) && <details className="workspace-card workflow-details">
+      {!campaign && allowed && (rows[0]?.status === 'FINISHED' || firstRunMissing)
+        && !canTryAnotherDirection(rows[0]?.outcome ?? null) && <details className="workspace-card workflow-details">
         <summary>{needsFootage ? 'Retry options' : 'More recommendation options'}</summary>
         <div className="workflow-stack">
           <Button type="button" variant="outline" disabled={active || !!query.error} onClick={() => start.mutate()}>

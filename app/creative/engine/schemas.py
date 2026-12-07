@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, StrictBool, StrictInt, model_validator
 
-from app.creative.schemas import GenerationRequest, Short, Text
+from app.creative.schemas import MIN_VIDEO_SECONDS, GenerationRequest, Short, Text
 from app.schemas import Schema
 
 Use = Literal["PRIVATE_DRAFT", "COMMERCIAL"]
@@ -24,11 +24,11 @@ class RunRequest(GenerationRequest):
     request_key: RequestKey
     parent_run_id: UUID | None = None
     intended_use: Use = "PRIVATE_DRAFT"
-    inference_requests: int = Field(2, ge=0, le=2, strict=True)
+    inference_requests: int = Field(2, ge=0, le=3, strict=True)
     auto_render: StrictBool = False
     region: Short | None = None
     channel: Short | None = None
-    duration_seconds: int | None = Field(None, ge=5, le=60)
+    duration_seconds: int | None = Field(None, ge=MIN_VIDEO_SECONDS, le=60)
 
 
 class Range(Schema):
@@ -88,7 +88,7 @@ class Plan(Schema):
     offering_key: Annotated[str, Field(max_length=2048)] | None
     evidence_ids: list[Short] = Field(min_length=1, max_length=10)
     format: Format
-    duration_ms: Annotated[StrictInt, Field(ge=5_000, le=60_000)]
+    duration_ms: Annotated[StrictInt, Field(ge=MIN_VIDEO_SECONDS * 1000, le=60_000)]
     mechanism: Short
     driver: Literal["RECOGNITION", "CURIOSITY", "DESIRE", "RELEVANCE"]
     hook: Copy
@@ -118,10 +118,22 @@ class Assessment(Schema):
     counterevidence: Short | None
 
 
-class EvaluationResult(Schema):
+class QualityAssessment(Assessment):
+    opening_second: Literal["SUPPORTED", "WEAK"]
+    hook_media_alignment: Literal["SUPPORTED", "WEAK"]
+    pacing: Literal["SUPPORTED", "WEAK"]
+    storytelling: Literal["SUPPORTED", "WEAK"]
+    payoff_fit: Literal["SUPPORTED", "WEAK"]
+
+
+class LegacyEvaluationResult(Schema):
     assessments: list[Assessment] = Field(max_length=8)
     overlap_groups: list[list[Short]] = Field(max_length=8)
     no_fit_reason: Short | None
+
+
+class EvaluationResult(LegacyEvaluationResult):
+    assessments: list[QualityAssessment] = Field(max_length=8)
 
 
 class Approval(Schema):

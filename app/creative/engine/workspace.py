@@ -86,6 +86,7 @@ class WorkspacePlan(PlanReceipt):
     can_edit: bool
     purpose: str
     audience: str
+    duration_seconds: float
     hook: str
     payoff: str
     captions: list[Caption]
@@ -221,6 +222,7 @@ def plans_for_review(session, run, current, jobs):
             can_edit=editable,
             purpose=plan.purpose,
             audience=plan.audience,
+            duration_seconds=plan.duration_ms / 1000,
             hook=plan.hook,
             payoff=plan.payoff,
             captions=[

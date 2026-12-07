@@ -27,7 +27,7 @@ const briefSchema = z.object({
   scope: z.enum(['BRAND', 'FAMILY', 'PRODUCT']),
   offering: short,
   platform: short,
-  duration: z.number({error: 'Enter a duration between 5 and 60 seconds.'}).int().min(5).max(60),
+  duration: z.number({error: 'Enter a duration between 3 and 60 seconds.'}).int().min(3).max(60),
   region: short,
   language: short,
   cta: short,
@@ -130,7 +130,7 @@ function BriefForm({brand, record, offerings, reload}: {
         <Button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Saving…' : 'Save campaign'}</Button>
       </Panel>
       <Panel>
-        <Field label="Duration (seconds)" error={errors.duration?.message}><Input type="number" min={5} max={60} {...register('duration', {valueAsNumber: true})} /></Field>
+        <Field label="Duration (seconds)" error={errors.duration?.message}><Input type="number" min={3} max={60} {...register('duration', {valueAsNumber: true})} /></Field>
         <Field label="Aspect ratio"><Input value="9:16" readOnly /></Field>
         <Field label="Region (optional)" error={errors.region?.message}><Input {...register('region')} maxLength={200} /></Field>
         <Field label="Language (optional)" error={errors.language?.message}><Input {...register('language')} maxLength={200} /></Field>

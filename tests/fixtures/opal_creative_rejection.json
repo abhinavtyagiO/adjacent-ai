@@ -1,0 +1,236 @@
+{
+  "plan": {
+    "cta": null,
+    "key": "focus-workspace-reaction",
+    "hook": "Opened one app during work?",
+    "beats": [
+      {
+        "role": "HOOK",
+        "output": {
+          "end_ms": 2800,
+          "start_ms": 0
+        },
+        "visual": "Key the wide-eyed cat over the home-office image. The workspace establishes the work context while the cat’s expression makes the interruption visually legible; do not imply the cat is using or endors",
+        "caption": "Opened one app during work?",
+        "anchor_ref": "m1",
+        "caption_time": {
+          "end_ms": 2800,
+          "start_ms": 0
+        },
+        "anchor_frame_id": "f010",
+        "anchor_output_ms": 934
+      },
+      {
+        "role": "SETUP",
+        "output": {
+          "end_ms": 6000,
+          "start_ms": 2800
+        },
+        "visual": "Remove the cat; retain the home-office image, cropped for portrait with the workspace recognizable.",
+        "caption": "A quick check can interrupt your focus.",
+        "anchor_ref": null,
+        "caption_time": {
+          "end_ms": 6000,
+          "start_ms": 2800
+        },
+        "anchor_frame_id": null,
+        "anchor_output_ms": null
+      },
+      {
+        "role": "PRODUCT_CONNECTION",
+        "output": {
+          "end_ms": 10500,
+          "start_ms": 6000
+        },
+        "visual": "Hold on the workspace; introduce the product as text only, without a simulated app interface or logo.",
+        "caption": "Opal can block distracting apps on a schedule or timer.",
+        "anchor_ref": null,
+        "caption_time": {
+          "end_ms": 10500,
+          "start_ms": 6000
+        },
+        "anchor_frame_id": null,
+        "anchor_output_ms": null
+      },
+      {
+        "role": "PAYOFF",
+        "output": {
+          "end_ms": 15000,
+          "start_ms": 10500
+        },
+        "visual": "Keep the workspace visible and give the final line room to read.",
+        "caption": "Make room for focus with Opal.",
+        "anchor_ref": null,
+        "caption_time": {
+          "end_ms": 15000,
+          "start_ms": 10500
+        },
+        "anchor_frame_id": null,
+        "anchor_output_ms": null
+      }
+    ],
+    "slots": [
+      {
+        "ref": "b1",
+        "role": "BACKGROUND",
+        "audio": "MUTE",
+        "output": {
+          "end_ms": 15000,
+          "start_ms": 0
+        },
+        "source": null,
+        "segment_ids": []
+      },
+      {
+        "ref": "m1",
+        "role": "FOREGROUND",
+        "audio": "MUTE",
+        "output": {
+          "end_ms": 2800,
+          "start_ms": 0
+        },
+        "source": {
+          "end_ms": 6533,
+          "start_ms": 3733
+        },
+        "segment_ids": []
+      }
+    ],
+    "claims": [
+      {
+        "text": "Opal can block distracting apps on a schedule or timer.",
+        "evidence_ids": [
+          "r-2e31df7220b2cb28"
+        ]
+      }
+    ],
+    "driver": "RECOGNITION",
+    "format": "TEXT_OVER_BACKGROUND",
+    "payoff": "Opal can block distracting apps on a schedule or timer.",
+    "purpose": "Make Opal’s scheduled app blocking relevant to a familiar work-or-study distraction.",
+    "audience": "People who want fewer app distractions while working or studying.",
+    "mechanism": "Open with a keyed cat reaction over a home-office image, then let the workspace remain visible as concise text connects the distraction to Opal’s scheduling capability. The cat is a visual joke, not a",
+    "objective": "Build awareness of Opal as a way to protect focus.",
+    "fit_reason": "The supplied office image makes the focus scenario concrete, and the cat’s wide-eyed reaction gives the opening a distinctive visual hook without treating a reaction as product proof. The product payoff is supported by the supplied capability evidence.",
+    "duration_ms": 15000,
+    "evidence_ids": [
+      "r-098a616b8ba4bc72",
+      "r-2e31df7220b2cb28",
+      "r-d0104af5493d5c59",
+      "r-71ce2b68e9703c54"
+    ],
+    "offering_key": "opal",
+    "starting_point": "BRAND",
+    "audience_origin": "HYPOTHESIS",
+    "alternative_hooks": [
+      "When a quick scroll interrupts your work",
+      "Trying to study without the scroll"
+    ],
+    "audience_response": "Recognize the distraction and understand that Opal can block distracting apps on a schedule or timer."
+  },
+  "research": {
+    "brief": {
+      "cta": null,
+      "region": null,
+      "concern": null,
+      "audience": null,
+      "language": null,
+      "objective": null,
+      "aspect_ratio": "9:16",
+      "offering_key": null,
+      "destination_url": null,
+      "promotion_scope": "BRAND",
+      "target_platform": null,
+      "duration_seconds": 15,
+      "creative_exclusions": [],
+      "creative_references": []
+    },
+    "items": [
+      {
+        "id": "r-098a616b8ba4bc72",
+        "path": "/brand_identity/name",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "text": "Opal",
+        "capability": false
+      },
+      {
+        "id": "r-e6e08e5c378c5bc3",
+        "path": "/offerings/0/pricing_tiers/0/features/0",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "text": "3 Rules",
+        "capability": true,
+        "offering_key": "opal",
+        "family_key": null
+      },
+      {
+        "id": "r-d0104af5493d5c59",
+        "path": "/customer_personas_and_audience_segments/segments/0/name",
+        "kind": "AI_HYPOTHESIS",
+        "text": "Work and study focus seekers",
+        "capability": false
+      },
+      {
+        "id": "r-71ce2b68e9703c54",
+        "path": "/customer_psychology/pain_points/0",
+        "kind": "AI_HYPOTHESIS",
+        "text": "Reaching for distracting apps during work or study",
+        "capability": false
+      },
+      {
+        "id": "r-2e31df7220b2cb28",
+        "path": "/value_propositions/functional_benefits/0",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "text": "Block distracting apps on a schedule or timer",
+        "capability": true
+      }
+    ],
+    "restrictions": {
+      "brand_safety_rules": [
+        "Use the saved brand rules."
+      ]
+    },
+    "duration_policy": {
+      "mode": "FLEXIBLE",
+      "preferred_ms": 15000,
+      "min_ms": 3000,
+      "max_ms": 60000
+    }
+  },
+  "catalogue": {
+    "b1": {
+      "media_type": "IMAGE",
+      "duration_ms": 0,
+      "modes": [
+        "MUTE"
+      ],
+      "keyable": false,
+      "file": {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "m1": {
+      "media_type": "VIDEO",
+      "duration_ms": 6533,
+      "modes": [
+        "MUTE"
+      ],
+      "keyable": true,
+      "range": [
+        3733,
+        6533
+      ],
+      "dependence": "UNKNOWN",
+      "frames": {
+        "f009": 3733,
+        "f010": 4667,
+        "f011": 5600,
+        "f012": 6500
+      },
+      "speech": [],
+      "file": {
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "analysis_id": "fixture-analysis"
+    }
+  }
+}

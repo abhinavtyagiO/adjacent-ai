@@ -307,6 +307,11 @@ class FixtureEngine:
                         "media_fit": "SUPPORTED",
                         "background_fit": "SUPPORTED",
                         "timing": "SUPPORTED",
+                        "opening_second": "SUPPORTED",
+                        "hook_media_alignment": "SUPPORTED",
+                        "pacing": "SUPPORTED",
+                        "storytelling": "SUPPORTED",
+                        "payoff_fit": "SUPPORTED",
                         "reason": "The captions connect planning time with the study setting.",
                         "counterevidence": None,
                     }
@@ -318,8 +323,20 @@ class FixtureEngine:
         brief = payload["research"]["brief"]
         if brief["objective"] == "Fixture no fit":
             return {"plans": [], "no_fit_reason": "No suitable treatment for this message"}
-        proof = next(item for item in payload["research"]["items"] if item["capability"])
-        duration = brief["duration_seconds"] * 1_000
+        proof = next(
+            (
+                item
+                for item in payload["research"]["items"]
+                if item["proof_scope"] == "BRAND" and item["capability"]
+            ),
+            None,
+        ) or next(
+            item for item in payload["research"]["items"] if item["proof_scope"] == "OFFERING"
+        )
+        duration_policy = payload["research"]["duration_policy"]
+        duration = (
+            3600 if duration_policy["mode"] == "FLEXIBLE" else duration_policy["preferred_ms"]
+        )
 
         def times(start, end):
             return {"start_ms": start, "end_ms": end}
@@ -335,7 +352,7 @@ class FixtureEngine:
                     "audience": brief["audience"] or "Students",
                     "audience_origin": "BRIEF" if brief["audience"] else "HYPOTHESIS",
                     "audience_response": "Think about their next study session.",
-                    "offering_key": brief["offering_key"],
+                    "offering_key": brief["offering_key"] or proof.get("offering_key"),
                     "evidence_ids": [proof["id"]],
                     "format": "TEXT_OVER_BACKGROUND",
                     "duration_ms": duration,
@@ -357,8 +374,8 @@ class FixtureEngine:
                             "anchor_output_ms": None,
                         }
                         for role, start, end, caption in [
-                            ("HOOK", 0, 2500, hook),
-                            ("PAYOFF", 2500, duration, "Plan time to focus"),
+                            ("HOOK", 0, 2200, hook),
+                            ("PAYOFF", 2200, duration, "Plan time to focus"),
                         ]
                     ],
                     "slots": [

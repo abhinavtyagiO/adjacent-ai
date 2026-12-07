@@ -47,7 +47,7 @@ def require_workspace(run, settings):
         raise DomainError("NOT_FOUND", "Creative run is outside this workspace", 404)
 
 
-def overview(run):
+def overview(run, *, old_invalid_plan=False):
     return {
         "id": run.id,
         "brand_id": run.brand_id,
@@ -57,13 +57,34 @@ def overview(run):
         "brief_revision": run.brief_revision,
         "status": run.status,
         "stage": run.stage,
-        "outcome": run.outcome,
+        "outcome": "PLAN_VALIDATION_FAILED" if old_invalid_plan else run.outcome,
         "intended_use": run.inputs["intended_use"],
         "error": run.error,
         "created_at": run.created_at,
         "finished_at": run.finished_at,
         "poll_url": f"/v1/creative-runs/{run.id}",
     }
+
+
+def old_invalid_plans(session, runs):
+    """Clarify historical workspace outcomes without editing saved benchmark records."""
+    legacy_ids = [
+        run.id
+        for run in runs
+        if run.outcome == "NO_CREATIVE_FIT" and "planner_no_fit" in run.diagnostics
+    ]
+    if not legacy_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(CreativePlanRevision.run_id)
+            .where(
+                CreativePlanRevision.run_id.in_(legacy_ids),
+                CreativePlanRevision.decision["state"].astext == "REJECTED",
+            )
+            .distinct()
+        )
+    )
 
 
 def submit(session, request, **scope):
@@ -101,14 +122,21 @@ def run_list(session, filters, limit, offset):
     settings = get_settings()
     workspace = str(settings.creative_workspace_id) if settings.creative_workspace_id else None
     column = CreativeRun.inputs["workspace_id"].astext
-    rows = session.scalars(
-        select(CreativeRun)
-        .where(*filters, column.is_(None) if workspace is None else column == workspace)
-        .order_by(CreativeRun.created_at.desc(), CreativeRun.id)
-        .offset(offset)
-        .limit(limit)
+    rows = list(
+        session.scalars(
+            select(CreativeRun)
+            .where(*filters, column.is_(None) if workspace is None else column == workspace)
+            .order_by(CreativeRun.created_at.desc(), CreativeRun.id)
+            .offset(offset)
+            .limit(limit)
+        )
     )
-    return {"items": [overview(run) for run in rows], "limit": limit, "offset": offset}
+    invalid = old_invalid_plans(session, rows)
+    return {
+        "items": [overview(run, old_invalid_plan=run.id in invalid) for run in rows],
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get(
@@ -163,7 +191,7 @@ def workspace_run(run_id: UUID, session: DB):
     )
     jobs = list(run_renders(session, run.id))
     return {
-        **overview(run),
+        **overview(run, old_invalid_plan=run.id in old_invalid_plans(session, [run])),
         "current": current,
         "plans": list(plans_for_review(session, run, current, jobs)),
         "renders": [

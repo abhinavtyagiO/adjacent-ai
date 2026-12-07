@@ -1,16 +1,23 @@
 """Exercise both real API entry points against saved BIP fixtures and PostgreSQL."""
 
+import json
 import os
 import shutil
+from copy import deepcopy
 from datetime import timedelta
-from uuid import uuid4
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.creative.engine.models import CreativeRun, CreativeRunCall
-from app.creative.engine.schemas import EvaluationResult, PlannerResult
+from app.creative.engine.retrieval import permitted_modes
+from app.creative.engine.schemas import EvaluationResult, Plan, PlannerResult, QualityAssessment
+from app.creative.engine.validation import decide, layer_format, proof_scope, validate_plan
 from app.creative.engine.worker import RunWorker
 from app.errors import DomainError
 from app.media_library.intake import Intake, library_for
@@ -18,11 +25,122 @@ from app.media_library.schemas import Permissions
 from app.media_understanding.models import MomentVersion, UnderstandingJob, VisualEvidence
 from app.models import ExtractionJob, Profile, now
 from app.transcription.models import MachineTranscript, MediaAnalysis
+from app.video import layered_render
 from app.video.models import MediaAsset, RenderJob
+from app.video.pixabay import LICENSE, PixabayMediaProvider
 from app.video.process import run_local
 from app.video.worker import RenderWorker
 from tests.test_creative_workflow import campaign, seed
 from tests.test_video import create_clip, rendered_rgb
+
+
+def test_saved_opal_plan_corrects_format_but_still_rejects_scope_and_padding():
+    path = Path(__file__).parent / "fixtures" / "opal_creative_rejection.json"
+    fixture = json.loads(path.read_text())
+    plan = Plan.model_validate(fixture["plan"])
+    research, catalogue = fixture["research"], fixture["catalogue"]
+
+    def blocks(candidate):
+        return {
+            f["code"]
+            for f in validate_plan(candidate, research, catalogue)
+            if f["severity"] == "BLOCK"
+        }
+
+    assert blocks(plan) == {
+        "FORMAT_ROLES",
+        "CLAIM_EVIDENCE_INVALID",
+        "UNGROUNDED_PAYOFF",
+        "STATIC_PADDING",
+    }
+    assert layer_format(plan) == "KEYED_REACTION"
+    corrected = plan.model_copy(update={"format": layer_format(plan)})
+    assert blocks(corrected) == {"CLAIM_EVIDENCE_INVALID", "UNGROUNDED_PAYOFF", "STATIC_PADDING"}
+    brand_proof = next(item for item in research["items"] if proof_scope(item) == "BRAND")
+    scoped_proof = next(item for item in research["items"] if proof_scope(item) == "OFFERING")
+    assert brand_proof["id"] == plan.claims[0].evidence_ids[0]
+    brand_treatment = corrected.model_copy(update={"offering_key": None})
+    assert blocks(brand_treatment) == {"STATIC_PADDING"}
+    wrong_direction = brand_treatment.model_copy(update={"evidence_ids": [scoped_proof["id"]]})
+    assert "UNGROUNDED_PAYOFF" in blocks(wrong_direction)
+
+
+def test_evaluator_cannot_select_weak_first_second():
+    assessment = QualityAssessment(
+        key="short",
+        decision="SELECT",
+        purpose_fit="SUPPORTED",
+        copy_grounding="SUPPORTED",
+        media_fit="SUPPORTED",
+        background_fit="NOT_APPLICABLE",
+        timing="SUPPORTED",
+        opening_second="WEAK",
+        hook_media_alignment="SUPPORTED",
+        pacing="SUPPORTED",
+        storytelling="SUPPORTED",
+        payoff_fit="SUPPORTED",
+        reason="Starts on an inactive shot.",
+        counterevidence=None,
+    )
+    assert decide(SimpleNamespace(slots=[]), assessment, []) == "REJECTED"
+
+
+def test_stock_background_stays_within_brand_and_recorded_permissions():
+    brand = uuid4()
+    asset = SimpleNamespace(
+        brand_id=brand,
+        status="READY",
+        source_type="PIXABAY",
+        media_type="VIDEO",
+        purpose="BACKGROUND",
+        permissions={"commercial_picture": True},
+        details={
+            "usage_permission": "CAMPAIGN_RENDER",
+            "license_url": LICENSE,
+            "source_url": "https://pixabay.com/videos/desk-42/",
+        },
+    )
+    assert permitted_modes(asset, brand, {"intended_use": "PRIVATE_DRAFT"}) == ["MUTE"]
+    assert permitted_modes(asset, uuid4(), {"intended_use": "PRIVATE_DRAFT"}) == []
+    assert permitted_modes(asset, brand, {"intended_use": "COMMERCIAL"}) == []
+    asset.permissions["commercial_picture"] = False
+    assert permitted_modes(asset, brand, {"intended_use": "PRIVATE_DRAFT"}) == []
+
+
+def test_staged_original_is_verified_and_missing_copy_uses_storage(tmp_path, monkeypatch):
+    original = b"foreground bytes"
+    ref = SimpleNamespace(
+        key="source/clip.mp4", sha256=sha256(original).hexdigest(), extension="mp4"
+    )
+    plan = SimpleNamespace(visual_layers=[SimpleNamespace(file=ref)], audio_layers=[])
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    stored_original = tmp_path / "stored.mp4"
+    stored_original.write_bytes(original)
+    settings = Settings(_env_file=None, creative_engine_original_cache_path=cache)
+    calls = []
+
+    def read(key):
+        calls.append(key)
+        return stored_original.open("rb")
+
+    def compose(_plan, paths, _directory, _processor):
+        return paths[ref.key].read_bytes()
+
+    monkeypatch.setattr(layered_render, "compose_picture", compose)
+    storage = SimpleNamespace(read=read)
+    directory = tmp_path / "render"
+    staged_original = cache / ref.sha256
+    staged_original.write_bytes(original)
+    assert layered_render.stage_v2(plan, storage, directory, settings) == original
+    assert calls == []
+    staged_original.write_bytes(b"changed bytes")
+    with pytest.raises(DomainError) as error:
+        layered_render.stage_v2(plan, storage, directory, settings)
+    assert error.value.code == "MEDIA_HASH_MISMATCH"
+    staged_original.unlink()
+    assert layered_render.stage_v2(plan, storage, directory, settings) == original
+    assert calls == [ref.key]
 
 
 @pytest.fixture
@@ -33,6 +151,7 @@ def engine(client, tmp_path, monkeypatch):
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_AUTO_RENDER", "true")
     monkeypatch.setenv("CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_DURATION_SECONDS", "6")
+    monkeypatch.setenv("PIXABAY_API_KEY", "")
     get_settings.cache_clear()
     client.headers["Authorization"] = "Bearer test-creative-token"
     yield client, get_settings()
@@ -218,6 +337,11 @@ class MockCreative:
                         "media_fit": "SUPPORTED",
                         "background_fit": "SUPPORTED" if self.keyed else "NOT_APPLICABLE",
                         "timing": "SUPPORTED",
+                        "opening_second": "SUPPORTED",
+                        "hook_media_alignment": "SUPPORTED",
+                        "pacing": "SUPPORTED",
+                        "storytelling": "SUPPORTED",
+                        "payoff_fit": "SUPPORTED",
                         "reason": "The subject looks up at the reveal.",
                         "counterevidence": None,
                     }
@@ -229,8 +353,18 @@ class MockCreative:
         assert schema is PlannerResult
         brief = payload["research"]["brief"]
         duration = brief["duration_seconds"] * 1000
-        items = [i for i in payload["research"]["items"] if i["capability"]]
-        # Prefer a sourced claim within the requested offering scope.
+        items = [i for i in payload["research"]["items"] if i["proof_scope"] != "CONTEXT"]
+        scope = brief["offering_key"]
+        if scope:
+            items = [
+                i
+                for i in items
+                if i.get("offering_key") == scope
+                or brief["promotion_scope"] == "FAMILY"
+                and i.get("family_key") == scope
+            ]
+        else:
+            items = [i for i in items if i["proof_scope"] == "BRAND"] or items
         evidence = min(items, key=lambda i: i["kind"] != "VERIFIED_SOURCE_OBSERVATION")
         ref = next(key for key in payload["media"] if key.startswith("m"))
         width_ms = 3400 if self.keyed else duration
@@ -267,7 +401,7 @@ class MockCreative:
                     "audience": brief["audience"] or "Students",
                     "audience_origin": "BRIEF" if brief["audience"] else "HYPOTHESIS",
                     "audience_response": "Recognize the distraction",
-                    "offering_key": brief["offering_key"],
+                    "offering_key": scope or evidence.get("offering_key"),
                     "evidence_ids": [evidence["id"]],
                     "format": "KEYED_REACTION" if self.keyed else "FULL_FRAME_REACTION",
                     "duration_ms": duration,
@@ -310,6 +444,242 @@ class MockCreative:
 
 def interval(start, end):
     return {"start_ms": start, "end_ms": end}
+
+
+async def test_onboarding_evaluates_distinct_alternatives_after_a_rejected_draft(
+    engine, factory, tmp_path
+):
+    client, settings = engine
+    brand, _ = seed(factory)
+    source = ingest(factory, settings, clip(tmp_path / "choices.mp4"), "Study desk")
+    add_moment(factory, source)
+    confirmed = client.post(f"/v1/brands/{brand}/profile/confirm", json={"expected_revision": 5})
+    assert confirmed.status_code == 200, confirmed.text
+
+    class Alternatives(MockCreative):
+        async def request_structured(self, *args):
+            result = await super().request_structured(*args)
+            if args[1] is EvaluationResult:
+                result["assessments"][1]["opening_second"] = "WEAK"
+                result["assessments"][1]["background_fit"] = "SUPPORTED"
+                return result
+            idea = result["plans"][0]
+            invalid = deepcopy(idea)
+            invalid.update(key="unsupported", offering_key="not-an-offering")
+            short = deepcopy(idea)
+            short.update(duration_ms=3600, key="short")
+            short["beats"][-1]["output"]["end_ms"] = 3600
+            short["beats"][-1]["caption_time"]["end_ms"] = 3600
+            short["slots"][0]["output"]["end_ms"] = 3600
+            short["slots"][0]["source"]["end_ms"] = 3600
+            text = deepcopy(short)
+            text.update(
+                key="caption-led",
+                format="TEXT_OVER_BACKGROUND",
+                starting_point="BRAND",
+                driver="DESIRE",
+                hook="Make room for study",
+            )
+            text["beats"][0]["caption"] = text["hook"]
+            text["beats"][-1].update(anchor_ref=None, anchor_frame_id=None, anchor_output_ms=None)
+            text["slots"][0].update(role="BACKGROUND", ref="b1")
+            result["plans"] = [invalid, short, text]
+            return result
+
+    provider = Alternatives(settings)
+    assert await RunWorker(factory, settings, provider).process_once()
+    (brief,) = client.get(f"/v1/brands/{brand}/recommendation-runs").json()["items"]
+    run = client.get(brief["poll_url"]).json()
+    assert provider.calls[0]["research"]["duration_policy"]["mode"] == "FLEXIBLE"
+    assert [p["key"] for p in provider.calls[1]["plans"]] == ["short", "caption-led"]
+    assert [p["decision"]["state"] for p in run["plans"]] == [
+        "REJECTED",
+        "NEEDS_REVIEW",
+        "REJECTED",
+    ]
+    assert [call["stage"] for call in run["calls"]] == ["PLANNER", "EVALUATOR"]
+    assert len(run["renders"]) == 1
+    assert run["renders"][0]["inputs"]["duration_frames"] == 108
+
+
+@pytest.mark.parametrize(
+    ("requests", "token_limit", "expected_stages", "expected_outcome", "recovery"),
+    [
+        (2, 50_000, ["PLANNER"], "PLAN_VALIDATION_FAILED", "SKIPPED_REQUEST_LIMIT"),
+        (3, 27_000, ["PLANNER"], "PLAN_VALIDATION_FAILED", "SKIPPED_TOKEN_LIMIT"),
+        (3, 50_000, ["PLANNER", "RECOVERY", "EVALUATOR"], "NEEDS_REVIEW", "AUTHORIZED"),
+    ],
+)
+async def test_recovery_requires_request_and_token_room_for_evaluation(
+    engine,
+    factory,
+    tmp_path,
+    monkeypatch,
+    requests,
+    token_limit,
+    expected_stages,
+    expected_outcome,
+    recovery,
+):
+    client, _ = engine
+    monkeypatch.setenv("CREATIVE_ENGINE_INFERENCE_REQUESTS", "3")
+    monkeypatch.setenv("CREATIVE_ENGINE_TOTAL_TOKENS", str(token_limit))
+    # Keep test contexts small but reserve the configured evaluator envelope before a third call.
+    monkeypatch.setenv("CREATIVE_ENGINE_EVALUATOR_INPUT_TOKENS", "18000")
+    get_settings.cache_clear()
+    settings = get_settings()
+    brand, _ = seed(factory)
+    setup = campaign(client, brand)
+    asset = ingest(factory, settings, clip(tmp_path / "recovery.mp4"), "Study desk")
+    add_moment(factory, asset)
+
+    class SecondDirection(MockCreative):
+        async def request_structured(self, *args):
+            result = await super().request_structured(*args)
+            if args[1] is PlannerResult:
+                plan = result["plans"][0]
+                if args[0].get("previous_attempt"):
+                    assert "OBJECTIVE_MISMATCH" in args[0]["previous_attempt"]["blocking_codes"]
+                    caption = "That moment you look up"
+                    plan.update(key="another-story", hook=caption, driver="CURIOSITY")
+                    plan["beats"][0]["caption"] = caption
+                else:
+                    plan["objective"] = "Change the objective"
+            return result
+
+    response = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": "recovery", "inference_requests": requests},
+    )
+    assert response.status_code == 202, response.text
+    provider = SecondDirection(settings)
+    assert await RunWorker(factory, settings, provider).process_once()
+    run = client.get(response.json()["poll_url"]).json()
+    assert run["outcome"] == expected_outcome
+    assert run["diagnostics"]["recovery"] == recovery
+    assert [call["stage"] for call in run["calls"]] == expected_stages
+    assert len(provider.calls) == len(expected_stages)
+    if recovery == "AUTHORIZED":
+        assert run["plans"][0]["decision"]["state"] == "REJECTED"
+        assert (
+            run["plans"][1]["payload"]["plan"]["duration_ms"]
+            == setup["brief"]["duration_seconds"] * 1000
+        )
+
+
+async def test_malformed_model_response_is_not_no_fit(engine, factory, tmp_path):
+    client, settings = engine
+    brand, _ = seed(factory)
+    setup = campaign(client, brand)
+    source = ingest(factory, settings, clip(tmp_path / "malformed.mp4"), "Study desk")
+    add_moment(factory, source)
+
+    class Malformed(MockCreative):
+        async def request_structured(self, *args):
+            await super().request_structured(*args)
+            return {"unexpected": True}
+
+    response = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": "malformed"},
+    )
+    provider = Malformed(settings)
+    assert await RunWorker(factory, settings, provider).process_once()
+    run = client.get(response.json()["poll_url"]).json()
+    assert run["outcome"] == "MODEL_OUTPUT_INVALID"
+    assert run["calls"][0]["error_code"] == "ENGINE_MODEL_OUTPUT_INVALID"
+    assert len(provider.calls) == 1
+
+
+async def test_shared_foreground_uses_pixabay_still(engine, factory, tmp_path, monkeypatch):
+    client, settings = engine
+    brand, _ = seed(factory)
+    source = ingest(factory, settings, clip(tmp_path / "subject.mp4"), "Reaction")
+    add_moment(factory, source)
+    with factory.begin() as session:
+        row = session.get(MediaAsset, source)
+        row.details = {**row.details, "composition_role": "KEYED_FOREGROUND"}
+    searched = []
+
+    def search(_provider, _session, query, media_type):
+        searched.append((query, media_type))
+        return (
+            "fixture",
+            [
+                {
+                    "media_type": "IMAGE",
+                    "provider_asset_id": "42",
+                    "width": 640,
+                    "height": 640,
+                    "tags": ["study desk"],
+                    "source_url": "https://pixabay.com/photos/study-desk-42/",
+                    "license_name": "Pixabay Content License",
+                    "license_url": LICENSE,
+                    "creator": None,
+                }
+            ],
+            False,
+        )
+
+    def download(_provider, _candidate, path):
+        run_local(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=640x640",
+                "-frames:v",
+                "1",
+                "-threads",
+                "1",
+                "-f",
+                "image2",
+                "-update",
+                "1",
+                str(path),
+            ],
+            15,
+            "TEST_FIXTURE",
+            "Could not create test image",
+        )
+
+    monkeypatch.setattr(PixabayMediaProvider, "search", search)
+    monkeypatch.setattr(PixabayMediaProvider, "download", download)
+    response = client.post(f"/v1/brands/{brand}/profile/confirm", json={"expected_revision": 5})
+    assert response.status_code == 200, response.text
+    result = client.get(f"/v1/brands/{brand}/recommendation-runs").json()["items"][0]
+
+    class KeyedStill(MockCreative):
+        async def request_structured(self, *args):
+            result = await super().request_structured(*args)
+            if args[1] is PlannerResult:
+                result["plans"][0]["format"] = "TEXT_OVER_BACKGROUND"
+                for slot in result["plans"][0]["slots"]:
+                    if slot["role"] == "BACKGROUND":
+                        slot["source"] = None
+            return result
+
+    model = KeyedStill(settings, keyed=True)
+    assert await RunWorker(factory, settings, model).process_once()
+    run = client.get(result["poll_url"]).json()
+    assert searched == [("minimal desk", "IMAGE")]
+    assert (
+        run["diagnostics"]["retrieval"]["stock_background_outcome"]
+        == "PIXABAY_BACKGROUND_AVAILABLE"
+    )
+    media = model.calls[0]["media"]
+    assert media["m1"]["keyable"] is True
+    assert media["b1"]["media_type"] == "IMAGE" and media["b1"]["keyable"] is False
+    assert run["outcome"] in {"READY", "NEEDS_REVIEW"}
+    assert run["calls"][0]["stage"] == "PLANNER"
+    plan = run["plans"][0]
+    assert plan["payload"]["plan"]["format"] == "KEYED_REACTION"
+    assert plan["decision"]["corrections"] == [
+        {"code": "FORMAT_LABEL_NORMALIZED", "from": "TEXT_OVER_BACKGROUND", "to": "KEYED_REACTION"}
+    ]
 
 
 class TestPictureRenderer:
@@ -637,7 +1007,9 @@ async def test_campaign_constraint_rejects_model_before_evaluation(engine, facto
     class WrongObjective(MockCreative):
         async def request_structured(self, *args):
             result = await super().request_structured(*args)
-            result["plans"][0].update(objective="Install a different app", offering_key="invented")
+            result["plans"][0].update(
+                objective="Install a different app", offering_key="invented", duration_ms=3600
+            )
             return result
 
     response = client.post(
@@ -648,10 +1020,22 @@ async def test_campaign_constraint_rejects_model_before_evaluation(engine, facto
     provider = WrongObjective(settings)
     assert await RunWorker(factory, settings, provider).process_once()
     result = client.get(response.json()["poll_url"]).json()
-    assert result["outcome"] == "NO_CREATIVE_FIT"
+    assert result["outcome"] == "PLAN_VALIDATION_FAILED"
     flags = {f["code"] for f in result["plans"][0]["decision"]["flags"]}
-    assert {"OBJECTIVE_MISMATCH", "UNGROUNDED_PAYOFF"} <= flags
+    assert {"OBJECTIVE_MISMATCH", "UNGROUNDED_PAYOFF", "DURATION_MISMATCH"} <= flags
     assert len(provider.calls) == 1
+    with factory.begin() as session:
+        row = session.get(CreativeRun, UUID(response.json()["id"]))
+        row.outcome = "NO_CREATIVE_FIT"
+        row.diagnostics = {"planner_no_fit": None}
+    assert client.get(response.json()["poll_url"]).json()["outcome"] == "NO_CREATIVE_FIT"
+    workspace = client.get(response.json()["poll_url"] + "/workspace").json()
+    assert workspace["outcome"] == "PLAN_VALIDATION_FAILED"
+    recovery_disabled = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": "explicit-recovery", "inference_requests": 3},
+    )
+    assert recovery_disabled.json()["error"]["code"] == "ENGINE_RECOVERY_NOT_ENABLED"
 
 
 async def test_text_over_background_uses_the_saved_source(engine, factory, tmp_path):

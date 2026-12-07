@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import or_, select
 
+from app.creative.engine.validation import duration_bounds
 from app.creative.research import audience_terms, normalize, terms
 from app.errors import DomainError
 from app.media_library.intake import digest_json
@@ -14,6 +15,7 @@ from app.media_library.search import MomentAccess, MomentRetriever
 from app.media_understanding.models import UnderstandingJob, VisualEvidence
 from app.models import now
 from app.transcription.models import MachineTranscript, MediaAnalysis
+from app.video.automatic_media import stock_license
 from app.video.models import MediaAsset
 
 KEYABLE_TERMS = ("green screen", "green-screen", "greenscreen", "chroma key", "chroma-key")
@@ -61,7 +63,16 @@ def permitted_modes(asset, brand_id, inputs):
             and grants.get("commercial_picture") is True
         )
         private_reference = bool(grants.get("private_authorization_ref")) or reference
-        if not (upload or private_reference and grants.get("private_draft") is True):
+        stock = (
+            asset.brand_id == brand_id
+            and asset.source_type == "PIXABAY"
+            and asset.media_type in {"IMAGE", "VIDEO"}
+            and asset.purpose == "BACKGROUND"
+            and asset.details.get("usage_permission") == "CAMPAIGN_RENDER"
+            and grants.get("commercial_picture") is True
+            and stock_license(asset.details)
+        )
+        if not (upload or stock or private_reference and grants.get("private_draft") is True):
             return []
         audio, dialogue = grants.get("private_audio"), grants.get("private_dialogue")
 
@@ -214,7 +225,7 @@ def catalog(session, run, settings):
         # Operator descriptions are useful context. Filenames, URLs and license text are omitted.
         description = str(details.get("description") or "")[:320]
         tags = [str(tag)[:60] for tag in (details.get("tags") or [])[:12]]
-        declared_keyable = any(
+        declared_keyable = details.get("composition_role") == "KEYED_FOREGROUND" or any(
             k in normalize(" ".join([description, *tags])) for k in KEYABLE_TERMS
         )
         item = {
@@ -262,6 +273,7 @@ def catalog(session, run, settings):
         offset += len(batch)
 
     target = run.inputs["target"]
+    minimum_ms, _ = duration_bounds(run.research)
     signals = audience_terms(target.get("audience") or "")
     signals |= terms(
         " ".join(
@@ -318,16 +330,14 @@ def catalog(session, run, settings):
         row
         for row in backgrounds
         if row["asset_id"] not in observed_keyed
-        and (
-            row["media_type"] == "IMAGE" or row["duration_ms"] >= target["duration_seconds"] * 1000
-        )
+        and (row["media_type"] == "IMAGE" or row["duration_ms"] >= minimum_ms)
     ]
     # Also offer analyzed unkeyed video as a background, even when no tag was supplied.
     for row in ranked:
         if (
             not row["keyable"]
             and row["asset_id"] not in observed_keyed
-            and row["duration_ms"] >= target["duration_seconds"] * 1000
+            and row["duration_ms"] >= minimum_ms
             and row["dependence"] != "ESSENTIAL"
             and not any(b["asset_id"] == row["asset_id"] for b in backgrounds)
         ):
