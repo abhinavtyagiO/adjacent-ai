@@ -121,7 +121,7 @@ export interface CampaignBrief {
   cta?: string | null;
   destination_url?: string | null;
   /**
-     * @minimum 5
+     * @minimum 3
      * @maximum 60
      */
   duration_seconds?: number;
@@ -809,7 +809,7 @@ export interface RunRequest {
   expected_revision: number;
   /**
      * @minimum 0
-     * @maximum 2
+     * @maximum 3
      */
   inference_requests?: number;
   intended_use?: RunRequestIntendedUse;
@@ -1620,7 +1620,7 @@ export interface VideoPlan {
   concept_revision: number;
   cta_overlay?: string | null;
   /**
-     * @minimum 150
+     * @minimum 90
      * @maximum 1800
      */
   duration_frames: number;
@@ -1749,6 +1749,7 @@ export interface WorkspacePlan {
   can_edit: boolean;
   caption_y: number;
   captions: Caption[];
+  duration_seconds: number;
   has_sound: boolean;
   hook: string;
   media: PlanMedia[];

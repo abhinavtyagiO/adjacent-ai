@@ -6,17 +6,31 @@ from app.errors import DomainError
 from app.media_library.intake import sha256
 from app.transcription.audio import choose_audio, extract_audio
 from app.video.process import INPUT, MediaProcessor, run_local
+from app.video.storage import LocalStorage
 
 CHROMA = "format=yuv444p,chromakey=0x00ff00:0.24:0.09,format=yuva444p"
+
+
+def original_source(ref, storage, cache):
+    """Prefer a prepared local copy of the pinned bytes when one is available."""
+    if cache is not None:
+        try:
+            return cache.read(ref.sha256)
+        except DomainError as error:
+            if error.code != "MEDIA_FILE_MISSING":
+                raise
+    return storage.read(ref.key)
 
 
 def stage_v2(plan, storage, directory, settings):
     """Read exact originals and prepare a private render bundle within a byte budget."""
     refs = {layer.file.key: layer.file for layer in (*plan.visual_layers, *plan.audio_layers)}
     paths, remaining = {}, settings.creative_engine_max_staged_bytes
+    cache_path = settings.creative_engine_original_cache_path
+    cache = LocalStorage(cache_path) if cache_path is not None else None
     for index, (key, ref) in enumerate(refs.items()):
         path = directory.parent / f"original-{index}.{ref.extension}"
-        with storage.read(key) as source, path.open("wb") as target:
+        with original_source(ref, storage, cache) as source, path.open("wb") as target:
             while chunk := source.read(1024 * 1024):
                 remaining -= len(chunk)
                 if remaining < 0:

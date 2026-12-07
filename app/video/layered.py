@@ -11,6 +11,7 @@ from app.creative.engine.models import CreativePlanMedia, CreativePlanRevision, 
 from app.creative.engine.retrieval import check_live
 from app.creative.engine.schemas import Format, Plan, Range
 from app.creative.engine.validation import end_frame, start_frame, validate_plan
+from app.creative.schemas import MIN_VIDEO_SECONDS
 from app.creative.service import require
 from app.errors import DomainError
 from app.media_library.intake import digest_json
@@ -72,7 +73,7 @@ class VideoPlanV2(Schema):
     width: Literal[1080] = 1080
     height: Literal[1920] = 1920
     fps: Literal[30] = 30
-    duration_frames: int = Field(ge=150, le=1800)
+    duration_frames: int = Field(ge=30 * MIN_VIDEO_SECONDS, le=1800)
     visual_layers: list[VisualLayer] = Field(min_length=1, max_length=2)
     audio_layers: list[AudioLayer] = Field(max_length=3)
     captions: list[TextCue] = Field(min_length=1, max_length=5)

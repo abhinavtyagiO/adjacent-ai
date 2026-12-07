@@ -2,12 +2,19 @@
 
 import re
 
+from app.creative.engine.schemas import QualityAssessment
 from app.creative.research import is_grounded_positioning
 from app.creative.validation import AUDIENCE_SAFETY, SAFETY_ASSURANCE, normalized
 from app.errors import DomainError
 from app.video.captions import minimum_frames
 
 FPS = 30
+FORMAT_BY_ROLES = {
+    frozenset({"PICTURE"}): "FULL_FRAME_REACTION",
+    frozenset({"BACKGROUND", "PICTURE"}): "FULL_FRAME_REACTION",
+    frozenset({"BACKGROUND", "FOREGROUND"}): "KEYED_REACTION",
+    frozenset({"BACKGROUND"}): "TEXT_OVER_BACKGROUND",
+}
 
 
 def start_frame(ms):
@@ -16,6 +23,65 @@ def start_frame(ms):
 
 def end_frame(ms):
     return (ms * FPS + 999) // 1000
+
+
+def duration_bounds(research):
+    """Retain exact timing for saved plans created before duration policies."""
+    policy = research.get("duration_policy")
+    if policy:
+        return policy["min_ms"], policy["max_ms"]
+    duration = research["brief"]["duration_seconds"] * 1000
+    return duration, duration
+
+
+def layer_format(plan):
+    roles = {slot.role for slot in plan.slots}
+    if len(roles) == len(plan.slots):
+        return FORMAT_BY_ROLES.get(frozenset(roles - {"MUSIC"}))
+    return None
+
+
+def proof_scope(item):
+    """Label facts usable as proof and keep audience context separate."""
+    if item["kind"] not in {
+        "VERIFIED_SOURCE_OBSERVATION",
+        "USER_ASSERTION",
+        "EXTRACTED_PROVISIONAL",
+    }:
+        return "CONTEXT"
+    if item.get("offering_key"):
+        return "OFFERING" if item["capability"] else "CONTEXT"
+    if item["path"].startswith("/offerings/"):
+        return "CONTEXT"
+    return "BRAND" if item["capability"] or is_grounded_positioning(item) else "CONTEXT"
+
+
+def has_static_padding(plan, catalogue):
+    """Allow reading time and a small pause during each uninterrupted still."""
+    captions = [beat for beat in plan.beats if beat.caption and beat.caption_time]
+    movement = sorted(
+        (slot.output.start_ms, slot.output.end_ms)
+        for slot in plan.slots
+        if slot.role != "MUSIC" and catalogue.get(slot.ref, {}).get("media_type") == "VIDEO"
+    )
+    end = 0
+    for next_start, next_end in [*movement, (plan.duration_ms, plan.duration_ms)]:
+        if next_start > end:
+            reading_time = sum(
+                min(
+                    max(
+                        0,
+                        min(next_start, beat.caption_time.end_ms)
+                        - max(end, beat.caption_time.start_ms),
+                    ),
+                    (1000 * minimum_frames(beat.caption) + FPS - 1) // FPS + 250,
+                )
+                for beat in captions
+            )
+            if next_start - end > reading_time + 1000:
+                return True
+        end = max(end, next_end)
+    return False
 
 
 def validate_plan(plan, research, catalogue):
@@ -51,17 +117,19 @@ def validate_plan(plan, research, catalogue):
         block("OFFERING_MISMATCH")
     if brief.get("cta") and normalized(plan.cta or "") != normalized(brief["cta"]):
         block("CTA_MISMATCH")
-    if plan.duration_ms != brief["duration_seconds"] * 1000:
+    shortest, longest = duration_bounds(research)
+    if not shortest <= plan.duration_ms <= longest:
         block("DURATION_MISMATCH")
 
     def supports(item):
+        scope = proof_scope(item)
         if plan.offering_key:
-            return item["capability"] and (
+            return scope == "OFFERING" and (
                 item.get("offering_key") == plan.offering_key
                 or brief["promotion_scope"] == "FAMILY"
                 and item.get("family_key") == plan.offering_key
             )
-        return item["capability"] or is_grounded_positioning(item)
+        return scope == "BRAND" or scope == "OFFERING" and "duration_policy" not in research
 
     support = [item for item in evidence if supports(item)]
     if not support:
@@ -112,12 +180,7 @@ def validate_plan(plan, research, catalogue):
 
     slots = {slot.role: slot for slot in plan.slots}
     roles = set(slots) - {"MUSIC"}
-    expected = {
-        "FULL_FRAME_REACTION": [{"PICTURE"}, {"BACKGROUND", "PICTURE"}],
-        "KEYED_REACTION": [{"BACKGROUND", "FOREGROUND"}],
-        "TEXT_OVER_BACKGROUND": [{"BACKGROUND"}],
-    }
-    if len(slots) != len(plan.slots) or roles not in expected[plan.format]:
+    if layer_format(plan) != plan.format:
         block("FORMAT_ROLES")
     if len({slot.ref for slot in plan.slots}) != len(plan.slots):
         block("DUPLICATE_MEDIA")
@@ -236,8 +299,29 @@ def validate_plan(plan, research, catalogue):
                 anchored.add(slot.role)
     if roles.intersection({"FOREGROUND", "PICTURE"}) - anchored:
         block("REACTION_ANCHOR_REQUIRED")
-    if not any(beat.role == "PAYOFF" for beat in plan.beats):
+    payoffs = [beat for beat in plan.beats if beat.role == "PAYOFF"]
+    if not payoffs:
         block("PAYOFF_BEAT_REQUIRED")
+    if "duration_policy" in research:
+        opening = plan.beats[0]
+        if (
+            opening.role != "HOOK"
+            or opening.output.start_ms != 0
+            or not opening.caption_time
+            or opening.caption_time.start_ms > 500
+        ):
+            block("OPENING_HOOK_LATE")
+        if payoffs:
+            last = payoffs[-1]
+            payoff_end = (
+                max(last.caption_time.end_ms, last.anchor_output_ms or 0)
+                if last.caption_time
+                else last.output.end_ms
+            )
+            if plan.duration_ms - payoff_end > 1000:
+                block("DEAD_TIME_AFTER_PAYOFF")
+        if has_static_padding(plan, catalogue):
+            block("STATIC_PADDING")
     return [{"code": code, "severity": severity} for code, severity in sorted(flags.items())]
 
 
@@ -268,12 +352,20 @@ def decide(plan, assessment, flags):
         if any(s.role == "BACKGROUND" for s in plan.slots)
         else assessment.background_fit == "NOT_APPLICABLE"
     )
+    weak_story = isinstance(assessment, QualityAssessment) and "WEAK" in (
+        assessment.opening_second,
+        assessment.hook_media_alignment,
+        assessment.pacing,
+        assessment.storytelling,
+        assessment.payoff_fit,
+    )
     if (
         assessment.decision == "REJECT"
         or assessment.purpose_fit == "WEAK"
         or assessment.copy_grounding == "UNSUPPORTED"
         or assessment.media_fit == "WEAK"
         or assessment.timing == "WEAK"
+        or weak_story
         or not background
     ):
         return "REJECTED"

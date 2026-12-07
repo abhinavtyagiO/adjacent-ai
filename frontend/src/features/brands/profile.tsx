@@ -111,7 +111,7 @@ function ProfileBody({brand, profile, reload}: {brand: BrandRecord; profile: Pro
           defaults?.target_channels?.[0], defaults?.target_regions?.[0], defaults?.content_language,
         ].filter(Boolean).join(' · ') || 'No preference saved'}</dd></div>
         <div><dt>Video format</dt><dd>Portrait (9:16) · {defaults?.video_duration_seconds
-          ? `${defaults.video_duration_seconds} seconds` : 'Workspace default length'}</dd></div>
+          ? `${defaults.video_duration_seconds} seconds preferred` : 'Length chosen for the idea'}</dd></div>
         {defaults?.preferred_cta && <div><dt>Call to action</dt><dd>{defaults.preferred_cta}</dd></div>}
       </dl>
       <Button variant="outline" onClick={() => setPanel('defaults')}>Edit marketing defaults</Button>

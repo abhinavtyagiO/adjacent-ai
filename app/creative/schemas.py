@@ -11,6 +11,7 @@ from app.schemas import Schema
 
 # Bump when the required generator or evaluator output changes.
 CREATIVE_SCHEMA_VERSION = 2
+MIN_VIDEO_SECONDS = 3
 
 Short = Annotated[str, Field(min_length=1, max_length=200)]
 Text = Annotated[str, Field(min_length=1, max_length=700)]
@@ -36,7 +37,7 @@ class ResearchTarget(Schema):
         default_factory=list, max_length=5
     )
     aspect_ratio: Literal["9:16"] = "9:16"
-    duration_seconds: int = Field(15, ge=5, le=60)
+    duration_seconds: int = Field(15, ge=MIN_VIDEO_SECONDS, le=60)
 
     @field_validator("destination_url")
     @classmethod
