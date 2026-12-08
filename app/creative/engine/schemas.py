@@ -152,12 +152,16 @@ class EvaluationResult(LegacyEvaluationResult):
     assessments: list[QualityAssessment] = Field(max_length=8)
 
 
+class ScoredAssessment(QualityAssessment):
+    scores: CreativeScores
+
+
 class RefinementResult(Schema):
     """Compare one concrete revision to a validated baseline, then judge the exact revision."""
 
     decision: Literal["IMPROVED", "NO_IMPROVEMENT"]
     revision: Plan | None
-    final_assessment: QualityAssessment | None
+    final_assessment: ScoredAssessment | None
     reason: Text
 
     @model_validator(mode="after")

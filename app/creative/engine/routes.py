@@ -257,7 +257,14 @@ def get_run(run_id: UUID, session: DB):
         "diagnostics": {
             k: v
             for k, v in run.diagnostics.items()
-            if k not in {"planner_payload", "recovery_payload", "refinement_payload"}
+            if k
+            not in {
+                "planner_payload",
+                "recovery_payload",
+                "refinement_payload",
+                "evaluator_payload",
+                "stage_contracts",
+            }
         },
     }
 

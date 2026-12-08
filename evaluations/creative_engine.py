@@ -4,13 +4,14 @@ import argparse
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select
 
 from app.config import get_settings
-from app.creative.engine.inference import planner_payload, reservation
+from app.creative.engine.inference import planner_payload, recovery_payload, reservation
 from app.creative.engine.models import CreativeRun, CreativeRunCall
 from app.creative.engine.retrieval import catalog, check_live
 from app.creative.engine.routes import get_run
@@ -99,6 +100,12 @@ def replay(session, settings, run_id):
     items, coverage = catalog(session, run, settings)
     payload = planner_payload(run, items, settings)
     coverage["included"] = list(payload["media"])
+    coverage["detailed_observations"] = sum(
+        bool(row.get("observations")) for row in payload["media"].values()
+    )
+    coverage["distinct_moment_clips"] = len(
+        {items[alias]["file"]["sha256"] for alias in payload["media"] if alias.startswith("m")}
+    )
     coverage["omitted_by_context"] = len(items) - len(payload["media"])
     coverage["media_fields"] = {
         field: sum(bool(media.get(field)) for media in payload["media"].values())
@@ -113,6 +120,20 @@ def replay(session, settings, run_id):
             "speech",
         )
     }
+    if run.inputs.get("requests", 0) == 3 and run.inputs.get("third_call") != "REFINEMENT":
+        preview = SimpleNamespace(
+            inputs=run.inputs,
+            research=run.research,
+            catalogue=items,
+            diagnostics={"planner_payload": payload},
+        )
+        diagnostics = run.diagnostics.get("planner_attempts", {}).get("PLANNER", {})
+        alternate = recovery_payload(preview, diagnostics, settings)
+        coverage["recovery_new_moments"] = [
+            alias
+            for alias in alternate["media"]
+            if alias.startswith("m") and alias not in payload["media"]
+        ]
     return {
         "run_id": run.id,
         "model": run.inputs["model"],
@@ -135,7 +156,11 @@ def export(session, settings, run_id, output):
     report = get_run(run_id, session)
     report["research"] = run.research
     report["candidate_catalogue"] = {
-        key: {k: v for k, v in item.items() if k not in {"file", "speech", "grant_digest"}}
+        key: {
+            k: v
+            for k, v in item.items()
+            if k not in {"file", "speech", "speech_boundaries", "audiovisual", "grant_digest"}
+        }
         for key, item in (run.catalogue or {}).items()
     }
     report["stage_results"] = [
@@ -147,10 +172,23 @@ def export(session, settings, run_id, output):
         )
     ]
     if run.inputs.get("third_call") == "REFINEMENT":
-        for entry in (run.catalogue or {}).values():
-            check_live(session, run, entry, transfer=True)
+        offered = set().union(
+            *(
+                (run.diagnostics.get(name) or {}).get("media", {})
+                for name in ("planner_payload", "evaluator_payload", "refinement_payload")
+            )
+        )
+        for alias in sorted(offered):
+            check_live(session, run, run.catalogue[alias], transfer=True)
+        report["candidate_catalogue"] = {
+            alias: record
+            for alias, record in report["candidate_catalogue"].items()
+            if alias in offered
+        }
         report["planner_input"] = run.diagnostics.get("planner_payload")
+        report["evaluator_input"] = run.diagnostics.get("evaluator_payload")
         report["refinement_input"] = run.diagnostics.get("refinement_payload")
+        report["stage_contracts"] = run.diagnostics.get("stage_contracts", {})
         control = run.diagnostics.get("refinement", {})
         report["controlled_comparison"] = {
             "brand_revision": run.brand_revision,
@@ -165,6 +203,23 @@ def export(session, settings, run_id, output):
         job = require(session, RenderJob, render["id"])
         spec = require(session, VideoSpec, job.spec_id)
         render["plan_id"], render["plan_revision"] = spec.plan_id, spec.plan_revision
+        if "controlled_comparison" in report:
+            candidate = next(
+                (
+                    plan["candidate_key"]
+                    for plan in report["plans"]
+                    if plan["plan_id"] == spec.plan_id and plan["revision"] == spec.plan_revision
+                ),
+                None,
+            )
+            arms = report["controlled_comparison"]["decision"]
+            render["comparison_arm"] = (
+                "B"
+                if candidate and candidate == arms.get("revised_candidate")
+                else "A"
+                if candidate and candidate == arms.get("baseline_candidate")
+                else None
+            )
         artifact = session.get(VideoArtifact, job.id)
         if artifact is None:
             continue

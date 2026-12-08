@@ -21,7 +21,10 @@ brand evidence, then find action or a reaction that makes the message land. MEDI
 visible change, expression or compelling timing in an offered moment. Work backward to a precise
 everyday situation the audience would recognize and that the brand has a reason to talk about.
 A visible reaction can deliver the punchline, contrast or metaphor without depicting the action in
-the caption. Explain the link using real frames. Use uncertainty and unsuitable contexts. Never
+the caption. Compare opening and later observations to find a specific change in gaze, gesture,
+framing or interaction. If none is visible, do not invent a turn. Develop the creative reading
+from these cues. Use the separate audiovisual notes only with offered speech and the appropriate
+audio mode. Explain the link using real frames. Use uncertainty and unsuitable contexts. Never
 assert speaker identity, intent, vocal tone, sarcasm in source speech, or an endorsement.
 Humor, frustration, surprise, aspiration and irony in the creative are possible approaches.
 Brand awareness can land through a relatable insight and credible brand association. Do not force
@@ -50,7 +53,8 @@ RECOVERY = (
 This is the authorized alternate planning pass. Read previous_attempt,
 including the rejected premises, formats, aliases and exact blocking details. Do not rephrase the
 same premise over the same reaction. Choose a different audience tension, a visibly different
-moment or a simpler format that addresses the failure. Keep hard campaign constraints unchanged."""
+moment or a simpler format that addresses the failure. Some aliases are newly offered. Use only
+the aliases supplied in this pass. Keep hard campaign constraints unchanged."""
 )
 
 QUALITY_CRITERIA = """
@@ -91,8 +95,9 @@ timing or a sharper payoff. Keep the same brand purpose, audience, objective, of
 constraints. Use only the frozen media and supplied evidence. Apply all production constraints.
 If the revision is materially better, return it with the same plan key, a final assessment of its
 exact copy and footage using the evaluator criteria, and a short reason naming what changed and
-why it improves the result. Use the same 1 to 5 rubric for both versions. If you cannot improve
-a specific quality dimension without a regression, return NO_IMPROVEMENT.
+why it improves the result. Supply all six scores on the same 1 to 5 rubric for both versions.
+A small tradeoff can be worthwhile if the revised hook, footage fit or payoff clearly improves.
+If the revision has no meaningful net improvement, return NO_IMPROVEMENT.
 Never select an unsupported or weak revision. The revision still undergoes backend validation."""
 )
 
@@ -142,23 +147,38 @@ def production_constraints():
     }
 
 
-def prompt_media(row):
+def prompt_media(row, *, compact=False, segment_ids=None):
     """Use a bounded share of each field so long descriptions cannot crowd out fit signals."""
     scalar_limits = {
         "title": 95,
         "action": 240,
+        "end_action": 160,
         "expression": 140,
+        "end_expression": 100,
         "framing": 145,
         "description": 150,
     }
-    lists = {
-        "tags": (4, 48),
-        "uses": (2, 110),
-        "mechanisms": (2, 110),
-        "interpretations": (2, 110),
-        "unsuitable": (2, 110),
-        "uncertainty": (2, 110),
-    }
+    if compact:
+        scalar_limits = {
+            "action": 90,
+            "end_action": 65,
+            "expression": 60,
+            "end_expression": 45,
+            "framing": 45,
+            "description": 85,
+        }
+    lists = (
+        {}
+        if compact
+        else {
+            "tags": (4, 48),
+            "uses": (2, 110),
+            "mechanisms": (2, 110),
+            "interpretations": (2, 110),
+            "unsuitable": (2, 110),
+            "uncertainty": (2, 110),
+        }
+    )
     fields = (
         "media_type",
         "duration_ms",
@@ -169,7 +189,6 @@ def prompt_media(row):
         "frames",
         "dependence",
         "evidence_scope",
-        "speech",
     )
     projected = {field: row[field] for field in fields if field in row}
     projected.update(
@@ -182,7 +201,10 @@ def prompt_media(row):
             if row.get(field)
         }
     )
-    if row.get("observations"):
+    if compact and row.get("observations"):
+        first, last = row["observations"][0], row["observations"][-1]
+        projected["visual_span"] = [first["frame_ids"][0], last["frame_ids"][-1]]
+    if not compact and row.get("observations"):
         observations = row["observations"]
         indexes = sorted({0, len(observations) // 2, len(observations) - 1})
         projected["observations"] = [
@@ -190,13 +212,80 @@ def prompt_media(row):
                 "frames": observations[i]["frame_ids"],
                 "action": observations[i]["action"][:130],
                 "expression": (observations[i].get("expression") or "")[:85],
+                "framing": observations[i]["framing"][:95],
+                "limitations": [note[:90] for note in observations[i].get("limitations", [])[:1]],
             }
             for i in indexes
         ]
-    if row.get("speech"):
-        # Keep exact segment text and timestamps together. Offer only IDs visible to the model.
-        projected["speech"] = row["speech"][:3]
+    speech = {}
+    for line in row.get("speech", []):
+        if not line.get("uncertain") and (
+            (segment_ids is None and len(line["text"]) <= 180)
+            or (segment_ids is not None and line["id"] in segment_ids)
+        ):
+            speech.setdefault(
+                line["id"],
+                {
+                    k: (v[:140] if k == "relation" else v)
+                    for k, v in line.items()
+                    if k != "uncertain" and v is not None and (k != "relation" or not compact)
+                },
+            )
+    if speech:
+        limit = 1 if compact else 3
+        lines = list(speech.values())
+        projected["speech"] = lines[:limit] if segment_ids is None else lines
+    elif projected.get("evidence_scope") == "AUDIOVISUAL":
+        projected["evidence_scope"] = "VISUAL_ONLY"
+        projected["modes"] = [mode for mode in projected["modes"] if mode == "MUTE"]
+    if row.get("audiovisual") and projected.get("speech") and not compact:
+        av = row["audiovisual"]
+        projected["audiovisual"] = {
+            **{key: av[key][:130] for key in ("action", "expression", "framing") if av.get(key)},
+            **{key: [v[:100] for v in av[key][:2]] for key in lists if av.get(key)},
+        }
     return projected
+
+
+def stage_catalogue(catalogue, payload):
+    """Validate choices against stage offers without dropping unoffered speech boundaries."""
+    return {
+        alias: {
+            **catalogue[alias],
+            "modes": media["modes"],
+            "offered_segment_ids": [line["id"] for line in media.get("speech", [])],
+        }
+        for alias, media in payload["media"].items()
+    }
+
+
+def allocate_media(run, payload, catalogue, aliases, char_limit, stage):
+    """Spend context on breadth first and then add detail while the limits permit."""
+    media = payload["media"]
+    detail_chars = min(1600, char_limit // 5)
+    detail_tokens = detail_chars // 3
+    max_stage_tokens = sum(
+        run.inputs[name][int(stage == "EVALUATOR")] for name in ("input_tokens", "output_tokens")
+    )
+    for compact in (True, False):
+        for alias in aliases if compact else list(media):
+            previous = media.get(alias)
+            media[alias] = prompt_media(catalogue[alias], compact=compact)
+            # Budget for evidence after reserving the first usable options.
+            leave_room = compact and len(media) > 2
+            limit = char_limit - detail_chars if leave_room else char_limit
+            budget = max_stage_tokens - detail_tokens if leave_room else max_stage_tokens
+            if len(json.dumps(media)) <= limit:
+                try:
+                    if reservation(run, stage, payload) <= budget:
+                        continue
+                except DomainError:
+                    pass
+            if previous is None:
+                del media[alias]
+            else:
+                media[alias] = previous
+    return payload
 
 
 def planner_payload(run, catalogue, settings):
@@ -216,28 +305,52 @@ def planner_payload(run, catalogue, settings):
     }
     if previous := run.inputs.get("previous_direction"):
         payload["previous_direction"] = previous
-    aliases = list(catalogue)
-    priority = [next((key for key in aliases if key.startswith(prefix)), None) for prefix in "bma"]
-    if priority[0] is None:
-        priority[1] = next(
-            (key for key in aliases if key.startswith("m") and not catalogue[key]["keyable"]),
-            priority[1],
+    aliases = [key for key, row in catalogue.items() if not row.get("recovery_only")]
+    return allocate_media(
+        run,
+        payload,
+        catalogue,
+        priority_aliases(catalogue, aliases),
+        settings.creative_engine_catalogue_chars,
+        "PLANNER",
+    )
+
+
+def priority_aliases(catalogue, aliases):
+    # Reserve a background and an executable reaction when the context is tight.
+    background = next((key for key in aliases if key.startswith("b")), None)
+    full = next(
+        (key for key in aliases if key.startswith("m") and not catalogue[key]["keyable"]),
+        None,
+    )
+    keyed = next(
+        (key for key in aliases if key.startswith("m") and catalogue[key]["keyable"]),
+        None,
+    )
+    return list(
+        dict.fromkeys(
+            [
+                *(key for key in (background, full, keyed if background else None) if key),
+                *aliases,
+            ]
         )
-    for alias in dict.fromkeys([*(key for key in priority if key), *aliases]):
-        media[alias] = prompt_media(catalogue[alias])
-        if len(json.dumps(media)) <= settings.creative_engine_catalogue_chars:
-            try:
-                reservation(run, "PLANNER", payload)
-                continue
-            except DomainError:
-                pass
-        del media[alias]
-    return payload
+    )
 
 
-def recovery_payload(payload, previous_attempt):
-    """Reuse the exact offered evidence and show how the saved treatments failed."""
-    return {**payload, "previous_attempt": previous_attempt}
+def recovery_payload(run, previous_attempt, settings):
+    """Prioritize frozen options that the first planner never saw."""
+    original = run.diagnostics["planner_payload"]
+    catalogue = run.catalogue
+    aliases = [key for key in catalogue if key not in original["media"]]
+    aliases += list(original["media"])
+    return allocate_media(
+        run,
+        {**original, "media": {}, "previous_attempt": previous_attempt},
+        catalogue,
+        priority_aliases(catalogue, aliases),
+        settings.creative_engine_catalogue_chars,
+        "RECOVERY",
+    )
 
 
 def evaluation_payload(run, plans, flags, catalogue):
@@ -247,6 +360,10 @@ def evaluation_payload(run, plans, flags, catalogue):
         for plan in plans
         for key in [*plan.evidence_ids, *(key for c in plan.claims for key in c.evidence_ids)]
     }
+    refs = {}
+    for plan in plans:
+        for slot in plan.slots:
+            refs.setdefault(slot.ref, set()).update(slot.segment_ids)
     return {
         "schema_version": 2,
         "entry_point": run.entry_point,
@@ -264,8 +381,7 @@ def evaluation_payload(run, plans, flags, catalogue):
         },
         "plans": [p.model_dump(mode="json") for p in plans],
         "media": {
-            ref: prompt_media(catalogue[ref])
-            for ref in dict.fromkeys(slot.ref for plan in plans for slot in plan.slots)
+            ref: prompt_media(catalogue[ref], segment_ids=ids or None) for ref, ids in refs.items()
         },
         "validation": flags,
     }
@@ -288,6 +404,13 @@ def reservation(run, stage, payload):
 def refinement_payload(run, plan, assessment, flags):
     """Offer the exact baseline with alternative aliases from its frozen planner input."""
     payload = evaluation_payload(run, [plan], {plan.key: flags}, run.catalogue)
+    for ref, summary in run.diagnostics["planner_payload"]["media"].items():
+        if ref in payload["media"]:
+            # Keep any initially offered line available for a different valid trim.
+            speech = {line["id"]: line for line in payload["media"][ref].get("speech", [])}
+            speech.update({line["id"]: line for line in summary.get("speech", [])})
+            if speech:
+                payload["media"][ref]["speech"] = list(speech.values())
     payload["initial_assessment"] = assessment.model_dump(mode="json")
     payload["constraints"] = production_constraints()
     for ref, summary in run.diagnostics["planner_payload"]["media"].items():

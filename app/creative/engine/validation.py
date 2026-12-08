@@ -238,12 +238,16 @@ def validate_plan(plan, research, catalogue):
         elif slot.source or slot.audio != "MUTE":
             block("STILL_MEDIA_RANGE")
         if slot.audio in {"DIALOGUE", "SUBTITLES"}:
-            speech = {line["id"]: line for line in item.get("speech", [])}
+            speech = {
+                line["id"]: line for line in item.get("speech", []) if not line.get("uncertain")
+            }
+            offered = item.get("offered_segment_ids", speech)
             if (
                 not slot.source
                 or not slot.segment_ids
                 or any(
                     key not in speech
+                    or key not in offered
                     or speech[key]["start_ms"] < slot.source.start_ms
                     or speech[key]["end_ms"] > slot.source.end_ms
                     for key in slot.segment_ids
@@ -265,7 +269,7 @@ def validate_plan(plan, research, catalogue):
                 line["start_ms"] < slot.source.end_ms
                 and line["end_ms"] > slot.source.start_ms
                 and (line["start_ms"] < slot.source.start_ms or line["end_ms"] > slot.source.end_ms)
-                for line in item.get("speech", [])
+                for line in (item.get("speech_boundaries") or item.get("speech", []))
             )
         ):
             block("DIALOGUE_CUT")
@@ -368,54 +372,61 @@ def evaluation_map(result, expected):
     return mapping
 
 
+def creative_weaknesses(plan, assessment):
+    """Treat subjective concerns as review signals, counted once per creative dimension."""
+    has_background = any(s.role == "BACKGROUND" for s in plan.slots)
+    weak = set()
+    if assessment.background_fit != ("SUPPORTED" if has_background else "NOT_APPLICABLE"):
+        weak.add("synergy")
+    for name, failed in (
+        ("marketing_value", assessment.purpose_fit == "WEAK"),
+        ("synergy", assessment.media_fit == "WEAK"),
+        ("pacing", assessment.timing == "WEAK"),
+    ):
+        if failed:
+            weak.add(name)
+    if isinstance(assessment, QualityAssessment):
+        for name, value in (
+            ("opening", assessment.opening_second),
+            ("synergy", assessment.hook_media_alignment),
+            ("pacing", assessment.pacing),
+            ("payoff", assessment.payoff_fit),
+            ("story", assessment.storytelling),
+        ):
+            if value == "WEAK":
+                weak.add(name)
+        if assessment.scores:
+            weak.update(name for name, score in assessment.scores.model_dump().items() if score < 3)
+    return weak
+
+
 def decide(plan, assessment, flags):
-    """A positive assessment preserves the exact copy and asset combination it judged."""
-    background = (
-        assessment.background_fit == "SUPPORTED"
-        if any(s.role == "BACKGROUND" for s in plan.slots)
-        else assessment.background_fit == "NOT_APPLICABLE"
-    )
-    weak_story = isinstance(assessment, QualityAssessment) and (
-        "WEAK"
-        in (
-            assessment.opening_second,
-            assessment.hook_media_alignment,
-            assessment.pacing,
-            assessment.storytelling,
-            assessment.payoff_fit,
-        )
-        or assessment.scores is not None
-        and min(assessment.scores.model_dump().values()) < 3
-    )
+    """Preserve hard checks and separate borderline creative from poor fit."""
     if (
-        assessment.decision == "REJECT"
-        or assessment.purpose_fit == "WEAK"
+        any(flag["severity"] == "BLOCK" for flag in flags)
+        or assessment.decision == "REJECT"
         or assessment.copy_grounding == "UNSUPPORTED"
-        or assessment.media_fit == "WEAK"
-        or assessment.timing == "WEAK"
-        or weak_story
-        or not background
     ):
         return "REJECTED"
-    if assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
+    weak = creative_weaknesses(plan, assessment)
+    scores = getattr(assessment, "scores", None)
+    if len(weak) >= 3 or (scores and min(scores.model_dump().values()) == 1):
+        return "REJECTED"
+    if weak or assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
         return "NEEDS_REVIEW"
     return "SELECTED"
 
 
-QUALITY_DIMENSIONS = (
-    "opening_second",
-    "hook_media_alignment",
-    "pacing",
-    "storytelling",
-    "payoff_fit",
-    "purpose_fit",
-    "media_fit",
-    "timing",
-)
+def quality_rank(assessment):
+    """Use the same rubric for picking a baseline and judging improvements."""
+    scores = assessment.scores
+    if scores is None:
+        raise ValueError("All six quality scores are required for comparison")
+    return sum(scores.model_dump().values()) + scores.opening + scores.synergy + scores.payoff
 
 
 def refinement_gain(baseline, revised, initial, final):
-    """Require a real viewer-facing change and preserve every supported quality criterion."""
+    """Require a meaningful net gain and allow one-point creative tradeoffs."""
     if any(
         normalized(getattr(baseline, field) or "") != normalized(getattr(revised, field) or "")
         for field in ("purpose", "objective", "audience", "offering_key", "cta", "audience_origin")
@@ -439,30 +450,19 @@ def refinement_gain(baseline, revised, initial, final):
 
     if visible(baseline) == visible(revised):
         return False
-    before, after = (
-        (getattr(initial, field) for field in QUALITY_DIMENSIONS),
-        (getattr(final, field) for field in QUALITY_DIMENSIONS),
-    )
-    comparisons = list(zip(before, after, strict=True))
-    scores = (
-        list(
-            zip(
-                initial.scores.model_dump().values(),
-                final.scores.model_dump().values(),
-                strict=True,
-            )
-        )
-        if initial.scores is not None and final.scores is not None
-        else []
-    )
+    if initial.scores is None or final.scores is None:
+        return False
+    changes = {
+        key: value - getattr(initial.scores, key)
+        for key, value in final.scores.model_dump().items()
+    }
     grounding = {"UNSUPPORTED": 0, "REVIEW": 1, "SUPPORTED": 2}
     return (
         grounding[final.copy_grounding] >= grounding[initial.copy_grounding]
-        and ("SUPPORTED", "WEAK") not in comparisons
-        and not any(a > b for a, b in scores)
-        and (
-            ("WEAK", "SUPPORTED") in comparisons
-            or grounding[final.copy_grounding] > grounding[initial.copy_grounding]
-            or any(b > a for a, b in scores)
+        and min(changes.values()) >= -1
+        and any(
+            changes[key] > 0 for key in ("opening", "hook", "synergy", "payoff", "marketing_value")
         )
+        and quality_rank(final) > quality_rank(initial)
+        and not (creative_weaknesses(revised, final) - creative_weaknesses(baseline, initial))
     )

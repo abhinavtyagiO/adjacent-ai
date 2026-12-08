@@ -14,7 +14,13 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import Settings, get_settings
-from app.creative.engine.inference import EVALUATOR, prompt_media
+from app.creative.engine.inference import (
+    EVALUATOR,
+    planner_payload,
+    prompt_media,
+    recovery_payload,
+    stage_catalogue,
+)
 from app.creative.engine.models import CreativeRun, CreativeRunCall
 from app.creative.engine.retrieval import diverse_order, moment_choice, permitted_modes
 from app.creative.engine.schemas import (
@@ -43,6 +49,7 @@ from app.video.models import MediaAsset, RenderJob
 from app.video.pixabay import LICENSE, PixabayMediaProvider
 from app.video.process import run_local
 from app.video.worker import RenderWorker
+from evaluations.creative_engine import export
 from tests.test_creative_workflow import campaign, seed
 from tests.test_video import create_clip, rendered_rgb
 
@@ -78,7 +85,7 @@ def test_saved_opal_plan_corrects_format_but_still_rejects_scope_and_padding():
     assert "UNGROUNDED_PAYOFF" in blocks(wrong_direction)
 
 
-def test_evaluator_cannot_select_weak_first_second():
+def test_weak_first_second_requires_review_and_cannot_auto_select():
     assessment = QualityAssessment(
         key="short",
         decision="SELECT",
@@ -95,7 +102,7 @@ def test_evaluator_cannot_select_weak_first_second():
         reason="Starts on an inactive shot.",
         counterevidence=None,
     )
-    assert decide(SimpleNamespace(slots=[]), assessment, []) == "REJECTED"
+    assert decide(SimpleNamespace(slots=[]), assessment, []) == "NEEDS_REVIEW"
 
 
 def test_stock_background_stays_within_brand_and_recorded_permissions():
@@ -239,7 +246,7 @@ def clip_with_subject(path):
     return path
 
 
-def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
+def add_moment(factory, asset_id, *, keyed=False, dialogue=False, extra_speech=()):
     with factory.begin() as session:
         asset = session.get(MediaAsset, asset_id)
         framing = "green screen foreground" if keyed else "portrait desk scene"
@@ -276,7 +283,10 @@ def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
             transcript = MachineTranscript(
                 library_id=asset.library_id,
                 cache_key=asset.content_hash,
-                payload={"audio": {"index": 1, "offset_ms": 450}, "segments": [speech]},
+                payload={
+                    "audio": {"index": 1, "offset_ms": 450},
+                    "segments": [speech, *extra_speech],
+                },
             )
             session.add(transcript)
             session.flush()
@@ -300,7 +310,7 @@ def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
                 revision=1,
                 key="m1",
                 origin="MODEL",
-                dialogue_evidence=[speech] if dialogue else [],
+                dialogue_evidence=[speech, *extra_speech] if dialogue else [],
                 search_text="student study desk look up",
                 payload={
                     "start_ms": 500,
@@ -508,7 +518,7 @@ async def test_onboarding_evaluates_distinct_alternatives_after_a_rejected_draft
     assert [p["decision"]["state"] for p in run["plans"]] == [
         "REJECTED",
         "NEEDS_REVIEW",
-        "REJECTED",
+        "NEEDS_REVIEW",
     ]
     assert [call["stage"] for call in run["calls"]] == ["PLANNER", "EVALUATOR"]
     assert len(run["renders"]) == 1
@@ -727,7 +737,7 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     assert run["outcome"] == "NEEDS_REVIEW", run["plans"][0]["decision"]
     assert len(transport.calls) == 2
     assert transport.calls[0]["media"]["m1"]["dependence"] == "UNKNOWN"
-    assert transport.calls[0]["media"]["m1"]["speech"] == []
+    assert not transport.calls[0]["media"]["m1"].get("speech")
     assert run["diagnostics"]["retrieval"]["eligible_moments"] == 1
     assert len(run["renders"]) == 1
     assert RenderWorker(factory, settings, TestPictureRenderer()).process_once()
@@ -1122,8 +1132,8 @@ def test_replay_saved_opal_caption_and_layer_failures():
 @pytest.mark.parametrize(
     ("audio_state", "grant", "scope", "interpretation"),
     [
-        ("DIALOGUE", False, "VISUAL_ONLY", "Surprise or sudden realization"),
-        ("UNCERTAIN_SPEECH", True, "VISUAL_ONLY", "Surprise or sudden realization"),
+        ("DIALOGUE", False, "VISUAL_ONLY", None),
+        ("UNCERTAIN_SPEECH", True, "VISUAL_ONLY", None),
         ("DIALOGUE_WITHHELD", False, "VISUAL_ONLY", "A saved visual reading"),
         ("DIALOGUE", True, "AUDIOVISUAL", "An authorized combined reading"),
     ],
@@ -1135,15 +1145,22 @@ def test_moment_projection_respects_dialogue_and_retains_visual_story(
     visual = SimpleNamespace(
         library_id=lib,
         source_hash="source",
-        frames=[{"id": "f001", "at_ms": 400}],
+        frames=[{"id": "f001", "at_ms": 400}, {"id": "f002", "at_ms": 1900}],
         observations=[
+            {
+                "frame_ids": ["f002"],
+                "action": "A hand enters and slowly pulls a chair out of frame",
+                "expression": "Expression stays still",
+                "framing": "Wide shot with space at the top",
+                "limitations": [],
+            },
             {
                 "frame_ids": ["f001"],
                 "action": "The cat turns toward the camera",
                 "expression": "Eyes widen",
                 "framing": "Close portrait",
                 "limitations": ["Cut obscures the next action"],
-            }
+            },
         ],
     )
     asset = SimpleNamespace(
@@ -1173,7 +1190,7 @@ def test_moment_projection_respects_dialogue_and_retains_visual_story(
         origin="MODEL",
         dialogue_evidence=[speech],
         payload={
-            "frame_ids": ["f001"],
+            "frame_ids": ["f001", "f002"],
             "audio_dependence": "HELPFUL",
             "start_ms": 0,
             "end_ms": 3000,
@@ -1204,10 +1221,17 @@ def test_moment_projection_respects_dialogue_and_retains_visual_story(
     row = moment_choice(session, job, card, asset, item)
     result = prompt_media(row)
     assert result["evidence_scope"] == scope
-    assert result["interpretations"] == [interpretation]
-    assert result["mechanisms"] and result["unsuitable"] and result["uncertainty"]
-    assert result["frames"] == {"f001": 400}
-    assert result["observations"][0]["frames"] == ["f001"]
+    if scope == "AUDIOVISUAL":
+        assert result["audiovisual"]["interpretations"] == [interpretation]
+        assert "interpretations" not in result
+    elif interpretation:
+        assert result["interpretations"] == [interpretation]
+    else:
+        assert "interpretations" not in result and "mechanisms" not in result
+        assert result["end_action"] == "A hand enters and slowly pulls a chair out of frame"
+    assert result["frames"] == {"f001": 400, "f002": 1900}
+    assert [entry["frames"] for entry in result["observations"]] == [["f001"], ["f002"]]
+    assert result["observations"][1]["framing"] == "Wide shot with space at the top"
     assert "WITHHELD_TEXT" not in str(result)
     if scope == "VISUAL_ONLY":
         assert not result.get("speech") and row["modes"] == ["MUTE"]
@@ -1243,7 +1267,21 @@ def test_diversity_prefers_untapped_reaction_and_clip():
 
 
 @pytest.mark.parametrize(
-    "mode", ["improved", "scored", "invalid", "unchanged", "no_baseline", "unavailable"]
+    "mode",
+    [
+        "improved",
+        "scored",
+        "invalid",
+        "unchanged",
+        "no_baseline",
+        "unavailable",
+        "missing_initial_scores",
+        "missing_final_scores",
+        "strongest",
+        "unexpected",
+        "save_failed",
+        "tradeoff",
+    ],
 )
 async def test_paired_refinement_reuses_baseline_and_keeps_validation(
     engine, factory, tmp_path, monkeypatch, mode
@@ -1263,6 +1301,15 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
             payload, schema = args[:2]
             if schema is RefinementResult:
                 self.calls.append(payload)
+                with factory() as session:
+                    # The evaluation is committed before the optional provider call.
+                    saved = session.scalar(select(CreativeRun))
+                    assert saved.status == "RUNNING"
+                    assert (
+                        session.get(CreativeRunCall, (saved.id, "EVALUATOR")).state == "SUCCEEDED"
+                    )
+                if mode == "unexpected":
+                    raise RuntimeError("Simulated unexpected provider failure")
                 if mode == "unavailable":
                     raise DomainError("PROVIDER_TIMEOUT", "Simulated refinement failure")
                 revision = deepcopy(payload["plans"][0])
@@ -1276,8 +1323,11 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
                     "opening_second": "SUPPORTED",
                     "decision": "SELECT",
                 }
-                if mode == "scored":
-                    after["scores"] = {**after["scores"], "hook": 4}
+                after["scores"] = {**after["scores"], "hook": 4, "opening": 4}
+                if mode == "tradeoff":
+                    after["scores"]["pacing"] = 3
+                if mode == "missing_final_scores":
+                    del after["scores"]
                 return {
                     "decision": "IMPROVED",
                     "revision": revision,
@@ -1285,15 +1335,26 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
                     "reason": "The new hook makes the look feel like a specific realization.",
                 }
             result = await super().request_structured(*args)
-            if schema is PlannerResult and mode == "no_baseline":
-                result["plans"][0]["slots"][0]["ref"] = "m999"
-            if schema is EvaluationResult:
-                if mode in {"scored", "unavailable"}:
-                    result["assessments"][0]["scores"] = dict.fromkeys(
+            if schema is PlannerResult:
+                if mode == "no_baseline":
+                    result["plans"][0]["slots"][0]["ref"] = "m999"
+                if mode == "strongest":
+                    second = deepcopy(result["plans"][0])
+                    second.update(key="stronger", hook="When the last bus leaves")
+                    second["beats"][0]["caption"] = second["hook"]
+                    result["plans"].append(second)
+            if schema is EvaluationResult and mode != "missing_initial_scores":
+                for i, assessment in enumerate(result["assessments"]):
+                    assessment["scores"] = dict.fromkeys(
                         ("opening", "hook", "synergy", "pacing", "payoff", "marketing_value"), 3
                     )
-                else:
-                    result["assessments"][0]["opening_second"] = "WEAK"
+                    if i == 1:
+                        assessment["scores"]["synergy"] = 5
+                    if mode == "tradeoff":
+                        assessment["scores"]["pacing"] = 4
+                    if mode == "improved":
+                        assessment["opening_second"] = "WEAK"
+                        assessment["scores"]["opening"] = 2
             return result
 
     response = client.post(
@@ -1308,7 +1369,14 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
     )
     assert response.status_code == 202, response.text
     provider = PairedProvider(settings)
-    await RunWorker(factory, settings, provider).process_once()
+    worker = RunWorker(factory, settings, provider)
+    if mode == "save_failed":
+
+        def fail_save(*args):
+            raise RuntimeError("Simulated failure while saving the revision")
+
+        monkeypatch.setattr(worker, "record_refinement", fail_save)
+    await worker.process_once()
     run = client.get(response.json()["poll_url"]).json()
     status = {
         "improved": "IMPROVED",
@@ -1317,23 +1385,161 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
         "unchanged": "NO_IMPROVEMENT",
         "no_baseline": "INCONCLUSIVE_NO_VALID_BASELINE",
         "unavailable": "UNAVAILABLE",
+        "unexpected": "UNAVAILABLE",
+        "save_failed": "UNAVAILABLE",
+        "missing_initial_scores": "INCONCLUSIVE_MISSING_SCORES",
+        "missing_final_scores": "UNAVAILABLE",
+        "strongest": "IMPROVED",
+        "tradeoff": "IMPROVED",
     }
-    assert run["diagnostics"]["refinement"]["status"] == status[mode]
-    assert [call["stage"] for call in run["calls"]] == (
-        ["PLANNER"] if mode == "no_baseline" else ["PLANNER", "EVALUATOR", "REFINEMENT"]
-    )
+    assert run["diagnostics"]["refinement"]["status"] == status[mode], run
+    stages = ["PLANNER", "EVALUATOR", "REFINEMENT"]
+    expected_count = {"no_baseline": 1, "missing_initial_scores": 2}.get(mode, 3)
+    assert [call["stage"] for call in run["calls"]] == stages[:expected_count]
+    if mode == "unexpected":
+        assert run["calls"][2]["state"] == "UNKNOWN"
+    if mode == "missing_final_scores":
+        assert run["calls"][2]["error_code"] == "ENGINE_MODEL_OUTPUT_INVALID"
+    if expected_count >= 2:
+        assert run["plans"][0]["decision"]["evaluation"]["key"] == "look"
     assert run["plans"][0]["payload"]["plan"]["hook"] == "When you finally notice"
-    if mode != "no_baseline":
-        assert provider.calls[2]["plans"][0] == provider.calls[1]["plans"][0]
+    if expected_count == 3:
+        chosen = 1 if mode == "strongest" else 0
+        assert provider.calls[2]["plans"][0] == provider.calls[1]["plans"][chosen]
         assert provider.calls[2]["initial_assessment"]["opening_second"] == (
-            "SUPPORTED" if mode in {"scored", "unavailable"} else "WEAK"
+            "WEAK" if mode == "improved" else "SUPPORTED"
         )
         assert "One slot per role" in provider.calls[0]["constraints"]["layer_rules"]
         assert "ceil(30 * max" in provider.calls[0]["constraints"]["caption_frames"]
-        assert provider.calls[1]["media"]["m1"]["mechanisms"] == ["timed reveal"]
-    assert len(run["renders"]) == {"scored": 2, "improved": 1, "unavailable": 1}.get(mode, 0)
-    if mode in {"scored", "improved"}:
-        baseline, revision = run["plans"]
-        assert (baseline["decision"]["state"] == "REJECTED") == (mode == "improved")
+    if expected_count >= 2:
+        assert provider.calls[1]["media"]["m1"].get("observations")
+    assert len(run["renders"]) == {
+        "scored": 2,
+        "improved": 1,
+        "strongest": 2,
+        "tradeoff": 2,
+        "no_baseline": 0,
+    }.get(mode, 1)
+    if mode in {"scored", "improved", "tradeoff", "strongest"}:
+        revision = run["plans"][-1]
         assert revision["decision"]["state"] in {"SELECTED", "NEEDS_REVIEW"}
         assert revision["decision"]["evaluation"]["opening_second"] == "SUPPORTED"
+    if mode == "strongest":
+        assert run["diagnostics"]["refinement"]["baseline_candidate"] == "2"
+        assert run["plans"][1]["decision"]["creative_weaknesses"] == []
+        target = tmp_path / "comparison-export"
+        with factory() as session:
+            export(session, settings, UUID(response.json()["id"]), target)
+        report = json.loads((target / "report.json").read_text())
+        assert report["planner_input"] == provider.calls[0]
+        assert report["evaluator_input"] == provider.calls[1]
+        assert report["refinement_input"] == provider.calls[2]
+        assert set(report["stage_contracts"]) == {"PLANNER", "EVALUATOR", "REFINEMENT"}
+        arms = {entry["comparison_arm"]: entry["plan_id"] for entry in report["renders"]}
+        assert arms == {"A": run["plans"][1]["plan_id"], "B": run["plans"][2]["plan_id"]}
+
+
+def test_fourth_unoffered_speech_segment_still_blocks_a_cut():
+    saved = json.loads((Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text())
+    raw = next(plan for plan in saved["plans"] if plan["key"] == "focus-time")
+    foreground = next(slot for slot in raw["slots"] if slot["role"] == "FOREGROUND")
+    foreground.update(audio="DIALOGUE", segment_ids=[1])
+    item = saved["catalogue"][foreground["ref"]]
+    item["modes"].append("DIALOGUE")
+    item["speech"] = [
+        {"id": i, "start_ms": start, "end_ms": end, "text": "Hi"}
+        for i, (start, end) in enumerate([(0, 1500), (1500, 3000), (3100, 4700), (6500, 7500)], 1)
+    ]
+    wire = {"media": {alias: prompt_media(row) for alias, row in saved["catalogue"].items()}}
+    catalogue = stage_catalogue(saved["catalogue"], wire)
+    assert catalogue[foreground["ref"]]["offered_segment_ids"] == [1, 2, 3]
+    assert len(catalogue[foreground["ref"]]["speech"]) == 4
+
+    def flags():
+        return {
+            flag["code"]
+            for flag in validate_plan(Plan.model_validate(raw), saved["research"], catalogue)
+        }
+
+    assert "DIALOGUE_CUT" in flags()
+    foreground["segment_ids"] = [4]
+    assert {"DIALOGUE_CUT", "DIALOGUE_EVIDENCE_INVALID"} <= flags()
+
+
+def test_compact_catalogue_preserves_breadth_and_recovery_can_rotate():
+    run = SimpleNamespace(
+        entry_point="ONBOARDING",
+        inputs={
+            "intended_use": "PRIVATE_DRAFT",
+            "input_tokens": [12000, 10000],
+            "output_tokens": [3000, 2000],
+        },
+        research={"items": [], "duration_policy": {"mode": "FLEXIBLE"}},
+    )
+    settings = Settings(_env_file=None, creative_engine_catalogue_chars=3600)
+    clip = {
+        "action": "Hands set a book down beside a cup",
+        "end_action": "A notebook falls onto the floor",
+        "media_type": "VIDEO",
+        "range": [0, 4200],
+        "duration_ms": 4200,
+        "frames": {"f001": 1000, "f002": 2000},
+        "keyable": False,
+        "modes": ["MUTE"],
+    }
+    run.catalogue = {
+        f"m{i}": {
+            **clip,
+            "recovery_only": i > 10,
+            "observations": [
+                {
+                    "frame_ids": [f"f{j:03}"],
+                    "action": "A person crosses the room " * 12,
+                    "expression": "A steady gaze " * 12,
+                    "framing": "Portrait " * 12,
+                }
+                for j in range(1, 3)
+            ],
+        }
+        for i in range(1, 13)
+    }
+    payload = planner_payload(run, run.catalogue, settings)
+    assert len(payload["media"]) >= 8
+    assert any("observations" in row for row in payload["media"].values())
+    assert "m11" not in payload["media"]
+    run.diagnostics = {"planner_payload": payload}
+    alternate = recovery_payload(run, {"blocking_codes": ["CAPTION_TOO_FAST"]}, settings)
+    assert {"m11", "m12"} <= set(alternate["media"]) - payload["media"].keys()
+
+
+async def test_worker_keeps_unoffered_dialogue_for_trim_validation(engine, factory, tmp_path):
+    client, settings = engine
+    brand, _ = seed(factory)
+    setup = campaign(client, brand)
+    reaction = ingest(
+        factory,
+        settings,
+        clip_with_subject(tmp_path / "spoken.mp4"),
+        "Green screen reaction",
+        dialogue=True,
+    )
+    extra_speech = [
+        {"id": i, "start_ms": a, "end_ms": b, "text": "Yes", "uncertain": False}
+        for i, (a, b) in enumerate([(0, 500), (2450, 2800), (3200, 4100)], 2)
+    ]
+    add_moment(factory, reaction, keyed=True, dialogue=True, extra_speech=extra_speech)
+    ingest(factory, settings, clip(tmp_path / "desk.mp4"), "Study desk")
+    pending = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": "cut-dialogue"},
+    ).json()
+    provider = MockCreative(settings, keyed=True, dialogue=True)
+    assert await RunWorker(factory, settings, provider).process_once()
+    result = client.get(pending["poll_url"]).json()
+    assert [entry["id"] for entry in provider.calls[0]["media"]["m1"]["speech"]] == [1, 2, 3]
+    assert len(provider.calls) == 1
+    assert result["outcome"] == "PLAN_VALIDATION_FAILED"
+    assert "DIALOGUE_CUT" in {flag["code"] for flag in result["plans"][0]["decision"]["flags"]}
+    with factory() as session:
+        saved = session.get(CreativeRun, UUID(pending["id"]))
+        assert [line["id"] for line in saved.catalogue["m1"]["speech"]] == [1, 2, 3, 4]
