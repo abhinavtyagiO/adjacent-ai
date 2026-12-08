@@ -254,7 +254,11 @@ def get_run(run_id: UUID, session: DB):
         "plans": [view(plan) for plan in plans],
         "calls": [{k: v for k, v in view(row).items() if k != "result"} for row in calls],
         "renders": [job_view(job, session) for job in jobs],
-        "diagnostics": {k: v for k, v in run.diagnostics.items() if k != "planner_payload"},
+        "diagnostics": {
+            k: v
+            for k, v in run.diagnostics.items()
+            if k not in {"planner_payload", "recovery_payload", "refinement_payload"}
+        },
     }
 
 

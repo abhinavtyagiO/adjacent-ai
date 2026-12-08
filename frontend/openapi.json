@@ -6006,6 +6006,15 @@
             "pattern": "^[a-zA-Z0-9._-]{1,100}$",
             "title": "Request Key",
             "type": "string"
+          },
+          "third_call": {
+            "default": "RECOVERY",
+            "enum": [
+              "RECOVERY",
+              "REFINEMENT"
+            ],
+            "title": "Third Call",
+            "type": "string"
           }
         },
         "required": [

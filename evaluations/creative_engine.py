@@ -10,11 +10,13 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select
 
 from app.config import get_settings
+from app.creative.engine.inference import planner_payload, reservation
 from app.creative.engine.models import CreativeRun, CreativeRunCall
-from app.creative.engine.retrieval import catalog
+from app.creative.engine.retrieval import catalog, check_live
 from app.creative.engine.routes import get_run
-from app.creative.engine.schemas import RunRequest
+from app.creative.engine.schemas import PlannerResult, RunRequest
 from app.creative.engine.service import RunService
+from app.creative.engine.validation import caption_deficits, normalize_format, validate_plan
 from app.creative.models import Campaign
 from app.creative.service import require, view
 from app.db import session_factory
@@ -77,6 +79,56 @@ def preflight(session, settings, args):
     }
 
 
+def replay(session, settings, run_id):
+    """Recheck saved planner outputs and rebuild context without dispatching a job."""
+    run = require(session, CreativeRun, run_id)
+    get_run(run_id, session)  # Reuse the private workspace boundary.
+    attempts = {}
+    for call in session.scalars(select(CreativeRunCall).where(CreativeRunCall.run_id == run_id)):
+        if call.stage in {"PLANNER", "RECOVERY"} and call.state == "SUCCEEDED":
+            attempts[call.stage] = [
+                {
+                    "key": plan.key,
+                    "corrections": corrections,
+                    "caption_deficits": caption_deficits(plan),
+                    "flags": validate_plan(plan, run.research, run.catalogue),
+                }
+                for original in PlannerResult.model_validate(call.result).plans
+                for plan, corrections in [normalize_format(original)]
+            ]
+    items, coverage = catalog(session, run, settings)
+    payload = planner_payload(run, items, settings)
+    coverage["included"] = list(payload["media"])
+    coverage["omitted_by_context"] = len(items) - len(payload["media"])
+    coverage["media_fields"] = {
+        field: sum(bool(media.get(field)) for media in payload["media"].values())
+        for field in (
+            "action",
+            "expression",
+            "interpretations",
+            "uses",
+            "mechanisms",
+            "unsuitable",
+            "observations",
+            "speech",
+        )
+    }
+    return {
+        "run_id": run.id,
+        "model": run.inputs["model"],
+        "brand_revision": run.brand_revision,
+        "saved_outcome": run.outcome,
+        "saved_attempts_revalidated": attempts,
+        "refinement_eligible": any(
+            not any(flag["severity"] == "BLOCK" for flag in plan["flags"])
+            for plan in attempts.get("PLANNER", [])
+        ),
+        "replayed_context": coverage,
+        "planner_token_reservation": reservation(run, "PLANNER", payload),
+        "inference_requests": 0,
+    }
+
+
 def export(session, settings, run_id, output):
     """Export saved decisions and authorized MP4s. Recheck grants before copying bytes."""
     run = require(session, CreativeRun, run_id)
@@ -88,17 +140,36 @@ def export(session, settings, run_id, output):
     }
     report["stage_results"] = [
         view(call)
-        for call in session.scalars(select(CreativeRunCall).where(CreativeRunCall.run_id == run.id))
+        for call in session.scalars(
+            select(CreativeRunCall)
+            .where(CreativeRunCall.run_id == run.id)
+            .order_by(CreativeRunCall.started_at)
+        )
     ]
+    if run.inputs.get("third_call") == "REFINEMENT":
+        for entry in (run.catalogue or {}).values():
+            check_live(session, run, entry, transfer=True)
+        report["planner_input"] = run.diagnostics.get("planner_payload")
+        report["refinement_input"] = run.diagnostics.get("refinement_payload")
+        control = run.diagnostics.get("refinement", {})
+        report["controlled_comparison"] = {
+            "brand_revision": run.brand_revision,
+            "model": run.inputs["model"],
+            "test_a": ["PLANNER", "EVALUATOR"],
+            "test_b": ["PLANNER", "EVALUATOR", "REFINEMENT"],
+            "decision": control,
+        }
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     storage = media_storage(settings)
     for render in report["renders"]:
         job = require(session, RenderJob, render["id"])
+        spec = require(session, VideoSpec, job.spec_id)
+        render["plan_id"], render["plan_revision"] = spec.plan_id, spec.plan_revision
         artifact = session.get(VideoArtifact, job.id)
         if artifact is None:
             continue
         try:
-            check_v2_access(session, require(session, VideoSpec, job.spec_id))
+            check_v2_access(session, spec)
             with (
                 storage.read(artifact.output_key) as source,
                 (output / f"{job.id}.mp4").open("xb") as target,
@@ -161,6 +232,8 @@ def main():
     preview.add_argument("--channel")
     preview.add_argument("--duration", type=int)
     result = commands.add_parser("export", help="Export a completed run and playable artifacts")
+    saved = commands.add_parser("replay", help="Validate saved outputs and rebuild context offline")
+    saved.add_argument("run_id", type=UUID)
     result.add_argument("run_id", type=UUID)
     result.add_argument("output", type=Path)
     grants = commands.add_parser(
@@ -180,6 +253,10 @@ def main():
                 print(json.dumps(jsonable_encoder(preflight(session, settings, args)), indent=2))
             elif args.command == "export":
                 export(session, settings, args.run_id, args.output)
+            elif args.command == "replay":
+                print(
+                    json.dumps(jsonable_encoder(replay(session, settings, args.run_id)), indent=2)
+                )
             else:
                 private_grant(session, args)
     except DomainError as exc:

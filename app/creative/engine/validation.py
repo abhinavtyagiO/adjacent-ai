@@ -84,6 +84,31 @@ def has_static_padding(plan, catalogue):
     return False
 
 
+def caption_deficits(plan):
+    """Give the planner concrete timing feedback for the captions that fail."""
+    return [
+        {"beat": i, "available_frames": available, "required_frames": required}
+        for i, beat in enumerate(plan.beats)
+        if beat.caption
+        and beat.caption_time
+        and (
+            available := end_frame(beat.caption_time.end_ms)
+            - start_frame(beat.caption_time.start_ms)
+        )
+        < (required := minimum_frames(beat.caption))
+    ]
+
+
+def normalize_format(plan):
+    """Correct a label only when the unchanged roles unambiguously identify the format."""
+    inferred = layer_format(plan)
+    if inferred and inferred != plan.format:
+        return plan.model_copy(update={"format": inferred}), [
+            {"code": "FORMAT_LABEL_NORMALIZED", "from": plan.format, "to": inferred}
+        ]
+    return plan, []
+
+
 def validate_plan(plan, research, catalogue):
     """Return blocking and review codes without trusting model-provided approvals."""
     flags = {}
@@ -275,10 +300,6 @@ def validate_plan(plan, research, catalogue):
             ):
                 block("CAPTION_RANGE_INVALID")
             previous_caption = timing.end_ms
-            if beat.caption and end_frame(timing.end_ms) - start_frame(
-                timing.start_ms
-            ) < minimum_frames(beat.caption):
-                block("CAPTION_TOO_FAST")
         if any(
             x is not None for x in (beat.anchor_ref, beat.anchor_frame_id, beat.anchor_output_ms)
         ):
@@ -297,6 +318,8 @@ def validate_plan(plan, research, catalogue):
                 block("REACTION_ANCHOR_INVALID")
             else:
                 anchored.add(slot.role)
+    if caption_deficits(plan):
+        block("CAPTION_TOO_FAST")
     if roles.intersection({"FOREGROUND", "PICTURE"}) - anchored:
         block("REACTION_ANCHOR_REQUIRED")
     payoffs = [beat for beat in plan.beats if beat.role == "PAYOFF"]
@@ -352,12 +375,17 @@ def decide(plan, assessment, flags):
         if any(s.role == "BACKGROUND" for s in plan.slots)
         else assessment.background_fit == "NOT_APPLICABLE"
     )
-    weak_story = isinstance(assessment, QualityAssessment) and "WEAK" in (
-        assessment.opening_second,
-        assessment.hook_media_alignment,
-        assessment.pacing,
-        assessment.storytelling,
-        assessment.payoff_fit,
+    weak_story = isinstance(assessment, QualityAssessment) and (
+        "WEAK"
+        in (
+            assessment.opening_second,
+            assessment.hook_media_alignment,
+            assessment.pacing,
+            assessment.storytelling,
+            assessment.payoff_fit,
+        )
+        or assessment.scores is not None
+        and min(assessment.scores.model_dump().values()) < 3
     )
     if (
         assessment.decision == "REJECT"
@@ -372,3 +400,69 @@ def decide(plan, assessment, flags):
     if assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
         return "NEEDS_REVIEW"
     return "SELECTED"
+
+
+QUALITY_DIMENSIONS = (
+    "opening_second",
+    "hook_media_alignment",
+    "pacing",
+    "storytelling",
+    "payoff_fit",
+    "purpose_fit",
+    "media_fit",
+    "timing",
+)
+
+
+def refinement_gain(baseline, revised, initial, final):
+    """Require a real viewer-facing change and preserve every supported quality criterion."""
+    if any(
+        normalized(getattr(baseline, field) or "") != normalized(getattr(revised, field) or "")
+        for field in ("purpose", "objective", "audience", "offering_key", "cta", "audience_origin")
+    ):
+        return False
+
+    def visible(plan):
+        return (
+            tuple(
+                (normalized(beat.caption or ""), beat.caption_time)
+                for beat in plan.beats
+                if beat.caption
+            ),
+            tuple(
+                sorted(
+                    (slot.role, slot.ref, slot.source, slot.output, slot.audio)
+                    for slot in plan.slots
+                )
+            ),
+        )
+
+    if visible(baseline) == visible(revised):
+        return False
+    before, after = (
+        (getattr(initial, field) for field in QUALITY_DIMENSIONS),
+        (getattr(final, field) for field in QUALITY_DIMENSIONS),
+    )
+    comparisons = list(zip(before, after, strict=True))
+    scores = (
+        list(
+            zip(
+                initial.scores.model_dump().values(),
+                final.scores.model_dump().values(),
+                strict=True,
+            )
+        )
+        if initial.scores is not None and final.scores is not None
+        else []
+    )
+    grounding = {"UNSUPPORTED": 0, "REVIEW": 1, "SUPPORTED": 2}
+    return (
+        grounding[final.copy_grounding] >= grounding[initial.copy_grounding]
+        and ("SUPPORTED", "WEAK") not in comparisons
+        and not any(a > b for a, b in scores)
+        and (
+            ("WEAK", "SUPPORTED") in comparisons
+            or grounding[final.copy_grounding] > grounding[initial.copy_grounding]
+            or any(b > a for a, b in scores)
+        )
+    )

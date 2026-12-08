@@ -61,9 +61,10 @@ class RunService:
         request_key = (
             f"auto.{request.request_key}" if automatic else f"manual.{request.request_key}"
         )
-        fingerprint = digest_json(
-            [str(campaign_id), str(parent_id), request.model_dump(mode="json")]
-        )
+        request_data = request.model_dump(mode="json")
+        if request.third_call == "RECOVERY":
+            request_data.pop("third_call")  # Preserve existing idempotency fingerprints.
+        fingerprint = digest_json([str(campaign_id), str(parent_id), request_data])
         existing = self.session.scalar(
             select(CreativeRun).where(
                 CreativeRun.brand_id == brand.id, CreativeRun.request_key == request_key
@@ -78,6 +79,14 @@ class RunService:
         campaign = require(self.session, Campaign, campaign_id, True) if campaign_id else None
         revision(campaign or brand, request.expected_revision)
         s = self.settings
+        if request.third_call == "REFINEMENT" and (
+            automatic or request.inference_requests != 3 or request.intended_use != "PRIVATE_DRAFT"
+        ):
+            raise DomainError(
+                "ENGINE_REFINEMENT_REQUIRES_PRIVATE_TEST",
+                "Refinement requires an explicit three-call private draft request",
+                422,
+            )
         if request.inference_requests == 3 and s.creative_engine_inference_requests < 3:
             raise DomainError(
                 "ENGINE_RECOVERY_NOT_ENABLED", "This workspace allows two creative model calls", 422
@@ -198,6 +207,7 @@ class RunService:
             "max_auto_renders": s.creative_engine_auto_render_limit,
             "allow_reviewable_draft": s.creative_engine_auto_draft_reviewable,
             "requests": min(request.inference_requests, s.creative_engine_inference_requests),
+            "third_call": request.third_call,
             "provider": s.llm_provider,
             "account_id": str(binding["chatgpt_account_id"])
             if binding.get("chatgpt_account_id")

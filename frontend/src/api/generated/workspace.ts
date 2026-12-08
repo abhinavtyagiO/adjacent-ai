@@ -797,6 +797,14 @@ export const RunRequestIntendedUse = {
   COMMERCIAL: 'COMMERCIAL',
 } as const;
 
+export type RunRequestThirdCall = typeof RunRequestThirdCall[keyof typeof RunRequestThirdCall];
+
+
+export const RunRequestThirdCall = {
+  RECOVERY: 'RECOVERY',
+  REFINEMENT: 'REFINEMENT',
+} as const;
+
 /**
  * An explicit request authorizes the stated number of inference calls.
  */
@@ -818,6 +826,7 @@ export interface RunRequest {
   region?: string | null;
   /** @pattern ^[a-zA-Z0-9._-]{1,100}$ */
   request_key: string;
+  third_call?: RunRequestThirdCall;
 }
 
 export type RenderRecordStatus = typeof RenderRecordStatus[keyof typeof RenderRecordStatus];

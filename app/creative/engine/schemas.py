@@ -25,6 +25,7 @@ class RunRequest(GenerationRequest):
     parent_run_id: UUID | None = None
     intended_use: Use = "PRIVATE_DRAFT"
     inference_requests: int = Field(2, ge=0, le=3, strict=True)
+    third_call: Literal["RECOVERY", "REFINEMENT"] = "RECOVERY"
     auto_render: StrictBool = False
     region: Short | None = None
     channel: Short | None = None
@@ -118,12 +119,27 @@ class Assessment(Schema):
     counterevidence: Short | None
 
 
+Score = Annotated[StrictInt, Field(ge=1, le=5)]
+
+
+class CreativeScores(Schema):
+    """Use a shared rubric so good concepts still leave measurable room to improve."""
+
+    opening: Score
+    hook: Score
+    synergy: Score
+    pacing: Score
+    payoff: Score
+    marketing_value: Score
+
+
 class QualityAssessment(Assessment):
     opening_second: Literal["SUPPORTED", "WEAK"]
     hook_media_alignment: Literal["SUPPORTED", "WEAK"]
     pacing: Literal["SUPPORTED", "WEAK"]
     storytelling: Literal["SUPPORTED", "WEAK"]
     payoff_fit: Literal["SUPPORTED", "WEAK"]
+    scores: CreativeScores | None = None
 
 
 class LegacyEvaluationResult(Schema):
@@ -134,6 +150,24 @@ class LegacyEvaluationResult(Schema):
 
 class EvaluationResult(LegacyEvaluationResult):
     assessments: list[QualityAssessment] = Field(max_length=8)
+
+
+class RefinementResult(Schema):
+    """Compare one concrete revision to a validated baseline, then judge the exact revision."""
+
+    decision: Literal["IMPROVED", "NO_IMPROVEMENT"]
+    revision: Plan | None
+    final_assessment: QualityAssessment | None
+    reason: Text
+
+    @model_validator(mode="after")
+    def complete_comparison(self):
+        has_revision = self.revision is not None and self.final_assessment is not None
+        if (self.revision is None) != (self.final_assessment is None) or (
+            self.decision == "IMPROVED" and not has_revision
+        ):
+            raise ValueError("Include both the revised plan and its final assessment")
+        return self
 
 
 class Approval(Schema):

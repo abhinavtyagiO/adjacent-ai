@@ -6,6 +6,9 @@ export function runMessage(run: RunSummary) {
   if (run.status === 'RUNNING' && run.stage === 'RECOVERY') {
     return {title: 'Trying a different creative direction', detail: 'We’re using the same brand evidence to find another treatment.'};
   }
+  if (run.status === 'RUNNING' && run.stage === 'REFINEMENT') {
+    return {title: 'Sharpening the creative', detail: 'We’re checking whether a revised hook, shot or ending makes the idea stronger.'};
+  }
   if (run.status === 'RUNNING') return run.stage === 'EVALUATOR'
     ? {title: 'Reviewing creative options', detail: 'We’re checking the message, footage and timing together.'}
     : {title: 'Finding a story and footage', detail: 'We’re looking for ideas that fit your brand and the available media.'};

@@ -1,6 +1,7 @@
 """Resolve eligible acquisitions and prepare bounded, evidence-linked media choices."""
 
 from datetime import date
+from itertools import zip_longest
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -108,8 +109,66 @@ def describe_file(session, asset):
     }
 
 
+# Map visible cues to possible creative uses. These describe a reading of the image,
+# never a claim about the subject's actual emotion, intent, words or delivery.
+VISUAL_READINGS = (
+    (
+        ("eyes wide", "wide eyes", "eyes widen", "eyes remain wide", "wide-eyed", "startled"),
+        "Surprise or sudden realization",
+        "Use an unexpected reveal",
+        "A calm or reassuring beat",
+    ),
+    (
+        ("laughter", "laugh", "grin", "smile"),
+        "Amusement or delight",
+        "Let a visible reaction deliver the punchline",
+        "A solemn or urgent message",
+    ),
+    (
+        ("frown", "furrow", "skeptic", "pursed", "scrunched", "brows draw"),
+        "Doubt or hesitation",
+        "Contrast an expectation with a skeptical reaction",
+        "A clear signal of approval",
+    ),
+    (
+        ("recedes", "becomes smaller", "steps back", "backs away", "leans back"),
+        "Withdrawal or disbelief",
+        "Use a change in distance as a visual metaphor",
+        "A literal demonstration",
+    ),
+    (
+        ("covers", "over its eyes", "hides", "peeks", "looks up", "revealing"),
+        "Anticipation or realization",
+        "Set up a reveal with a visible change",
+        "A steady instructional shot",
+    ),
+)
+
+
+def visual_moment(observations):
+    """Recover usable visual context when a joint card may contain withheld speech."""
+    action = " ".join(o["action"] for o in observations)[:420]
+    expression = next((o["expression"] for o in observations if o.get("expression")), None)
+    visible = normalize(" ".join([action, *(o.get("expression") or "" for o in observations)]))
+    matches = [row for row in VISUAL_READINGS if any(cue in visible for cue in row[0])]
+    return {
+        "action": action,
+        "expression": expression,
+        "framing": observations[0]["framing"],
+        "interpretations": [reading for _, reading, _, _ in matches],
+        "uses": ["A silent reaction to a relatable audience situation"] if matches else [],
+        "mechanisms": [use for _, _, use, _ in matches],
+        "unsuitable": [avoid for _, _, _, avoid in matches],
+        "uncertainty": [
+            "Visual cues only. Audio meaning, if any, is unavailable.",
+            *(note for o in observations for note in o.get("limitations", [])),
+        ],
+        "evidence_scope": "VISUAL_ONLY",
+    }
+
+
 def moment_choice(session, job, card, asset, item):
-    """Use observations as facts and send dialogue-bearing fields only with permission."""
+    """Project permitted card intelligence and retain timestamped visual evidence."""
     if not (asset.permissions.get("transfer_frames") and job.consent.get("allow_frame_transfer")):
         return None
     may_use_words = bool(
@@ -119,29 +178,23 @@ def moment_choice(session, job, card, asset, item):
     )
     payload = card.payload
     visual = session.get(VisualEvidence, job.visual_id) if job.visual_id else None
-    frames = {
-        f["id"]: f["at_ms"]
-        for f in (visual.frames if visual else [])
-        if f["id"] in payload["frame_ids"]
-    }
+    if not visual or visual.library_id != asset.library_id or visual.source_hash != job.source_hash:
+        return None
+    frames = {f["id"]: f["at_ms"] for f in visual.frames if f["id"] in payload["frame_ids"]}
     if not frames:
         return None
-    if may_use_words or job.audio_state in {"NO_AUDIO", "DIALOGUE_WITHHELD", "TRANSCRIPT_MISSING"}:
-        action, expression = payload["action"], payload.get("expression")
-        composition = payload["composition"]
-        interpretations = payload["interpretations"]
-        uses = payload["creative_uses"] + payload["storytelling_mechanisms"]
-        unsuitable, uncertainty = payload["unsuitable_contexts"], payload["uncertainty"]
-    else:
-        # A joint card can repeat dialogue across fields. Use visual-only observations here.
-        observations = [o for o in visual.observations if set(o["frame_ids"]).intersection(frames)]
-        if not observations:
-            return None
-        action = " ".join(o["action"] for o in observations)[:420]
-        expression = next((o.get("expression") for o in observations if o.get("expression")), None)
-        composition = observations[0]["framing"]
-        interpretations, uses, unsuitable = [], [], []
-        uncertainty = ["Dialogue was withheld. Use the visible action alone."]
+    observations = [
+        {**o, "frame_ids": [key for key in o["frame_ids"] if key in frames]}
+        for o in visual.observations
+        if set(o["frame_ids"]).intersection(frames)
+    ]
+    # Older joint cards can restate a transcript, including uncertain speech, in any field.
+    # A missing linked segment does not establish that the joint model saw no dialogue.
+    no_dialogue_input = job.audio_state in {
+        "NO_AUDIO",
+        "DIALOGUE_WITHHELD",
+        "TRANSCRIPT_MISSING",
+    } or not job.consent.get("allow_dialogue_transfer")
     speech = []
     track = None
     if may_use_words and job.audio_state == "DIALOGUE" and job.transcript_analysis_id:
@@ -150,10 +203,31 @@ def moment_choice(session, job, card, asset, item):
         track = machine.payload.get("audio") if machine else None
         if track and track["offset_ms"] is not None:
             speech = [
-                {k: row[k] for k in ("id", "start_ms", "end_ms", "text")}
+                {
+                    k: row[k]
+                    for k in ("id", "start_ms", "end_ms", "text", "reaction_frame_id", "timing")
+                    if k in row
+                }
                 for row in card.dialogue_evidence
                 if not row["uncertain"] and len(row["text"]) <= 180
             ]
+    if speech or (no_dialogue_input and card.origin == "MODEL"):
+        context = {
+            "title": payload.get("title"),
+            "action": payload["action"],
+            "expression": payload.get("expression"),
+            "framing": payload["composition"],
+            "interpretations": payload["interpretations"],
+            "uses": payload["creative_uses"],
+            "mechanisms": payload["storytelling_mechanisms"],
+            "unsuitable": payload["unsuitable_contexts"],
+            "uncertainty": payload["uncertainty"],
+            "evidence_scope": "AUDIOVISUAL" if speech else "VISUAL_ONLY",
+        }
+    elif observations:
+        context = visual_moment(observations)
+    else:
+        return None
     dependence = payload["audio_dependence"]
     modes = [mode for mode in item["modes"] if mode != "MUSIC"]
     if not speech:
@@ -162,8 +236,11 @@ def moment_choice(session, job, card, asset, item):
         modes = [mode for mode in modes if mode == "DIALOGUE"]
     if not modes:
         return None
+    if not speech and dependence != "NOT_NEEDED":
+        dependence = "UNKNOWN"
     return {
         **item,
+        **context,
         "modes": modes,
         "analysis_id": str(job.id),
         "moment_revision": card.revision,
@@ -173,29 +250,45 @@ def moment_choice(session, job, card, asset, item):
         "stream_index": track["index"] if speech else None,
         "range": [payload["start_ms"], payload["end_ms"]],
         "frames": frames,
-        "action": action,
-        "expression": expression,
-        "interpretations": interpretations,
-        "uses": uses,
-        "unsuitable": unsuitable,
-        "framing": composition,
-        "uncertainty": uncertainty,
+        "observations": observations,
         "dependence": dependence,
         "speech": speech,
-        "keyable": item["keyable"] or any(word in normalize(composition) for word in KEYABLE_TERMS),
+        "keyable": item["keyable"]
+        or any(word in normalize(context["framing"]) for word in KEYABLE_TERMS),
     }
 
 
-def diverse_order(rows):
-    """Interleave different acquisitions before returning a second beat from a clip."""
-    seen = {}
-    ranked = []
-    for row in rows:
-        clip = row["file"]["sha256"]
-        rank = seen.get(clip, 0)
-        ranked.append((rank, row))
-        seen[clip] = rank + 1
-    return [row for _, row in sorted(ranked, key=lambda entry: entry[0])]
+def opportunity_terms(row):
+    """Rank novelty by visible reactions and mechanisms as well as by source clip."""
+    return terms(
+        " ".join(
+            [
+                row["expression"] or "",
+                *row["interpretations"],
+                *row["mechanisms"],
+            ]
+        )
+    )
+
+
+def diverse_order(rows, selected):
+    """Yield novel reaction signals and unused clips before near repeats."""
+    covered = set().union(*(opportunity_terms(row) for row in selected))
+    clips = {row["file"]["sha256"] for row in selected}
+    candidates = [(row, opportunity_terms(row)) for row in rows if row not in selected]
+    while candidates:
+        index = max(
+            range(len(candidates)),
+            key=lambda i: (
+                candidates[i][0]["file"]["sha256"] not in clips,
+                len(candidates[i][1] - covered),
+                candidates[i][0]["rank"],
+            ),
+        )
+        row, signals = candidates.pop(index)
+        covered |= signals
+        clips.add(row["file"]["sha256"])
+        yield row
 
 
 def catalog(session, run, settings):
@@ -300,7 +393,12 @@ def catalog(session, run, settings):
                 terms(" ".join([row["action"], row["expression"] or "", row["description"]]))
                 & signals
             )
-            + len(terms(" ".join(row["uses"] + [d["text"] for d in row["speech"]])) & signals)
+            + len(
+                terms(
+                    " ".join(row["uses"] + row["mechanisms"] + [d["text"] for d in row["speech"]])
+                )
+                & signals
+            )
             - 2 * len(terms(" ".join(row["unsuitable"])) & signals)
         )
     ranked = sorted(rows, key=lambda x: (-x["rank"], x["analysis_id"], x["moment_key"]))
@@ -323,9 +421,19 @@ def catalog(session, run, settings):
             added += 1
         routes[route] = added
 
-    take(ranked, settings.creative_engine_relevant_moments, "relevant")
-    take(diverse_order(ranked), settings.creative_engine_diverse_moments, "diverse")
-    take(diverse_order(ranked), hard_limit - len(selected), "backfill")
+    diversity = min(settings.creative_engine_diverse_moments, hard_limit)
+    take(ranked, min(settings.creative_engine_relevant_moments, hard_limit - diversity), "relevant")
+    relevant_end = len(selected)
+    take(diverse_order(ranked, selected), diversity, "diverse")
+    diverse_end = len(selected)
+    take(ranked, hard_limit - len(selected), "backfill")
+    # Alternate the two routes so context trimming does not remove all novelty.
+    selected = [
+        row
+        for pair in zip_longest(selected[:relevant_end], selected[relevant_end:diverse_end])
+        for row in pair
+        if row is not None
+    ] + selected[diverse_end:]
     backgrounds = [
         row
         for row in backgrounds
@@ -346,9 +454,10 @@ def catalog(session, run, settings):
                     **row,
                     "description": row["action"],
                     "modes": ["MUTE"],
+                    # Keep the transcript pin if the free-text card uses dialogue.
                     "speech": [],
-                    "transcript_id": None,
-                    "transcript_revision": None,
+                    "transcript_id": row["transcript_id"],
+                    "transcript_revision": row["transcript_revision"],
                 }
             )
     backgrounds.sort(
@@ -399,6 +508,14 @@ def check_live(session, run, selected, *, transfer=False, lock=False):
         job = session.get(UnderstandingJob, UUID(selected["analysis_id"]), populate_existing=True)
         if job is None or job.asset_id != asset.id or job.source_hash != asset.content_hash:
             raise DomainError("ENGINE_MOMENT_CHANGED", "Selected source no longer matches", 409)
+        if transfer and (
+            not job.consent.get("allow_frame_transfer")
+            or selected.get("transcript_id")
+            and not job.consent.get("allow_dialogue_transfer")
+        ):
+            raise DomainError(
+                "ENGINE_MEDIA_CHANGED", "Analysis transfer is no longer permitted", 409
+            )
         if selected.get("transcript_id") and (
             transfer or selected.get("mode") in {"DIALOGUE", "SUBTITLES", "ORIGINAL"}
         ):
