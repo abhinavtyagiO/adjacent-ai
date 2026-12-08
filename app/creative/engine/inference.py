@@ -53,7 +53,7 @@ same premise over the same reaction. Choose a different audience tension, a visi
 moment or a simpler format that addresses the failure. Keep hard campaign constraints unchanged."""
 )
 
-EVALUATOR = """
+QUALITY_CRITERIA = """
 Judge the exact hook, captions, payoff, media and timing. Use observations, interpretations,
 creative uses, unsuitable contexts, framing and uncertainty to test the proposed fit. An action
 need not literally depict the setup. For a meme, test whether the actual expression or visible
@@ -69,15 +69,21 @@ could the intended audience remember why this brand belongs in the piece, even w
 pitch? A keyed background must reinforce the situation, contrast or point of view.
 Separate subjective weaknesses from unsupported claims, permission issues or technical failures.
 Check exact copy against scoped evidence and uncertainty. Do not reward a bland safe concept or
-assume a testimonial. Compare all concepts for overlap, pick at most one representative per group
-and select none if all are weak. Give concise reasons tied to the visible cue and brand evidence,
+assume a testimonial. Give concise reasons tied to the visible cue and brand evidence,
 with counterevidence where useful. Score opening, hook originality/relatability, caption/footage
 synergy, pacing, payoff and marketing value on the same 1 to 5 scale: 1 unusable, 2 weak,
 3 adequate, 4 strong, 5 exceptional. Scores do not override the pass/fail checks.
-Do not rewrite or approve any rights."""
+Do not approve any rights."""
+
+EVALUATOR = (
+    QUALITY_CRITERIA
+    + """
+Compare all concepts for overlap. Select at most one representative per group and select none
+if all are weak. Evaluate the submitted plans without rewriting them."""
+)
 
 REFINEMENT = (
-    EVALUATOR
+    QUALITY_CRITERIA
     + """
 Critically review the one baseline plan and its evaluator decision.
 Improve an existing creative through a stronger hook, a more specific visible reaction, better
