@@ -111,6 +111,57 @@ def normalize_format(plan):
     return plan, []
 
 
+def original_trim_error(slot, item):
+    """Reject partial speech and unverifiable trims of an authorized original track."""
+    if slot.source is None:
+        return "SOURCE_RANGE_INVALID"
+    start, end = slot.source.start_ms, slot.source.end_ms
+    if item.get("original_requires_full_clip") and (start != 0 or end != item["duration_ms"]):
+        return "DIALOGUE_TIMING_UNAVAILABLE"
+    if any(
+        line["start_ms"] < end
+        and line["end_ms"] > start
+        and (line["start_ms"] < start or line["end_ms"] > end)
+        for line in (item.get("speech_boundaries") or item.get("speech", []))
+    ):
+        return "DIALOGUE_CUT"
+    return None
+
+
+def default_foreground_audio(plan, catalogue):
+    """Keep original sound on newly planned foreground and full-frame reaction clips."""
+    slots, corrections = [], []
+    for slot in plan.slots:
+        item = catalogue.get(slot.ref, {})
+        if (
+            slot.role in {"FOREGROUND", "PICTURE"}
+            and slot.audio in {"MUTE", "SUBTITLES"}
+            and "ORIGINAL" in item.get("modes", [])
+            and original_trim_error(slot, item) is None
+        ):
+            preferred = (
+                "DIALOGUE"
+                if slot.audio == "SUBTITLES" and "DIALOGUE" in item["modes"]
+                else "ORIGINAL"
+            )
+            corrections.append(
+                {
+                    "code": "FOREGROUND_AUDIO_DEFAULTED",
+                    "ref": slot.ref,
+                    "from": slot.audio,
+                    "to": preferred,
+                }
+            )
+            slot = slot.model_copy(
+                update={
+                    "audio": preferred,
+                    "segment_ids": slot.segment_ids if preferred == "DIALOGUE" else [],
+                }
+            )
+        slots.append(slot)
+    return plan.model_copy(update={"slots": slots}) if corrections else plan, corrections
+
+
 def validate_plan(plan, research, catalogue):
     """Return blocking and review codes without trusting model-provided approvals."""
     flags = {}
@@ -268,17 +319,9 @@ def validate_plan(plan, research, catalogue):
                 review("DIALOGUE_READABILITY_REVIEW")
         elif slot.segment_ids:
             block("DIALOGUE_MODE_REQUIRED")
-        if (
-            slot.source
-            and slot.audio in {"ORIGINAL", "DIALOGUE"}
-            and any(
-                line["start_ms"] < slot.source.end_ms
-                and line["end_ms"] > slot.source.start_ms
-                and (line["start_ms"] < slot.source.start_ms or line["end_ms"] > slot.source.end_ms)
-                for line in (item.get("speech_boundaries") or item.get("speech", []))
-            )
-        ):
-            block("DIALOGUE_CUT")
+        if slot.source and slot.audio in {"ORIGINAL", "DIALOGUE"}:
+            if audio_error := original_trim_error(slot, item):
+                block(audio_error)
         if (
             item.get("frames")
             and slot.role == "BACKGROUND"

@@ -28,6 +28,7 @@ from app.creative.engine.validation import (
     caption_deficits,
     creative_weaknesses,
     decide,
+    default_foreground_audio,
     duration_bounds,
     evaluation_map,
     normalize_format,
@@ -442,6 +443,8 @@ class RunWorker:
                 keys, hooks = set(), set()
                 for index, plan in enumerate(result.plans, 1):
                     plan, corrections = normalize_format(plan)
+                    plan, audio_corrections = default_foreground_audio(plan, offered)
+                    corrections.extend(audio_corrections)
                     flags = validate_plan(plan, run.research, offered)
                     if plan.key in keys or normalized(plan.hook) in hooks:
                         flags.append({"code": "DUPLICATE_PLAN", "severity": "BLOCK"})
@@ -661,6 +664,10 @@ class RunWorker:
         plan, corrections = normalize_format(result.revision)
         final = result.final_assessment
         flags = validate_plan(plan, run.research, offered)
+        if default_foreground_audio(plan, offered)[1]:
+            # The third call judged the exact proposed creative. Preserve the baseline instead
+            # of changing the soundtrack after its final assessment.
+            flags.append({"code": "FOREGROUND_AUDIO_DEFAULT_REQUIRED", "severity": "BLOCK"})
         if plan.key != baseline.key or final.key != plan.key:
             flags.append({"code": "REFINEMENT_KEY_MISMATCH", "severity": "BLOCK"})
         cited = set(baseline.evidence_ids).union(*(claim.evidence_ids for claim in baseline.claims))

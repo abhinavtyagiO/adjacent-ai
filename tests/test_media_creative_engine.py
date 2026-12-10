@@ -33,6 +33,7 @@ from app.creative.engine.schemas import (
 from app.creative.engine.validation import (
     caption_deficits,
     decide,
+    default_foreground_audio,
     layer_format,
     proof_scope,
     validate_plan,
@@ -127,6 +128,29 @@ def test_stock_background_stays_within_brand_and_recorded_permissions():
     assert permitted_modes(asset, brand, {"intended_use": "COMMERCIAL"}) == []
     asset.permissions["commercial_picture"] = False
     assert permitted_modes(asset, brand, {"intended_use": "PRIVATE_DRAFT"}) == []
+
+
+def test_original_playback_grants_are_independent_of_transcript_storage():
+    asset = SimpleNamespace(
+        status="READY",
+        brand_id=None,
+        media_type="VIDEO",
+        source_type="UPLOAD",
+        details={"audio_streams": 1},
+        permissions={
+            "private_draft": True,
+            "private_authorization_ref": "Private grant",
+            "private_audio": True,
+            "private_dialogue": True,
+        },
+    )
+    use = {"intended_use": "PRIVATE_DRAFT"}
+    modes = permitted_modes(asset, uuid4(), use)
+    assert "ORIGINAL" in modes
+    assert "DIALOGUE" not in modes and "SUBTITLES" not in modes
+    asset.permissions["private_dialogue"] = False
+    assert "ORIGINAL" not in permitted_modes(asset, uuid4(), use)
+    assert permitted_modes(asset, uuid4(), {"intended_use": "COMMERCIAL"}) == []
 
 
 def test_staged_original_is_verified_and_missing_copy_uses_storage(tmp_path, monkeypatch):
@@ -895,7 +919,8 @@ async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory,
     assert len(transport.calls) == 2
 
 
-async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
+@pytest.mark.parametrize("captions_requested", [True, False], ids=["subtitles", "default-audio"])
+async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path, captions_requested):
     client, settings = engine
     brand, _ = seed(factory)
     campaign_response = client.post(
@@ -916,6 +941,13 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
         dialogue=True,
     )
     add_moment(factory, asset, keyed=True, dialogue=True)
+    if not captions_requested:
+        # Playback is authorized. Recorded speech text is unavailable to the model.
+        with factory.begin() as session:
+            asset_row = session.get(MediaAsset, asset)
+            asset_row.permissions = {**asset_row.permissions, "transfer_dialogue": False}
+            card = session.scalar(select(MomentVersion))
+            card.payload = {**card.payload, "audio_dependence": "HELPFUL"}
     ingest(
         factory,
         settings,
@@ -935,7 +967,7 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
             "request_key": "keyed",
         },
     ).json()
-    transport = MockCreative(settings, keyed=True, dialogue=True)
+    transport = MockCreative(settings, keyed=True, dialogue=captions_requested)
     assert await RunWorker(factory, settings, transport).process_once()
     run = client.get(queued["poll_url"]).json()
     assert len(run["plans"]) == 1, run
@@ -947,8 +979,24 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
     job = client.post(f"{prefix}/1/renders", json={"request_key": "first"})
     assert job.status_code == 202, job.text
     timeline = job.json()["inputs"]
-    assert timeline["subtitles"][0]["start_frame"] == 60
-    assert timeline["subtitles"][0]["end_frame"] == 104
+    if captions_requested:
+        assert timeline["subtitles"][0]["start_frame"] == 60
+        assert timeline["subtitles"][0]["end_frame"] == 104
+    else:
+        assert timeline["subtitles"] == []
+        assert "speech" not in transport.calls[0]["media"]["m1"]
+        assert "ORIGINAL" in transport.calls[0]["media"]["m1"]["modes"]
+        evaluator_slot = next(
+            slot for slot in transport.calls[1]["plans"][0]["slots"] if slot["role"] == "FOREGROUND"
+        )
+        assert evaluator_slot["audio"] == "ORIGINAL"
+        assert row["decision"]["corrections"] == [
+            {"code": "FOREGROUND_AUDIO_DEFAULTED", "ref": "m1", "from": "MUTE", "to": "ORIGINAL"}
+        ]
+    (original_track,) = timeline["audio_layers"]
+    assert original_track["role"] == "ORIGINAL" and original_track["stream_index"] == 1
+    assert original_track["start_frame"] == 30
+    assert original_track["source"] == interval(0, 3400)
     assert (
         timeline["visual_layers"][1]["end_frame"] == 180
         or timeline["visual_layers"][0]["end_frame"] == 180
@@ -983,6 +1031,33 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
         assert len(done["diagnostics"]["chroma_matte_samples"]) == 3
         path = tmp_path / "keyed-output.mp4"
         path.write_bytes(client.get(done["artifact"]["download_url"]).content)
+        samples = run_local(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                "2",
+                "-i",
+                str(path),
+                "-t",
+                "0.1",
+                "-map",
+                "0:a:0",
+                "-f",
+                "s16le",
+                "-c:a",
+                "pcm_s16le",
+                "pipe:1",
+            ],
+            15,
+            "TEST_RENDER_AUDIO",
+            "Could not decode the render's original audio",
+        )
+        assert any(
+            abs(int.from_bytes(samples[i : i + 2], "little", signed=True)) > 500
+            for i in range(0, len(samples), 2)
+        )
         during = rendered_rgb(path, 2, "4:4:530:1000")[:3]
         after = rendered_rgb(path, 5, "4:4:530:1000")[:3]
         assert during[0] > during[2] and after[2] > after[0]
@@ -1633,3 +1708,25 @@ async def test_private_policy_replays_an_evaluated_plan_without_approval_or_infe
             assert replay["decision"] == original["decision"] and replay["approval"] is None
             assert replay["private_render_decision"]["copy_grounding"] == "REVIEW"
     assert len(provider.calls) == 2
+
+
+def test_default_foreground_audio_preserves_grants_and_complete_speech():
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text()
+    )
+    plan = Plan.model_validate(next(p for p in fixture["plans"] if p["key"] == "focus-time"))
+    item = fixture["catalogue"]["m2"]
+    item["speech_boundaries"] = [interval(6300, 7500)]
+    item["modes"].append("ORIGINAL")
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])
+    item["speech_boundaries"] = [interval(6300, 6800)]
+    item["original_requires_full_clip"] = True
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])
+    item["original_requires_full_clip"] = False
+    audible, changes = default_foreground_audio(plan, fixture["catalogue"])
+    foreground = next(slot for slot in audible.slots if slot.role == "FOREGROUND")
+    assert foreground.audio == "ORIGINAL"
+    assert changes[0]["code"] == "FOREGROUND_AUDIO_DEFAULTED"
+    assert next(slot for slot in audible.slots if slot.role == "BACKGROUND").audio == "MUTE"
+    item["modes"].remove("ORIGINAL")
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])

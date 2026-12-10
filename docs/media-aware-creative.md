@@ -30,6 +30,12 @@ the observed opening and later action, expressions, framing, source times and un
 The model can build a creative reading from those changes. Saved dialogue-dependent
 interpretations are in a separate section available only when the asset and analysis allow
 transfer. A moment that needs dialogue still requires authorized audio and supporting words.
+New drafts keep the original audio of the foreground clip or full-frame reaction by default
+when the asset is permitted for both audio and dialogue. A saved transcript can provide trim
+boundaries without sharing its text. If the boundaries are unavailable, the original track can be
+used only with the full clip. A video may still be silent when its footage is silent, permission
+is missing, or the chosen trim would cut speech. The editor can mute the original track.
+
 The planner gets a few exact lines to choose from. The backend uses the full saved speech
 boundaries to reject a trim that cuts a line, even when that line was omitted from the prompt.
 

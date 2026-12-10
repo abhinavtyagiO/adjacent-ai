@@ -81,10 +81,12 @@ def permitted_modes(asset, brand_id, inputs):
     if asset.media_type == "VIDEO" and asset.details.get("audio_streams"):
         if audio is True:
             modes.append("MUSIC")
+        if audio is True and dialogue is True:
+            modes.append("ORIGINAL")
         if dialogue is True and grants.get("store_dialogue") is True:
             modes.append("SUBTITLES")
             if audio is True:
-                modes.extend(("ORIGINAL", "DIALOGUE"))
+                modes.append("DIALOGUE")
     return modes
 
 
@@ -165,7 +167,7 @@ def moment_choice(session, job, card, asset, item):
     speech = []
     speech_boundaries = []
     track = None
-    if may_use_words and job.audio_state == "DIALOGUE" and job.transcript_analysis_id:
+    if (may_use_words or "ORIGINAL" in item["modes"]) and job.transcript_analysis_id:
         analysis = session.get(MediaAnalysis, job.transcript_analysis_id)
         machine = session.get(MachineTranscript, analysis.machine_id) if analysis else None
         track = machine.payload.get("audio") if machine else None
@@ -178,6 +180,9 @@ def moment_choice(session, job, card, asset, item):
                 (link["segment_id"], link["reaction_frame_id"]): link["relation"]
                 for link in payload.get("dialogue", [])
             }
+            dialogue_evidence = (
+                card.dialogue_evidence if may_use_words and job.audio_state == "DIALOGUE" else []
+            )
             speech = [
                 {
                     **{
@@ -195,7 +200,7 @@ def moment_choice(session, job, card, asset, item):
                     },
                     "relation": links.get((row["id"], row.get("reaction_frame_id"))),
                 }
-                for row in card.dialogue_evidence
+                for row in dialogue_evidence
             ]
     reliable_words = any(not row.get("uncertain") and row["text"] for row in speech)
     audiovisual = {}
@@ -235,23 +240,30 @@ def moment_choice(session, job, card, asset, item):
     dependence = payload["audio_dependence"]
     modes = [mode for mode in item["modes"] if mode != "MUSIC"]
     if not reliable_words:
-        modes = ["MUTE"] if dependence != "ESSENTIAL" else []
+        modes = [mode for mode in modes if mode in {"MUTE", "ORIGINAL"}]
+        if dependence == "ESSENTIAL":
+            return None
     elif dependence == "ESSENTIAL":
         modes = [mode for mode in modes if mode == "DIALOGUE"]
     if not modes:
         return None
     if not reliable_words and dependence != "NOT_NEEDED":
         dependence = "UNKNOWN"
+    # Playback permission is independent of transcript transfer. Keep timing on the server.
+    timed_audio = "ORIGINAL" in modes and track is not None and track["offset_ms"] is not None
+    pin_transcript = reliable_words or timed_audio
     return {
         **item,
         **context,
         "modes": modes,
+        "original_requires_full_clip": "ORIGINAL" in modes
+        and not (timed_audio and (speech_boundaries or reliable_words)),
         "analysis_id": str(job.id),
         "moment_revision": card.revision,
         "moment_key": card.key,
-        "transcript_id": str(job.transcript_analysis_id) if reliable_words else None,
-        "transcript_revision": job.transcript_revision if reliable_words else None,
-        "stream_index": track["index"] if reliable_words else None,
+        "transcript_id": str(job.transcript_analysis_id) if pin_transcript else None,
+        "transcript_revision": job.transcript_revision if pin_transcript else None,
+        "stream_index": track["index"] if pin_transcript else None,
         "range": [payload["start_ms"], payload["end_ms"]],
         "frames": frames,
         "observations": observations,
@@ -264,7 +276,7 @@ def moment_choice(session, job, card, asset, item):
                     {(line["start_ms"], line["end_ms"]) for line in [*speech_boundaries, *speech]}
                 )
             ]
-            if reliable_words
+            if pin_transcript
             else []
         ),
         "audiovisual": audiovisual,
@@ -540,8 +552,11 @@ def check_live(session, run, selected, *, transfer=False, lock=False):
             raise DomainError("ENGINE_MOMENT_CHANGED", "Selected source no longer matches", 409)
         if transfer and (
             not job.consent.get("allow_frame_transfer")
-            or selected.get("transcript_id")
-            and not job.consent.get("allow_dialogue_transfer")
+            or selected.get("speech")
+            and not (
+                job.consent.get("allow_dialogue_transfer")
+                and asset.permissions.get("transfer_dialogue")
+            )
         ):
             raise DomainError(
                 "ENGINE_MEDIA_CHANGED", "Analysis transfer is no longer permitted", 409

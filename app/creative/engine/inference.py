@@ -39,7 +39,10 @@ Flexible duration is a range, with a preferred length for guidance only. End soo
 Do not add idle stills. Separate viewer copy from production notes. Add an actual payoff beat.
 Use only the supplied layers, aliases and modes. One slot per role and one per original. Pick trim
 and frame anchor timestamps first, then map them to the output. Preserve full authorized dialogue
-segments. Music aliases are instrumental only.
+segments. Keep original audio on FOREGROUND or PICTURE whenever ORIGINAL is offered and the
+trim keeps spoken lines intact. Use DIALOGUE when exact offered subtitles help. A clip marked
+original_requires_full_clip may use ORIGINAL only over its entire source duration. Leave
+backgrounds muted. Music aliases are instrumental only.
 
 Keep at least one viable treatment with no product claims when the brief permits it. A clear
 positioning line can work without an objective promise. Choose simple eligible media if a more
@@ -105,6 +108,7 @@ Critically review the one baseline plan and its evaluator decision.
 Improve an existing creative through a stronger hook, a more specific visible reaction, better
 timing or a sharper payoff. Keep the same brand purpose, audience, objective, offering and hard
 constraints. Use only the frozen media and supplied evidence. Apply all production constraints.
+Keep original foreground sound when the chosen media permits it and the trim preserves speech.
 If the revision is materially better, return it with the same plan key, a final assessment of its
 exact copy and footage using the evaluator criteria, and a short reason naming what changed and
 why it improves the result. Supply all six scores on the same 1 to 5 rubric for both versions.
@@ -203,6 +207,8 @@ def prompt_media(row, *, compact=False, segment_ids=None):
         "evidence_scope",
     )
     projected = {field: row[field] for field in fields if field in row}
+    if row.get("original_requires_full_clip"):
+        projected["original_requires_full_clip"] = True
     projected.update(
         {field: row[field][:limit] for field, limit in scalar_limits.items() if row.get(field)}
     )
@@ -249,7 +255,13 @@ def prompt_media(row, *, compact=False, segment_ids=None):
         projected["speech"] = lines[:limit] if segment_ids is None else lines
     elif projected.get("evidence_scope") == "AUDIOVISUAL":
         projected["evidence_scope"] = "VISUAL_ONLY"
-        projected["modes"] = [mode for mode in projected["modes"] if mode == "MUTE"]
+        projected["modes"] = [mode for mode in projected["modes"] if mode in {"MUTE", "ORIGINAL"}]
+    if "ORIGINAL" in projected.get("modes", ()) and row.get("speech_boundaries"):
+        projected["speech_boundaries"] = [
+            [line["start_ms"], line["end_ms"]]
+            for line in row["speech_boundaries"]
+            if line["start_ms"] < row["range"][1] and line["end_ms"] > row["range"][0]
+        ][:8]
     if row.get("audiovisual") and projected.get("speech") and not compact:
         av = row["audiovisual"]
         projected["audiovisual"] = {
