@@ -72,9 +72,16 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await page.getByRole('link', {name: 'My videos', exact: true}).last().click();
   await page.getByRole('link', {name: /Make room for a study session/}).click();
   expect(await checkPlayback(page)).toBe(first);
-  await page.getByRole('link', {name: 'Change creative direction'}).click();
-  await page.getByText('More recommendation options', {exact: true}).click();
-  await page.getByRole('button', {name: 'Generate fresh recommendations'}).click();
+  await page.getByRole('button', {name: 'Save recommendation', exact: true}).click();
+  await expect(page.getByText('Recommendation saved.')).toBeVisible();
+  await page.getByText('Discard options', {exact: true}).click();
+  await page.getByLabel('Reason (optional)').fill('Try a different joke');
+  await page.getByRole('button', {name: 'Discard recommendation', exact: true}).click();
+  await expect(page.getByText('Recommendation discarded.')).toBeVisible();
+  await page.getByRole('link', {name: 'My videos', exact: true}).last().click();
+  await expect(page.getByRole('link', {name: /Make room for a study session/})).toHaveCount(0);
+  await page.getByRole('link', {name: 'Video recommendations'}).click();
+  await page.getByRole('button', {name: 'Generate another video', exact: true}).click();
   await expect.poll(async () => {
     const video = page.getByLabel('Rendered video');
     return await video.count() ? await video.getAttribute('src') : first;

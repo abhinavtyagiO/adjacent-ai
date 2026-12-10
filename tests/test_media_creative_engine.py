@@ -169,7 +169,6 @@ def engine(client, tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path / "store"))
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_ENABLED", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_AUTO_RENDER", "true")
-    monkeypatch.setenv("CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_DURATION_SECONDS", "6")
     monkeypatch.setenv("PIXABAY_API_KEY", "")
     get_settings.cache_clear()
@@ -734,7 +733,7 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     transport = MockCreative(settings)
     assert await RunWorker(factory, settings, transport).process_once()
     run = client.get(runs[0]["poll_url"]).json()
-    assert run["outcome"] == "NEEDS_REVIEW", run["plans"][0]["decision"]
+    assert run["outcome"] == "READY", run["plans"][0]["decision"]
     assert len(transport.calls) == 2
     assert transport.calls[0]["media"]["m1"]["dependence"] == "UNKNOWN"
     assert not transport.calls[0]["media"]["m1"].get("speech")
@@ -749,7 +748,12 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     workspace = client.get(workspace_url).json()
     (plan,) = workspace["plans"]
     (render,) = workspace["renders"]
-    assert plan["can_edit"] and plan["approved"] and plan["captions"][0]["beat_index"] == 0
+    assert plan["can_edit"] and not plan["approved"] and plan["can_render_without_review"]
+    assert plan["captions"][0]["beat_index"] == 0
+    assert plan["recommendation_status"] == "GENERATED"
+    decision = run["plans"][0]["private_render_decision"]
+    assert decision["policy"] == "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1"
+    assert "BRAND_RULES_REVIEW" in decision["advisory_flags"]
     assert render["playback"]["play_url"] == link
     assert not {"calls", "model", "diagnostics"} & workspace.keys()
     thumbnail = plan["media"][0]["selected"]["thumbnail_url"]
@@ -757,6 +761,22 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     (card,) = client.get(f"/v1/brands/{brand}/renders").json()["items"]
     assert card["id"] == render["id"] and card["run_id"] == workspace["id"]
     assert card["plan_id"] == plan["plan_id"]
+    feedback_url = f"/v1/creative-plans/{plan['plan_id']}/revisions/1/feedback"
+    assert client.patch(feedback_url, json={"status": "SAVED"}).status_code == 200
+    assert client.get(workspace_url).json()["plans"][0]["recommendation_status"] == "SAVED"
+    assert (
+        client.patch(
+            feedback_url, json={"status": "DISCARDED", "reason": "Try a different joke"}
+        ).status_code
+        == 200
+    )
+    assert client.get(f"/v1/brands/{brand}/renders").json()["items"] == []
+    historical = client.get(workspace_url).json()
+    assert historical["plans"][0]["recommendation_status"] == "DISCARDED"
+    assert historical["renders"][0]["playback"]["play_url"] == link
+    saved_run = client.get(runs[0]["poll_url"]).json()
+    assert saved_run["plans"][0]["feedback"]["reason"] == "Try a different joke"
+    assert saved_run["plans"][0]["decision"] == run["plans"][0]["decision"]
     with factory.begin() as session:
         row = session.get(MediaAsset, asset)
         row.permissions = {**row.permissions, "private_draft": False}
@@ -1415,7 +1435,7 @@ async def test_paired_refinement_reuses_baseline_and_keeps_validation(
         assert provider.calls[1]["media"]["m1"].get("observations")
     assert len(run["renders"]) == {
         "scored": 2,
-        "improved": 1,
+        "improved": 2,
         "strongest": 2,
         "tradeoff": 2,
         "no_baseline": 0,
@@ -1543,3 +1563,59 @@ async def test_worker_keeps_unoffered_dialogue_for_trim_validation(engine, facto
     with factory() as session:
         saved = session.get(CreativeRun, UUID(pending["id"]))
         assert [line["id"] for line in saved.catalogue["m1"]["speech"]] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("mode", ["advisory", "unsupported", "rewrite"])
+async def test_private_policy_replays_an_evaluated_plan_without_approval_or_inference(
+    engine, factory, tmp_path, mode
+):
+    client, settings = engine
+    brand, _ = seed(factory)
+    source = ingest(factory, settings, clip(tmp_path / "policy.mp4"), "Study desk")
+    add_moment(factory, source)
+    setup = campaign(client, brand)
+
+    class ReviewCopy(MockCreative):
+        async def request_structured(self, *args):
+            result = await super().request_structured(*args)
+            if args[1] is EvaluationResult:
+                assessment = result["assessments"][0]
+                assessment.update(
+                    decision="REJECT",
+                    opening_second="WEAK",
+                    copy_grounding="REVIEW" if mode == "advisory" else "UNSUPPORTED",
+                )
+                if mode == "rewrite":
+                    assessment["claim_free_copy"] = {
+                        "captions": ["My study break", "Back to the books"],
+                        "payoff": "Back to the books",
+                        "reason": "Retains the situation without a claim",
+                    }
+            return result
+
+    provider = ReviewCopy(settings)
+    request = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": mode, "auto_render": mode == "rewrite"},
+    ).json()
+    assert await RunWorker(factory, settings, provider).process_once()
+    result = client.get(request["poll_url"]).json()
+    original = result["plans"][0]
+    path = f"/v1/creative-plans/{original['plan_id']}/revisions/1/renders"
+    if mode == "rewrite":
+        assert result["outcome"] == "READY" and len(result["renders"]) == 1
+        revised = next(row for row in result["plans"] if row["candidate_key"] == "claim-free-1")
+        assert revised["payload"]["plan"]["hook"] == "My study break"
+        assert revised["private_render_decision"]["policy"] == "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1"
+    else:
+        queued = client.post(path, json={"request_key": "policy-replay"})
+        if mode == "unsupported":
+            assert queued.status_code == 422
+            assert queued.json()["error"]["code"] == "ENGINE_UNSUPPORTED_COPY"
+        else:
+            assert queued.status_code == 202, queued.text
+            assert client.post(path, json={"request_key": "policy-replay"}).json() == queued.json()
+            replay = client.get(request["poll_url"]).json()["plans"][0]
+            assert replay["decision"] == original["decision"] and replay["approval"] is None
+            assert replay["private_render_decision"]["copy_grounding"] == "REVIEW"
+    assert len(provider.calls) == 2

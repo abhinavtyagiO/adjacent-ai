@@ -41,8 +41,13 @@ Use only the supplied layers, aliases and modes. One slot per role and one per o
 and frame anchor timestamps first, then map them to the output. Preserve full authorized dialogue
 segments. Music aliases are instrumental only.
 
-A brand-wide plan needs a BRAND citation and a null offering_key. Use OFFERING support for the
-exact offering or required family. CONTEXT supports audience or story choices, never a capability.
+Keep at least one viable treatment with no product claims when the brief permits it. A clear
+positioning line can work without an objective promise. Choose simple eligible media if a more
+complex treatment is difficult to assemble within the real timings.
+A brand-wide plan needs a BRAND or POSITIONING citation and a null offering_key. POSITIONING
+is accepted messaging only and cannot prove product performance. Related excerpts are context.
+Use OFFERING support for the exact offering or required family. CONTEXT can support an audience
+or story choice but cannot establish a capability.
 Tie the purpose and payoff to the brand even with no factual feature claim. Cite proof for every
 claim and never imply a result the source does not support. Use audience_origin BRIEF, HYPOTHESIS,
 or BIP with matching audience evidence. Do not use an unapproved testimonial."""
@@ -72,7 +77,10 @@ and timing for reading time and the placement of the beat. Use purpose_fit for m
 could the intended audience remember why this brand belongs in the piece, even without a feature
 pitch? A keyed background must reinforce the situation, contrast or point of view.
 Separate subjective weaknesses from unsupported claims, permission issues or technical failures.
-Check exact copy against scoped evidence and uncertainty. Do not reward a bland safe concept or
+Check exact copy against scoped evidence and uncertainty. Mark an unsupported factual statement
+UNSUPPORTED even when the rest of the concept is strong. Reserve REVIEW for ordinary wording
+or provisional positioning that makes no unsupported factual statement.
+Do not reward a bland safe concept or
 assume a testimonial. Give concise reasons tied to the visible cue and brand evidence,
 with counterevidence where useful. Score opening, hook originality/relatability, caption/footage
 synergy, pacing, payoff and marketing value on the same 1 to 5 scale: 1 unusable, 2 weak,
@@ -83,7 +91,11 @@ EVALUATOR = (
     QUALITY_CRITERIA
     + """
 Compare all concepts for overlap. Select at most one representative per group and select none
-if all are weak. Evaluate the submitted plans without rewriting them."""
+if all are weak. Evaluate the submitted plans as submitted. If a private draft has unsupported
+factual copy, optionally return claim_free_copy as a separate alternative with no factual
+assertions, guarantees or implied endorsement. Supply one replacement per visible caption in
+order and a matching payoff. Keep any required CTA verbatim. Keep it short enough to fit the
+same timing and grounded in the brand positioning. Leave this field null for other drafts."""
 )
 
 REFINEMENT = (

@@ -133,6 +133,14 @@ class CreativeScores(Schema):
     marketing_value: Score
 
 
+class ClaimFreeCopy(Schema):
+    """Replace every visible caption in order while retaining the evaluated timing and footage."""
+
+    captions: list[Copy] = Field(min_length=1, max_length=5)
+    payoff: Short
+    reason: Short
+
+
 class QualityAssessment(Assessment):
     opening_second: Literal["SUPPORTED", "WEAK"]
     hook_media_alignment: Literal["SUPPORTED", "WEAK"]
@@ -140,6 +148,7 @@ class QualityAssessment(Assessment):
     storytelling: Literal["SUPPORTED", "WEAK"]
     payoff_fit: Literal["SUPPORTED", "WEAK"]
     scores: CreativeScores | None = None
+    claim_free_copy: ClaimFreeCopy | None = None
 
 
 class LegacyEvaluationResult(Schema):
@@ -176,6 +185,11 @@ class RefinementResult(Schema):
 
 class Approval(Schema):
     acknowledge_claim_review: Literal[True]
+
+
+class RecommendationFeedback(Schema):
+    status: Literal["SAVED", "DISCARDED"]
+    reason: Annotated[str, Field(max_length=400)] | None = None
 
 
 class RenderSubmission(Schema):

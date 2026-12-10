@@ -43,6 +43,8 @@ def layer_format(plan):
 
 def proof_scope(item):
     """Label facts usable as proof and keep audience context separate."""
+    if item.get("confirmed_positioning"):
+        return "POSITIONING"
     if item["kind"] not in {
         "VERIFIED_SOURCE_OBSERVATION",
         "USER_ASSERTION",
@@ -154,7 +156,9 @@ def validate_plan(plan, research, catalogue):
                 or brief["promotion_scope"] == "FAMILY"
                 and item.get("family_key") == plan.offering_key
             )
-        return scope == "BRAND" or scope == "OFFERING" and "duration_policy" not in research
+        return scope in {"BRAND", "POSITIONING"} or (
+            scope == "OFFERING" and "duration_policy" not in research
+        )
 
     support = [item for item in evidence if supports(item)]
     if not support:
@@ -163,7 +167,9 @@ def validate_plan(plan, research, catalogue):
         review("PROVISIONAL_BRAND_SUPPORT")
     for claim in plan.claims:
         proofs = [items[i] for i in claim.evidence_ids if i in items]
-        if len(proofs) != len(claim.evidence_ids) or any(not supports(i) for i in proofs):
+        if len(proofs) != len(claim.evidence_ids) or any(
+            not supports(i) or proof_scope(i) == "POSITIONING" for i in proofs
+        ):
             block("CLAIM_EVIDENCE_INVALID")
 
     captions = [beat.caption for beat in plan.beats if beat.caption]
@@ -415,6 +421,40 @@ def decide(plan, assessment, flags):
     if weak or assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
         return "NEEDS_REVIEW"
     return "SELECTED"
+
+
+def private_render_block(plan, assessment, flags, research):
+    """Return the factual or technical reason this exact private draft cannot render."""
+    if any(flag["severity"] == "BLOCK" for flag in flags):
+        return "ENGINE_SPEC_INVALID"
+    if assessment is None:
+        return "ENGINE_COPY_NOT_EVALUATED"
+    if assessment["copy_grounding"] == "UNSUPPORTED":
+        return "ENGINE_UNSUPPORTED_COPY"
+    items = {item["id"]: item for item in research["items"]}
+    if plan.claims and (
+        assessment["copy_grounding"] != "SUPPORTED"
+        or any(
+            not any(
+                items.get(ref, {}).get("kind") == "VERIFIED_SOURCE_OBSERVATION"
+                for ref in claim.evidence_ids
+            )
+            for claim in plan.claims
+        )
+    ):
+        return "ENGINE_UNSUPPORTED_COPY"
+    if not plan.claims:
+        copy = " ".join([plan.hook, plan.payoff, *(beat.caption or "" for beat in plan.beats)])
+        if any(flag["code"] == "SENSITIVE_OR_QUANTIFIED_COPY" for flag in flags):
+            return "ENGINE_UNSUPPORTED_COPY"
+        if assessment["copy_grounding"] == "REVIEW" and re.search(
+            r"\b(?:blocks?|reduces?|prevents?|detects?|cures?|removes?|treats?)\b"
+            r".{0,60}\b(?:automatically|instantly|guaranteed|per day|without fail)\b",
+            copy,
+            re.I,
+        ):
+            return "ENGINE_UNSUPPORTED_COPY"
+    return None
 
 
 def quality_rank(assessment):

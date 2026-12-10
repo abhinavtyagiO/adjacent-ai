@@ -143,8 +143,57 @@ def ranked_passages(documents, brief, offerings, focus):
     return passages, filtered, irrelevant, len(ranked) - len(passages)
 
 
+POSITIONING_PATHS = (
+    "/brand_identity/description",
+    "/business_positioning/",
+    "/value_propositions/primary",
+)
+
+
+def positioning_passages(value, documents):
+    """Link exact website text or a related excerpt without upgrading a paraphrase."""
+    phrase = normalize(value)
+    words = terms(phrase)
+    if len(words) < 3:
+        return {}
+    related = None
+    relation_strength = 1
+    for doc in documents:
+        if doc.source_type == "catalog":
+            continue
+        for number, line in enumerate(doc.content.splitlines(), 1):
+            text = line.strip()
+            if not text or PASSAGE_METADATA.search(text) or BOILERPLATE.search(text):
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", text):
+                if len(sentence) > 440:
+                    continue
+                shared = len(words & terms(sentence))
+                record = {
+                    "url": doc.url,
+                    "quote": sentence,
+                    "line": number,
+                    "content_hash": doc.content_hash,
+                }
+                if len(phrase) >= 25 and (
+                    re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", normalize(sentence))
+                ):
+                    return {"website_match": record}
+                if shared > relation_strength:
+                    related, relation_strength = record, shared
+    return {"related_website_passage": related} if related else {}
+
+
 def build_context(
-    bip, provenance, documents, brief, concerns, max_chars, *, allow_positioning=False
+    bip,
+    provenance,
+    documents,
+    brief,
+    concerns,
+    max_chars,
+    *,
+    allow_positioning=False,
+    confirmed_profile=False,
 ):
     """Reference IDs are path-derived within this snapshot; origins never come from the LLM.
 
@@ -276,6 +325,18 @@ def build_context(
                 and not any(p in {"audiences", "customer_psychology", "claims"} for p in parts)
             )
             extra = {}
+            if (
+                allow_positioning
+                and path.startswith(POSITIONING_PATHS)
+                and kind not in {"AI_HYPOTHESIS", "CUSTOMER_OPINION", "VERIFIED_SOURCE_OBSERVATION"}
+            ):
+                links = positioning_passages(value, documents)
+                if "website_match" in links:
+                    kind = "VERIFIED_SOURCE_OBSERVATION"
+                    citations = [{"source_url": links["website_match"]["url"]}]
+                elif confirmed_profile:
+                    extra["confirmed_positioning"] = True
+                extra.update(links)
             if root == "offerings":
                 offering = data[root][int(parts[2])]
                 parent = offerings.get(offering["parent_offering_key"])
@@ -397,6 +458,9 @@ def build_context(
 
 def is_grounded_positioning(item):
     """Identify saved brand positioning that can anchor a brand-scope concept."""
-    return item["kind"] in {"VERIFIED_SOURCE_OBSERVATION", "USER_ASSERTION"} and item[
-        "path"
-    ].startswith(("/brand_identity/description", "/business_positioning/", "/value_propositions/"))
+    return bool(item.get("confirmed_positioning")) or (
+        item["kind"] in {"VERIFIED_SOURCE_OBSERVATION", "USER_ASSERTION"}
+        and item["path"].startswith(
+            ("/brand_identity/description", "/business_positioning/", "/value_propositions/")
+        )
+    )

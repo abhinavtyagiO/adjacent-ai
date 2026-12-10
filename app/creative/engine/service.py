@@ -205,7 +205,6 @@ class RunService:
             "workspace_id": workspace,
             "auto_render": request.auto_render,
             "max_auto_renders": s.creative_engine_auto_render_limit,
-            "allow_reviewable_draft": s.creative_engine_auto_draft_reviewable,
             "requests": min(request.inference_requests, s.creative_engine_inference_requests),
             "third_call": request.third_call,
             "provider": s.llm_provider,
@@ -230,7 +229,7 @@ class RunService:
             "previous_direction": prior_direction,
         }
         research_version = digest_json(
-            [brand.revision, inputs["target"], s.creative_engine_research_chars, duration_policy, 2]
+            [brand.revision, inputs["target"], s.creative_engine_research_chars, duration_policy, 3]
         )
         inputs["research_version"] = research_version
         previous = self.session.scalar(
@@ -275,6 +274,7 @@ class RunService:
                     [row.details for row in concerns],
                     s.creative_engine_research_chars,
                     allow_positioning=True,
+                    confirmed_profile=profile.status == "CONFIRMED",
                 )
                 research["source_job_id"] = str(source_id)
                 research["duration_policy"] = duration_policy
@@ -358,7 +358,10 @@ class RunService:
             .with_for_update()
         )
         revision(latest, request.expected_revision)
-        if run.status != "FINISHED" or latest.decision["state"] not in {"SELECTED", "NEEDS_REVIEW"}:
+        if run.status != "FINISHED" or (
+            latest.decision["state"] not in {"SELECTED", "NEEDS_REVIEW"}
+            and not latest.private_render_decision
+        ):
             raise DomainError("ENGINE_PLAN_NOT_READY", "Only validated plans can be revised", 409)
         changes = Plan.model_validate(latest.payload["plan"]).model_dump(mode="json")
         for edit in request.caption_edits:

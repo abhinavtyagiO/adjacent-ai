@@ -98,6 +98,8 @@ class CreativePlanRevision(Base):
     payload: Mapped[dict] = mapped_column(JSONB)
     decision: Mapped[dict] = mapped_column(JSONB)
     approval: Mapped[dict | None] = mapped_column(JSONB)
+    private_render_decision: Mapped[dict | None] = mapped_column(JSONB)
+    feedback: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

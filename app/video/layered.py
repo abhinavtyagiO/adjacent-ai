@@ -10,11 +10,17 @@ from app.config import get_settings
 from app.creative.engine.models import CreativePlanMedia, CreativePlanRevision, CreativeRun
 from app.creative.engine.retrieval import check_live
 from app.creative.engine.schemas import Format, Plan, Range
-from app.creative.engine.validation import end_frame, start_frame, validate_plan
+from app.creative.engine.validation import (
+    end_frame,
+    private_render_block,
+    start_frame,
+    validate_plan,
+)
 from app.creative.schemas import MIN_VIDEO_SECONDS
 from app.creative.service import require
 from app.errors import DomainError
 from app.media_library.intake import digest_json
+from app.models import Profile, now
 from app.schemas import Schema
 from app.video.models import RenderJob, VideoSpec
 
@@ -93,7 +99,20 @@ def pinned_media(session, row):
     )
 
 
+def has_private_render_authority(run, row):
+    """The private-policy grant is bound to the exact immutable draft."""
+    decision = row.private_render_decision or {}
+    return (
+        run.inputs["intended_use"] == "PRIVATE_DRAFT"
+        and decision.get("use") == "PRIVATE_DRAFT"
+        and decision.get("policy") == "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1"
+        and decision.get("payload_hash") == digest_json(row.payload)
+    )
+
+
 def require_approval(run, row):
+    if has_private_render_authority(run, row):
+        return
     signoff = row.approval or {}
     if (
         signoff.get("use") != run.inputs["intended_use"]
@@ -104,6 +123,35 @@ def require_approval(run, row):
         raise DomainError(
             "ENGINE_APPROVAL_REQUIRED", "Approve the exact creative revision for this use", 409
         )
+
+
+def record_private_render_decision(session, run, row):
+    """Assess a saved revision without changing its evaluation or granting publication rights."""
+    if run.inputs["intended_use"] != "PRIVATE_DRAFT":
+        return
+    assessment = row.decision.get("evaluation")
+    if assessment is None and row.approval:
+        # Preserve the explicit review path for customer-edited copy and legacy drafts.
+        return
+    if run.campaign_id is None:
+        profile = session.get(Profile, run.brand_id)
+        if profile is None or profile.status != "CONFIRMED":
+            raise DomainError("ENGINE_PROFILE_REQUIRED", "Confirm the brand profile", 409)
+    code = private_render_block(
+        Plan.model_validate(row.payload["plan"]), assessment, row.decision["flags"], run.research
+    )
+    if code:
+        raise DomainError(code, "The saved draft is not eligible for private rendering", 422)
+    if not has_private_render_authority(run, row):
+        row.private_render_decision = {
+            "use": "PRIVATE_DRAFT",
+            "policy": "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1",
+            "brand_revision": run.brand_revision,
+            "payload_hash": digest_json(row.payload),
+            "copy_grounding": assessment["copy_grounding"],
+            "advisory_flags": [flag["code"] for flag in row.decision["flags"]],
+            "at": now().isoformat(),
+        }
 
 
 def compile_v2(session, settings, run, row):
@@ -241,6 +289,9 @@ def enqueue_v2(session, settings, run, row, request_key):
             raise DomainError(
                 "ENGINE_RENDER_ACTIVE", "A render is already running for this revision", 409
             )
+    if row.feedback and row.feedback["status"] == "DISCARDED":
+        raise DomainError("ENGINE_DRAFT_DISCARDED", "This recommendation was discarded", 409)
+    record_private_render_decision(session, run, row)
     plan = compile_v2(session, settings, run, row)
     if not spec:
         spec = VideoSpec(

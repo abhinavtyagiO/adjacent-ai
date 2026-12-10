@@ -13,7 +13,7 @@ export function runMessage(run: RunSummary) {
     ? {title: 'Reviewing creative options', detail: 'We’re checking the message, footage and timing together.'}
     : {title: 'Finding a story and footage', detail: 'We’re looking for ideas that fit your brand and the available media.'};
   switch (run.outcome) {
-    case 'READY': return {title: 'Creative options ready', detail: 'Play available videos or review a plan before rendering.'};
+    case 'READY': return {title: 'Videos ready to review', detail: 'Play a draft when it’s ready.'};
     case 'NEEDS_REVIEW': return {title: 'Review before rendering', detail: 'Check the captions, claims and footage before making a video.'};
     case 'PARTIAL': return {title: 'Creative review didn’t finish', detail: 'You can inspect the saved ideas. Start another run to get a reviewed video.'};
     case 'NO_ELIGIBLE_MEDIA': return {title: 'No eligible footage', detail: 'This run stopped before generating ideas. Upload footage you have permission to use for this brand, or ask your library manager to approve suitable shared footage.'};

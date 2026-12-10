@@ -1,6 +1,6 @@
 # Generate a video from a saved brand or campaign
 
-The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searchable moment cards to propose a video. It can start from a brand opportunity or a distinctive visual beat. The evaluator checks whether the chosen footage, caption and brand payoff work together. A result can contain a playable private draft, a plan for review, or a reason that no plan fits.
+The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searchable moment cards to propose a video. It can start from a brand opportunity or a distinctive visual beat. The evaluator checks whether the chosen footage, caption and brand payoff work together. It ranks valid ideas and makes a playable private draft when the profile, copy and footage support it.
 
 ## Local setup
 
@@ -41,7 +41,7 @@ Use a local bearer token from your trusted environment. The examples expect `ADJ
 
 ### Onboarding recommendations
 
-Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=true` for automatic private MP4s. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
+Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Automatic private rendering is on by default. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=false` to pause rendering after confirmation. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
 
 Explicitly request recommendations for a profile that is already confirmed.
 
@@ -102,8 +102,10 @@ The workspace also recognizes older saved runs whose only concepts failed valida
 A recovery call gets the rejected treatments, including exact caption timing deficits, and can
 prioritize previously unoffered eligible moments from a small saved reserve. It has the same
 permission checks and must leave enough budget for evaluation. An interrupted call is never
-retried automatically. An isolated subjective weakness can send a valid plan to human review.
-A creative with several weaknesses, an unusable rating or unsupported copy cannot render.
+retried automatically. Creative weaknesses affect the ranking. A lower-ranked option can still render privately if
+the exact copy, timing and media are eligible. If a draft contains unsupported factual copy,
+the engine tries another eligible idea or a short claim-free version returned by the evaluator.
+The worker checks that version against the same timing, evidence and brief rules.
 
 ### Read, edit and render
 
@@ -114,7 +116,8 @@ A creative with several weaknesses, an unusable rating or unsupported copy canno
 | `GET /v1/campaigns/{id}/creative-runs` | Saved runs for a campaign, including older brief revisions. |
 | `GET /v1/brands/{id}/renders` | v1 and v2 video history, including recommendations without a campaign. Optionally filter by `render_id`. |
 | `POST /v1/creative-plans/{id}/revisions/{n}/approve` | Send `{"acknowledge_claim_review":true}` after checking the final copy and selection. Approval covers that revision and its recorded use. |
-| `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile and render without an inference call. |
+| `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile the exact saved revision without inference. The server records a separate private policy decision for eligible evaluated drafts. |
+| `PATCH /v1/creative-plans/{id}/revisions/{n}/feedback` | Save or discard a playable recommendation. Send `{"status":"SAVED"}` or `{"status":"DISCARDED","reason":"Try a different joke"}`. |
 | `POST /v1/creative-plans/{id}/revisions` | Send the `expected_revision` and `caption_y`, `caption_edits`, `replace_media` or `mute_audio`. Caption edits take `beat_index` and `text`. Media replacements map a role to an alias in that run's frozen catalogue. |
 | `GET /v1/renders/{id}` | Render status, compiled timeline and output links. The private video endpoint handles playback and download. |
 
@@ -122,7 +125,19 @@ A layout edit keeps the approved text and bindings. Changing copy or footage nee
 
 The workspace starts private drafts. The separate commercial submission contract remains available to authorized operators. The frontend edits v2 plans and plays saved renders. The interactive legacy studio remains available for v1 videos.
 
-If policy permits, selected private plans produce MP4s automatically. `CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE` also permits private drafts with only provisional BIP support or brand-rule review flags, when the evaluator supports the exact pairing. Those plans still show `NEEDS_REVIEW`. Neither setting provides commercial clearance or overrides weak fit, sensitive copy or missing rights.
+Generated recommendations play first. A customer can save a video, discard it with an optional
+reason, or request another using the same brand profile. Discarding hides the revision from the
+video gallery and preserves it in run history. Regeneration links the new run to the previous one.
+It leaves the original feedback and video in history.
+
+Brand confirmation accepts positioning as creative context. Saved provenance and exact website
+matches are recorded separately from related excerpts and from customer-confirmed messaging.
+Related excerpts can inform creative direction. Factual claims still need evidence for the exact
+brand or offering. Unsupported copy, invalid specs, and missing media rights block rendering.
+
+The private policy records the exact revision and reason separately from the evaluator's scores.
+Commercial use still requires approval before rendering. Customer edits can use the existing
+explicit review path when they introduce new, unevaluated copy.
 
 ## Configurable limits
 
@@ -194,7 +209,7 @@ brief, model and run.
 
 Use the returned run ID to poll `GET /v1/creative-runs/{id}`. If applicable, wait for the render
 jobs to finish. The same private rendering policy applies to both arms. The baseline uses the
-normal automatic render allowance and the revised treatment can add one approved private render.
+normal automatic render allowance and an eligible revision can add one private render.
 Either arm can have no video if it falls short or requires further review.
 
 ```sh
@@ -213,3 +228,12 @@ footage make the brand connection memorable.
 - `app/creative/engine/retrieval.py` scopes the indexed moment search, checks acquisition rights and assembles the short list. The compact local rank uses action, expression, creative use, audience signals and unsuitable contexts.
 - `app/creative/engine/worker.py` claims PostgreSQL jobs, uses the configured provider for planning and evaluation, and saves one receipt per stage. A restart reuses completed receipts. The evaluator judges the final copy with the selected moments and can reject every option.
 - `app/video/layered.py` converts source and output intervals into frames, pins sources and performs rights checks. `layered_render.py` stages originals, composes the visual layers and aligns permitted audio tracks with FFmpeg. Remotion draws independent text tracks and encodes the validated artifact through the existing render worker.
+
+
+## Backlog
+
+- Improve the detail of visual interpretations when existing saved observations are too sparse.
+- Add semantic retrieval and improve background discovery when the current catalogue misses a
+  useful choice.
+- Use saved and discarded recommendations to personalize future ranking after enough feedback
+  has been collected.

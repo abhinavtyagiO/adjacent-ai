@@ -5245,6 +5245,36 @@
         "title": "Psychology",
         "type": "object"
       },
+      "RecommendationFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "SAVED",
+              "DISCARDED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "RecommendationFeedback",
+        "type": "object"
+      },
       "Regenerate": {
         "additionalProperties": false,
         "description": "Caption and layout edits reuse the parent research and media.",
@@ -7661,6 +7691,10 @@
             "title": "Can Edit",
             "type": "boolean"
           },
+          "can_render_without_review": {
+            "title": "Can Render Without Review",
+            "type": "boolean"
+          },
           "caption_y": {
             "title": "Caption Y",
             "type": "number"
@@ -7708,6 +7742,23 @@
             "title": "Purpose",
             "type": "string"
           },
+          "recommendation_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "GENERATED",
+                  "SAVED",
+                  "DISCARDED",
+                  "REGENERATED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Status"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -7723,6 +7774,8 @@
           "state",
           "approved",
           "needs_claim_review",
+          "can_render_without_review",
+          "recommendation_status",
           "can_edit",
           "purpose",
           "audience",
@@ -13025,9 +13078,89 @@
         ]
       }
     },
+    "/v1/creative-plans/{plan_id}/revisions/{number}/feedback": {
+      "patch": {
+        "description": "Save the customer's choice on one playable recommendation revision.",
+        "operationId": "save_recommendation_feedback_v1_creative_plans__plan_id__revisions__number__feedback_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationFeedback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Recommendation Feedback",
+        "tags": [
+          "Media-aware creative",
+          "workspace-creative-engine"
+        ]
+      }
+    },
     "/v1/creative-plans/{plan_id}/revisions/{number}/renders": {
       "post": {
-        "description": "Compile and enqueue an approved revision without another model request.",
+        "description": "Queue an eligible private draft or approved commercial revision without inference.",
         "operationId": "render_plan_v1_creative_plans__plan_id__revisions__number__renders_post",
         "parameters": [
           {

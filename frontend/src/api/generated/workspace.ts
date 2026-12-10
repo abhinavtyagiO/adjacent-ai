@@ -1692,6 +1692,19 @@ export const ApprovalValue = {
 } as const;
 export type Approval = typeof ApprovalValue;
 
+export type RecommendationFeedbackStatus = typeof RecommendationFeedbackStatus[keyof typeof RecommendationFeedbackStatus];
+
+
+export const RecommendationFeedbackStatus = {
+  SAVED: 'SAVED',
+  DISCARDED: 'DISCARDED',
+} as const;
+
+export interface RecommendationFeedback {
+  reason?: string | null;
+  status: RecommendationFeedbackStatus;
+}
+
 export interface RenderSubmission {
   /** @pattern ^[a-zA-Z0-9._-]{1,100}$ */
   request_key: string;
@@ -1752,10 +1765,21 @@ export interface PlanMedia {
   selected: MediaChoice;
 }
 
+export type WorkspacePlanRecommendationStatus = typeof WorkspacePlanRecommendationStatus[keyof typeof WorkspacePlanRecommendationStatus] | null;
+
+
+export const WorkspacePlanRecommendationStatus = {
+  GENERATED: 'GENERATED',
+  SAVED: 'SAVED',
+  DISCARDED: 'DISCARDED',
+  REGENERATED: 'REGENERATED',
+} as const;
+
 export interface WorkspacePlan {
   approved: boolean;
   audience: string;
   can_edit: boolean;
+  can_render_without_review: boolean;
   caption_y: number;
   captions: Caption[];
   duration_seconds: number;
@@ -1766,6 +1790,7 @@ export interface WorkspacePlan {
   payoff: string;
   plan_id: string;
   purpose: string;
+  recommendation_status: WorkspacePlanRecommendationStatus;
   revision: number;
   state: string;
 }
@@ -6152,6 +6177,85 @@ export const useApprovePlan = <TError = HTTPValidationError,
       return useMutation(getApprovePlanMutationOptions(options), queryClient);
     }
 
+export const getSaveRecommendationFeedbackUrl = (planId: string,
+    number: number,) => {
+
+
+
+
+  return `/v1/creative-plans/${planId}/revisions/${number}/feedback`
+}
+
+/**
+ * Save the customer's choice on one playable recommendation revision.
+ * @summary Save Recommendation Feedback
+ */
+export const saveRecommendationFeedback = async (planId: string,
+    number: number,
+    recommendationFeedback: RecommendationFeedback, options?: Parameters<typeof gatewayFetch>[1]): Promise<PlanReceipt> => {
+
+  return gatewayFetch<PlanReceipt>(getSaveRecommendationFeedbackUrl(planId,number),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(recommendationFeedback)
+  }
+);}
+
+
+
+
+
+export const getSaveRecommendationFeedbackMutationKey = () => ['saveRecommendationFeedback'] as const;
+
+export const getSaveRecommendationFeedbackMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRecommendationFeedback>>, TError,SaveRecommendationFeedbackMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveRecommendationFeedback>>, TError,SaveRecommendationFeedbackMutationVariables, TContext> => {
+
+const mutationKey = getSaveRecommendationFeedbackMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveRecommendationFeedback>>, SaveRecommendationFeedbackMutationVariables> = (props) => {
+          const {planId,number,data} = props ?? {};
+
+          return  saveRecommendationFeedback(planId,number,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveRecommendationFeedbackMutationResult = NonNullable<Awaited<ReturnType<typeof saveRecommendationFeedback>>>
+    export type SaveRecommendationFeedbackMutationBody = RecommendationFeedback
+    export type SaveRecommendationFeedbackMutationError = HTTPValidationError
+    export type SaveRecommendationFeedbackMutationVariables = {planId: string;number: number;data: RecommendationFeedback}
+
+    /**
+ * Save the customer's choice on one playable recommendation revision.
+ * @summary Save Recommendation Feedback
+ */
+export const useSaveRecommendationFeedback = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveRecommendationFeedback>>, TError,SaveRecommendationFeedbackMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveRecommendationFeedback>>,
+        TError,
+        SaveRecommendationFeedbackMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveRecommendationFeedbackMutationOptions(options), queryClient);
+    }
+
 export const getRenderPlanUrl = (planId: string,
     number: number,
     params?: RenderPlanParams,) => {
@@ -6170,7 +6274,7 @@ export const getRenderPlanUrl = (planId: string,
 }
 
 /**
- * Compile and enqueue an approved revision without another model request.
+ * Queue an eligible private draft or approved commercial revision without inference.
  * @summary Render Plan
  */
 export const renderPlan = async (planId: string,
@@ -6226,7 +6330,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RenderPlanMutationVariables = {planId: string;number: number;data: RenderSubmission;params?: RenderPlanParams}
 
     /**
- * Compile and enqueue an approved revision without another model request.
+ * Queue an eligible private draft or approved commercial revision without inference.
  * @summary Render Plan
  */
 export const useRenderPlan = <TError = HTTPValidationError,

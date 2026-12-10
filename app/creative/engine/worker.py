@@ -23,7 +23,7 @@ from app.creative.engine.inference import (
 from app.creative.engine.models import CreativePlanRevision, CreativeRun, CreativeRunCall
 from app.creative.engine.retrieval import catalog, check_live
 from app.creative.engine.schemas import Plan
-from app.creative.engine.service import RunService, approval, save_media
+from app.creative.engine.service import RunService, save_media
 from app.creative.engine.validation import (
     caption_deficits,
     creative_weaknesses,
@@ -31,6 +31,7 @@ from app.creative.engine.validation import (
     duration_bounds,
     evaluation_map,
     normalize_format,
+    private_render_block,
     quality_rank,
     refinement_gain,
     validate_plan,
@@ -44,7 +45,6 @@ from app.video.automatic_media import acquire_stock, stock_license
 from app.video.pixabay import PixabayMediaProvider
 
 logger = logging.getLogger(__name__)
-PRIVATE_DRAFT_REVIEW_FLAGS = {"BRAND_RULES_REVIEW", "PROVISIONAL_BRAND_SUPPORT"}
 INVALID_MODEL_OUTPUT = {
     "ENGINE_MODEL_OUTPUT_INVALID",
     "LLM_INVALID_OUTPUT",
@@ -54,18 +54,31 @@ INVALID_MODEL_OUTPUT = {
 
 
 def can_auto_draft(row, run):
-    """Apply the same private rendering rules to both sides of the comparison."""
-    if row.decision.get("creative_weaknesses"):
+    """Private draft eligibility depends on the copy and permissions, not creative scores."""
+    decision = row.decision
+    if row.feedback and row.feedback["status"] == "DISCARDED":
         return False
-    if row.decision["state"] == "SELECTED":
-        return True
-    assessment = row.decision["evaluation"]
     return (
-        row.decision["state"] == "NEEDS_REVIEW"
-        and run.inputs.get("allow_reviewable_draft")
-        and assessment["decision"] == "SELECT"
-        and assessment["copy_grounding"] == "SUPPORTED"
-        and {flag["code"] for flag in row.decision["flags"]} <= PRIVATE_DRAFT_REVIEW_FLAGS
+        private_render_block(
+            Plan.model_validate(row.payload["plan"]),
+            decision.get("evaluation"),
+            decision["flags"],
+            run.research,
+        )
+        is None
+    )
+
+
+def draft_rank(row):
+    """Prefer measured creative quality and use the saved evaluator preference as a tiebreak."""
+    assessment = row.decision["evaluation"]
+    scores = assessment.get("scores")
+    return (
+        sum(scores.values()) + scores["opening"] + scores["synergy"] + scores["payoff"]
+        if scores
+        else 0,
+        {"SELECT": 2, "REVIEW": 1, "REJECT": 0}[assessment["decision"]],
+        -len(row.decision.get("creative_weaknesses", [])),
     )
 
 
@@ -417,6 +430,7 @@ class RunWorker:
                         else (
                             ~recovery_key
                             & ~CreativePlanRevision.candidate_key.startswith("refinement-")
+                            & ~CreativePlanRevision.candidate_key.startswith("claim-free-")
                         ),
                     )
                     .order_by(CreativePlanRevision.candidate_key)
@@ -694,6 +708,67 @@ class RunWorker:
             save_media(session, row, plan, offered)
         return report, row if improved else None
 
+    def claim_free_drafts(self, session, run, evaluated, assessments):
+        """Save checked nonfactual rewrites separately from the original assessments."""
+        if run.inputs["intended_use"] != "PRIVATE_DRAFT":
+            return []
+        replacements = []
+        for row in evaluated:
+            original = Plan.model_validate(row.payload["plan"])
+            assessment = assessments[original.key]
+            copy = getattr(assessment, "claim_free_copy", None)
+            if assessment.copy_grounding != "UNSUPPORTED" or copy is None:
+                continue
+            beats = [beat for beat in original.beats if beat.caption is not None]
+            if len(beats) != len(copy.captions):
+                continue
+            for beat, caption in zip(beats, copy.captions, strict=True):
+                beat.caption = caption
+            plan = original.model_copy(
+                update={
+                    "hook": copy.captions[0],
+                    "payoff": copy.payoff,
+                    "claims": [],
+                    "alternative_hooks": [],
+                }
+            )
+            source_payload = run.diagnostics[
+                "recovery_payload"
+                if row.decision["planner_stage"] == "RECOVERY"
+                else "planner_payload"
+            ]
+            offered = stage_catalogue(run.catalogue, source_payload)
+            flags = validate_plan(plan, run.research, offered)
+            review = assessment.model_dump(mode="json")
+            review.update(copy_grounding="REVIEW", claim_free_copy=None)
+            if private_render_block(plan, review, flags, run.research):
+                continue
+            if Plan.model_validate(row.payload["plan"]).hook == plan.hook and all(
+                current.caption == previous.caption
+                for current, previous in zip(
+                    plan.beats, Plan.model_validate(row.payload["plan"]).beats, strict=True
+                )
+            ):
+                continue
+            draft = CreativePlanRevision(
+                run_id=run.id,
+                candidate_key=f"claim-free-{row.candidate_key}",
+                payload={"plan": plan.model_dump(mode="json")},
+                decision={
+                    "state": "NEEDS_REVIEW",
+                    "flags": flags,
+                    "evaluation": review,
+                    "creative_weaknesses": row.decision["creative_weaknesses"],
+                    "planner_stage": "EVALUATOR_ALTERNATIVE",
+                    "reason": copy.reason,
+                    "source_candidate": row.candidate_key,
+                },
+            )
+            session.add(draft)
+            save_media(session, draft, plan, offered)
+            replacements.append(draft)
+        return replacements
+
     def checkpoint_evaluation(self, claim, rows, result, refinement=None, *, baseline_only=False):
         """Finish selection and atomically queue permitted private drafts."""
         from app.video.layered import enqueue_v2
@@ -750,9 +825,19 @@ class RunWorker:
             renders, errors = [], []
             if run.inputs["auto_render"] and run.inputs["intended_use"] == "PRIVATE_DRAFT":
                 limit = run.inputs["max_auto_renders"]
-                auto_drafts = [row for row in [*selected, *review] if can_auto_draft(row, run)]
+                auto_drafts = sorted(
+                    (row for row in evaluated if can_auto_draft(row, run)),
+                    key=draft_rank,
+                    reverse=True,
+                )
                 if refinement and (baseline := report.get("baseline_candidate")):
                     auto_drafts = [row for row in auto_drafts if row.candidate_key == baseline]
+                if not auto_drafts and limit > 0:
+                    auto_drafts = sorted(
+                        self.claim_free_drafts(session, run, evaluated, assessments),
+                        key=draft_rank,
+                        reverse=True,
+                    )
                 if refined is not None and limit > 0 and can_auto_draft(refined, run):
                     auto_drafts.append(refined)
                 for row in auto_drafts:
@@ -760,7 +845,6 @@ class RunWorker:
                         continue
                     try:
                         with session.begin_nested():
-                            row.approval = approval(run, row, "AUTO_PRIVATE_DRAFT_POLICY")
                             renders.append(
                                 str(enqueue_v2(session, self.settings, run, row, "automatic").id)
                             )
@@ -775,8 +859,16 @@ class RunWorker:
             }
             if refined is not None:
                 (selected if refined.decision["state"] == "SELECTED" else review).append(refined)
-            if errors and not renders:
+            if renders:
+                outcome = "READY"
+            elif errors:
                 outcome = "RENDER_PREPARATION_FAILED"
+            elif (
+                run.inputs["intended_use"] == "PRIVATE_DRAFT"
+                and run.inputs["auto_render"]
+                and run.inputs["max_auto_renders"]
+            ):
+                outcome = "NO_CREATIVE_FIT"
             else:
                 outcome = "READY" if selected else "NEEDS_REVIEW" if review else "NO_CREATIVE_FIT"
             self.finish(run, outcome)

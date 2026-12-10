@@ -12,7 +12,7 @@ from app.creative.engine.models import CreativePlanRevision
 from app.creative.engine.retrieval import check_live
 from app.creative.engine.schemas import Plan, Role, Use
 from app.creative.engine.service import replace_slots
-from app.creative.engine.validation import validate_plan
+from app.creative.engine.validation import private_render_block, validate_plan
 from app.errors import DomainError
 from app.video.layered import check_v2_access
 from app.video.models import RenderJob, VideoArtifact, VideoSpec
@@ -83,6 +83,8 @@ class WorkspacePlan(PlanReceipt):
     state: str
     approved: bool
     needs_claim_review: bool
+    can_render_without_review: bool
+    recommendation_status: Literal["GENERATED", "SAVED", "DISCARDED", "REGENERATED"] | None
     can_edit: bool
     purpose: str
     audience: str
@@ -198,27 +200,56 @@ def plans_for_review(session, run, current, jobs):
     )
     latest = {}
     rendered = {(spec.plan_id, spec.plan_revision) for _, spec, _ in jobs}
+    completed = {
+        (spec.plan_id, spec.plan_revision)
+        for job, spec, artifact in jobs
+        if job.status == "SUCCEEDED" and artifact
+    }
     thumbnails = {}
     for row in rows:
         latest.setdefault(row.plan_id, row.revision)
         state = row.decision["state"]
-        if state == "REJECTED" or (
-            row.revision != latest[row.plan_id] and (row.plan_id, row.revision) not in rendered
+        key = (row.plan_id, row.revision)
+        if (
+            state == "REJECTED"
+            and key not in rendered
+            or (row.revision != latest[row.plan_id] and (row.plan_id, row.revision) not in rendered)
         ):
             continue
         plan = Plan.model_validate(row.payload["plan"])
+        private = run.inputs["intended_use"] == "PRIVATE_DRAFT"
+        can_render = (
+            private
+            and private_render_block(
+                plan, row.decision.get("evaluation"), row.decision["flags"], run.research
+            )
+            is None
+        )
+        recommendation = None
+        if private and run.entry_point == "ONBOARDING" and key in completed:
+            recommendation = (
+                row.feedback["status"]
+                if row.feedback
+                else "REGENERATED"
+                if row.revision > 1 or run.parent_id
+                else "GENERATED"
+            )
         editable = (
             current
             and run.status == "FINISHED"
             and row.revision == latest[row.plan_id]
-            and state in {"SELECTED", "NEEDS_REVIEW"}
+            and (state in {"SELECTED", "NEEDS_REVIEW"} or (can_render and key in rendered))
+            and recommendation != "DISCARDED"
         )
         yield WorkspacePlan(
             plan_id=row.plan_id,
             revision=row.revision,
             state=state,
             approved=bool(row.approval),
-            needs_claim_review=state == "NEEDS_REVIEW" or bool(row.decision.get("flags")),
+            needs_claim_review=not can_render
+            and (state == "NEEDS_REVIEW" or bool(row.decision.get("flags"))),
+            can_render_without_review=can_render,
+            recommendation_status=recommendation,
             can_edit=editable,
             purpose=plan.purpose,
             audience=plan.audience,
