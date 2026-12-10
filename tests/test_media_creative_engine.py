@@ -45,9 +45,11 @@ from app.media_understanding.models import MomentVersion, UnderstandingJob, Visu
 from app.models import ExtractionJob, Profile, now
 from app.transcription.models import MachineTranscript, MediaAnalysis
 from app.video import layered_render
+from app.video.layered import VideoPlanV2
 from app.video.models import MediaAsset, RenderJob
 from app.video.pixabay import LICENSE, PixabayMediaProvider
 from app.video.process import run_local
+from app.video.storage import LocalStorage
 from app.video.worker import RenderWorker
 from evaluations.creative_engine import export
 from tests.test_creative_workflow import campaign, seed
@@ -616,8 +618,8 @@ async def test_malformed_model_response_is_not_no_fit(engine, factory, tmp_path)
 async def test_shared_foreground_uses_pixabay_still(engine, factory, tmp_path, monkeypatch):
     client, settings = engine
     brand, _ = seed(factory)
-    source = ingest(factory, settings, clip(tmp_path / "subject.mp4"), "Reaction")
-    add_moment(factory, source)
+    source = ingest(factory, settings, clip_with_subject(tmp_path / "subject.mp4"), "Reaction")
+    add_moment(factory, source, keyed=True)
     with factory.begin() as session:
         row = session.get(MediaAsset, source)
         row.details = {**row.details, "composition_role": "KEYED_FOREGROUND"}
@@ -702,6 +704,18 @@ async def test_shared_foreground_uses_pixabay_still(engine, factory, tmp_path, m
     assert plan["decision"]["corrections"] == [
         {"code": "FORMAT_LABEL_NORMALIZED", "from": "TEXT_OVER_BACKGROUND", "to": "KEYED_REACTION"}
     ]
+
+    # Exercise the production FFmpeg graph with the actual acquired still and pinned clip.
+    with factory() as session:
+        render = session.get(RenderJob, UUID(run["renders"][0]["id"]))
+        timeline = VideoPlanV2.model_validate(render.inputs)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    diagnostics = layered_render.stage_v2(
+        timeline, LocalStorage(settings.media_storage_path), bundle, settings
+    )
+    assert len(diagnostics["chroma_matte_samples"]) == 3
+    assert (bundle / "picture.mp4").stat().st_size > 0
 
 
 class TestPictureRenderer:

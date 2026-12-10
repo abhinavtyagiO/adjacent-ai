@@ -39,6 +39,7 @@ const policies = [
   allow(`/creative-runs/${uuid}/media/[mba][1-9][0-9]{0,3}/thumbnail`, ['GET'], [], {media: true}),
   allow(`/creative-plans/${uuid}/revisions`, ['POST'], [], {receipt: true}),
   allow(`/creative-plans/${uuid}/revisions/[1-9][0-9]{0,8}/(?:approve|renders)`, ['POST'], [], {receipt: true}),
+  allow(`/creative-plans/${uuid}/revisions/[1-9][0-9]{0,8}/feedback`, ['PATCH']),
   allow(`/creative-generations/${uuid}`, ['GET']),
   allow(`${campaign}/research/${uuid}`, ['GET']),
   allow(`${campaign}/(?:concepts|shortlist)`, ['GET'], [...pagination, 'job_id']),
