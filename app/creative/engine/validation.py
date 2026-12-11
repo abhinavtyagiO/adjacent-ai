@@ -162,7 +162,7 @@ def default_foreground_audio(plan, catalogue):
     return plan.model_copy(update={"slots": slots}) if corrections else plan, corrections
 
 
-def validate_plan(plan, research, catalogue):
+def validate_plan(plan, research, catalogue, *, require_reaction_audio=False):
     """Return blocking and review codes without trusting model-provided approvals."""
     flags = {}
 
@@ -276,8 +276,11 @@ def validate_plan(plan, research, catalogue):
         mode = "MUSIC" if slot.role == "MUSIC" else slot.audio
         if mode not in item["modes"] or (slot.role == "MUSIC" and not slot.ref.startswith("a")):
             block("MEDIA_MODE_UNAVAILABLE")
-        if slot.role in {"PICTURE", "FOREGROUND"} and not item.get("analysis_id"):
-            block("REACTION_REQUIRES_MOMENT")
+        if slot.role in {"PICTURE", "FOREGROUND"}:
+            if not item.get("analysis_id"):
+                block("REACTION_REQUIRES_MOMENT")
+            if require_reaction_audio and slot.audio not in {"ORIGINAL", "DIALOGUE"}:
+                block("REACTION_AUDIO_REQUIRED")
         if (slot.role == "FOREGROUND") != item["keyable"]:
             block("KEYED_FOREGROUND_REQUIRED")
         if slot.output.end_ms > plan.duration_ms:

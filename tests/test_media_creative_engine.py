@@ -194,6 +194,7 @@ def engine(client, tmp_path, monkeypatch):
     monkeypatch.setenv("API_ACCESS_TOKEN", "test-creative-token")
     monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path / "store"))
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_ENABLED", "true")
+    monkeypatch.setenv("CREATIVE_ENGINE_REQUIRE_REACTION_AUDIO", "false")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_AUTO_RENDER", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_DURATION_SECONDS", "6")
     monkeypatch.setenv("PIXABAY_API_KEY", "")
@@ -920,8 +921,13 @@ async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory,
 
 
 @pytest.mark.parametrize("captions_requested", [True, False], ids=["subtitles", "default-audio"])
-async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path, captions_requested):
-    client, settings = engine
+async def test_keyed_render_and_dialogue_sync(
+    engine, factory, tmp_path, monkeypatch, captions_requested
+):
+    client, _ = engine
+    monkeypatch.setenv("CREATIVE_ENGINE_REQUIRE_REACTION_AUDIO", "true")
+    get_settings.cache_clear()
+    settings = get_settings()
     brand, _ = seed(factory)
     campaign_response = client.post(
         f"/v1/brands/{brand}/campaigns",
@@ -1730,3 +1736,14 @@ def test_default_foreground_audio_preserves_grants_and_complete_speech():
     assert next(slot for slot in audible.slots if slot.role == "BACKGROUND").audio == "MUTE"
     item["modes"].remove("ORIGINAL")
     assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])
+
+
+def test_private_reaction_policy_blocks_a_muted_reaction():
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text()
+    )
+    plan = Plan.model_validate(next(p for p in fixture["plans"] if p["key"] == "focus-time"))
+    flags = validate_plan(
+        plan, fixture["research"], fixture["catalogue"], require_reaction_audio=True
+    )
+    assert {"code": "REACTION_AUDIO_REQUIRED", "severity": "BLOCK"} in flags

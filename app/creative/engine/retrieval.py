@@ -399,7 +399,7 @@ def catalog(session, run, settings):
         offset += len(batch)
 
     target = run.inputs["target"]
-    minimum_ms, _ = duration_bounds(run.research)
+    minimum_ms, maximum_ms = duration_bounds(run.research)
     signals = audience_terms(target.get("audience") or "")
     signals |= terms(
         " ".join(
@@ -435,6 +435,15 @@ def catalog(session, run, settings):
             - 2 * len(terms(" ".join(row["unsuitable"])) & signals)
         )
     ranked = sorted(rows, key=lambda x: (-x["rank"], x["analysis_id"], x["moment_key"]))
+    background_candidates = ranked
+    if inputs.get("require_reaction_audio"):
+        ranked = [
+            row
+            for row in ranked
+            if set(row["modes"]) & {"ORIGINAL", "DIALOGUE"}
+            and (not row.get("original_requires_full_clip") or row["duration_ms"] <= maximum_ms)
+        ]
+
     selected, counts, routes = [], {}, {}
     hard_limit = min(
         settings.creative_engine_max_moments,
@@ -484,7 +493,7 @@ def catalog(session, run, settings):
         and (row["media_type"] == "IMAGE" or row["duration_ms"] >= minimum_ms)
     ]
     # Also offer analyzed unkeyed video as a background, even when no tag was supplied.
-    for row in ranked:
+    for row in background_candidates:
         if (
             not row["keyable"]
             and row["asset_id"] not in observed_keyed
@@ -518,8 +527,9 @@ def catalog(session, run, settings):
         "eligible_acquisitions": len(pool),
         "excluded_by_availability_or_permissions": rejected_permissions,
         "excluded_missing_original": missing_originals,
-        "eligible_moments": len(rows),
-        "omitted_moments": len(rows) - len(selected) - len(reserve),
+        "eligible_moments": len(ranked),
+        "excluded_reactions_without_usable_audio": len(rows) - len(ranked),
+        "omitted_moments": len(ranked) - len(selected) - len(reserve),
         "reserved_moments": len(reserve),
         "moment_routes": routes,
         "omitted_backgrounds": original_backgrounds - len(backgrounds),
@@ -537,11 +547,19 @@ def check_live(session, run, selected, *, transfer=False, lock=False):
     if asset is None:
         raise DomainError("ENGINE_MEDIA_MISSING", "Selected media is unavailable", 409)
     modes = permitted_modes(asset, run.brand_id, run.inputs)
+    digest = digest_json(asset.permissions)
+    sound_grant = asset.details.get("private_foreground_sound_grant") or {}
+    picture_grant_unchanged = (
+        run.inputs["intended_use"] == "PRIVATE_DRAFT"
+        and selected.get("mode", "MUTE") == "MUTE"
+        and sound_grant.get("before") == selected["grant_digest"]
+        and sound_grant.get("after") == digest
+    )
     if (
         not modes
         or selected.get("mode", "MUTE") not in modes
         or describe_file(session, asset) != selected["file"]
-        or digest_json(asset.permissions) != selected["grant_digest"]
+        or (digest != selected["grant_digest"] and not picture_grant_unchanged)
     ):
         raise DomainError("ENGINE_MEDIA_CHANGED", "Selected media or its grants changed", 409)
     if transfer and selected.get("analysis_id") and not asset.permissions.get("transfer_frames"):

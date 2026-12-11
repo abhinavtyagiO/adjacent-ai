@@ -445,7 +445,12 @@ class RunWorker:
                     plan, corrections = normalize_format(plan)
                     plan, audio_corrections = default_foreground_audio(plan, offered)
                     corrections.extend(audio_corrections)
-                    flags = validate_plan(plan, run.research, offered)
+                    flags = validate_plan(
+                        plan,
+                        run.research,
+                        offered,
+                        require_reaction_audio=run.inputs.get("require_reaction_audio", False),
+                    )
                     if plan.key in keys or normalized(plan.hook) in hooks:
                         flags.append({"code": "DUPLICATE_PLAN", "severity": "BLOCK"})
                     if index > run.diagnostics["planner_payload"]["max_plans"]:
@@ -663,7 +668,12 @@ class RunWorker:
             return report, None
         plan, corrections = normalize_format(result.revision)
         final = result.final_assessment
-        flags = validate_plan(plan, run.research, offered)
+        flags = validate_plan(
+            plan,
+            run.research,
+            offered,
+            require_reaction_audio=run.inputs.get("require_reaction_audio", False),
+        )
         if default_foreground_audio(plan, offered)[1]:
             # The third call judged the exact proposed creative. Preserve the baseline instead
             # of changing the soundtrack after its final assessment.
@@ -832,9 +842,21 @@ class RunWorker:
             renders, errors = [], []
             if run.inputs["auto_render"] and run.inputs["intended_use"] == "PRIVATE_DRAFT":
                 limit = run.inputs["max_auto_renders"]
+
+                def render_priority(row):
+                    audible_reaction = any(
+                        slot["role"] in {"FOREGROUND", "PICTURE"}
+                        and slot["audio"] in {"ORIGINAL", "DIALOGUE"}
+                        for slot in row.payload["plan"]["slots"]
+                    )
+                    return (
+                        bool(run.inputs.get("require_reaction_audio") and audible_reaction),
+                        draft_rank(row),
+                    )
+
                 auto_drafts = sorted(
                     (row for row in evaluated if can_auto_draft(row, run)),
-                    key=draft_rank,
+                    key=render_priority,
                     reverse=True,
                 )
                 if refinement and (baseline := report.get("baseline_candidate")):
