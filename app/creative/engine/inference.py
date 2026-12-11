@@ -42,7 +42,11 @@ and frame anchor timestamps first, then map them to the output. Preserve full au
 segments. Keep original audio on FOREGROUND or PICTURE whenever ORIGINAL is offered and the
 trim keeps spoken lines intact. Use DIALOGUE when exact offered subtitles help. A clip marked
 original_requires_full_clip may use ORIGINAL only over its entire source duration. Leave
-backgrounds muted. Music aliases are instrumental only.
+backgrounds muted. Music aliases are instrumental only. If require_reaction_audio is true,
+every FOREGROUND or PICTURE slot must use ORIGINAL or DIALOGUE. If any suitable audible
+reaction is offered, propose at least one executable plan using it. Prefer a meaningful complete
+spoken line when available. Check the full-clip requirement and speech boundaries before choosing
+the source trim.
 
 Keep at least one viable treatment with no product claims when the brief permits it. A clear
 positioning line can work without an objective promise. Choose simple eligible media if a more
@@ -319,6 +323,7 @@ def planner_payload(run, catalogue, settings):
         "schema_version": 2,
         "entry_point": run.entry_point,
         "intended_use": run.inputs["intended_use"],
+        "require_reaction_audio": run.inputs.get("require_reaction_audio", False),
         "max_plans": settings.creative_engine_max_plans,
         "constraints": production_constraints(),
         "research": {

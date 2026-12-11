@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     creative_engine_planner_timeout_seconds: float = Field(120, gt=0, le=300)
     creative_engine_evaluator_timeout_seconds: float = Field(90, gt=0, le=300)
     creative_engine_inference_requests: int = Field(2, ge=0, le=3)
+    creative_engine_require_reaction_audio: bool = True
     creative_engine_auto_render_limit: int = Field(1, ge=0, le=8)
     creative_engine_max_staged_bytes: int = Field(192 * 1024 * 1024, ge=1024, le=1024**3)
     creative_engine_original_cache_path: Path | None = None

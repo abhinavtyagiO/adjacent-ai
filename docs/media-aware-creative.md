@@ -33,8 +33,21 @@ transfer. A moment that needs dialogue still requires authorized audio and suppo
 New drafts keep the original audio of the foreground clip or full-frame reaction by default
 when the asset is permitted for both audio and dialogue. A saved transcript can provide trim
 boundaries without sharing its text. If the boundaries are unavailable, the original track can be
-used only with the full clip. A video may still be silent when its footage is silent, permission
-is missing, or the chosen trim would cut speech. The editor can mute the original track.
+used only with the full clip. New private runs require original sound for reaction shots.
+The engine skips clips without permission or a usable audio trim. An eligible background-only
+treatment can still be generated when no audible reaction fits. The editor can mute an existing
+draft as an explicit edit.
+
+Use the following operator command when private sound reuse has been authorized for shared
+foreground clips that already have private picture permission.
+
+```sh
+python -m evaluations.creative_engine private-foreground-sound \
+  --authorization-ref "$PRIVATE_SOUND_AUTHORIZATION_REF"
+```
+
+This writes the authorization and preserves earlier muted drafts. Commercial sound and dialogue
+permissions are separate.
 
 The planner gets a few exact lines to choose from. The backend uses the full saved speech
 boundaries to reject a trim that cuts a line, even when that line was omitted from the prompt.

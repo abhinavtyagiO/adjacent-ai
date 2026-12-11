@@ -200,6 +200,9 @@ class RunService:
         inputs = {
             "target": target.model_dump(mode="json"),
             "intended_use": request.intended_use,
+            "require_reaction_audio": (
+                request.intended_use == "PRIVATE_DRAFT" and s.creative_engine_require_reaction_audio
+            ),
             "region": target.region,
             "channel": target.target_platform,
             "workspace_id": workspace,

@@ -22,10 +22,12 @@ from app.creative.models import Campaign
 from app.creative.service import require, view
 from app.db import session_factory
 from app.errors import DomainError
+from app.media_library.intake import digest_json
+from app.media_library.models import MediaLibrary
 from app.media_library.schemas import Permissions
 from app.media_library.storage import media_storage
 from app.media_understanding.models import MomentVersion
-from app.models import Brand, Profile
+from app.models import Brand, Profile, now
 from app.video.layered import check_v2_access
 from app.video.models import MediaAsset, RenderJob, VideoArtifact, VideoSpec
 
@@ -271,6 +273,62 @@ def private_grant(session, args):
     session.commit()
 
 
+def private_foreground_sound(session, authorization_ref):
+    """Extend only existing private picture grants on shared foreground assets."""
+    if not authorization_ref.strip():
+        raise DomainError(
+            "ENGINE_DRAFT_AUTHORIZATION", "Supply written private audio authorization"
+        )
+    assets = list(
+        session.scalars(
+            select(MediaAsset)
+            .join(MediaLibrary, MediaLibrary.id == MediaAsset.library_id)
+            .where(
+                MediaLibrary.kind == "PLATFORM",
+                MediaAsset.brand_id.is_(None),
+                MediaAsset.status == "READY",
+                MediaAsset.media_type == "VIDEO",
+                MediaAsset.details["composition_role"].astext == "KEYED_FOREGROUND",
+            )
+            .order_by(MediaAsset.id)
+            .with_for_update(of=MediaAsset)
+        )
+    )
+    updated = already_enabled = 0
+    for asset in assets:
+        grants = asset.permissions
+        if (
+            grants.get("revoked")
+            or not grants.get("private_draft")
+            or not asset.details.get("audio_streams")
+        ):
+            continue
+        if grants.get("private_audio") is True and grants.get("private_dialogue") is True:
+            already_enabled += 1
+            continue
+        new_grants = {**grants, "private_audio": True, "private_dialogue": True}
+        Permissions.model_validate(
+            {key: value for key, value in new_grants.items() if key in Permissions.model_fields}
+        )
+        asset.permissions = new_grants
+        asset.details = {
+            **asset.details,
+            "private_foreground_sound_grant": {
+                "authorization_ref": authorization_ref,
+                "before": digest_json(grants),
+                "after": digest_json(new_grants),
+                "at": now().isoformat(),
+            },
+        }
+        updated += 1
+    session.commit()
+    return {
+        "foreground_clips_checked": len(assets),
+        "updated": updated,
+        "already_enabled": already_enabled,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -299,6 +357,11 @@ def main():
     grants.add_argument("--authorization-ref", required=True)
     grants.add_argument("--allow-audio", action="store_true")
     grants.add_argument("--allow-dialogue", action="store_true")
+    sound = commands.add_parser(
+        "private-foreground-sound",
+        help="Enable authorized sound for shared foreground videos with existing private grants",
+    )
+    sound.add_argument("--authorization-ref", required=True)
     args = parser.parse_args()
     settings = get_settings()
     factory = session_factory(settings.database_url)
@@ -312,6 +375,8 @@ def main():
                 print(
                     json.dumps(jsonable_encoder(replay(session, settings, args.run_id)), indent=2)
                 )
+            elif args.command == "private-foreground-sound":
+                print(json.dumps(private_foreground_sound(session, args.authorization_ref)))
             else:
                 private_grant(session, args)
     except DomainError as exc:
