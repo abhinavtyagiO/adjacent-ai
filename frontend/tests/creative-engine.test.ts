@@ -4,7 +4,7 @@ import {canTryAnotherDirection, initialPlan, planChanges, runMessage, runPoll} f
 
 const plan: WorkspacePlan = {
   plan_id: 'plan', revision: 2, state: 'NEEDS_REVIEW', approved: false,
-  needs_claim_review: true, can_edit: true, purpose: 'Help students plan',
+  needs_claim_review: true, can_render_without_review: false, recommendation_status: null, can_edit: true, purpose: 'Help students plan',
   audience: 'Students', hook: 'Make room for study', payoff: 'Plan your study interval',
   duration_seconds: 3.5,
   captions: [{beat_index: 0, text: 'Make room for study'}, {beat_index: 3, text: 'Plan your study interval'}],

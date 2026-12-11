@@ -1,0 +1,856 @@
+{
+  "research": {
+    "brief": {
+      "cta": null,
+      "region": null,
+      "concern": null,
+      "audience": null,
+      "language": null,
+      "objective": null,
+      "aspect_ratio": "9:16",
+      "offering_key": null,
+      "destination_url": null,
+      "promotion_scope": "BRAND",
+      "target_platform": null,
+      "duration_seconds": 15,
+      "creative_exclusions": [],
+      "creative_references": []
+    },
+    "duration_policy": {
+      "mode": "FLEXIBLE",
+      "max_ms": 60000,
+      "min_ms": 3000,
+      "preferred_ms": 15000
+    },
+    "restrictions": {
+      "prohibited_terms": [],
+      "sensitive_topics": [
+        "ADHD and mental wellbeing",
+        "Screen time addiction"
+      ],
+      "legal_disclaimers": [
+        "Stripe purchases have a 30-day money-back guarantee; iPhone app purchases are processed by Apple and cannot be refunded by Opal directly."
+      ],
+      "prohibited_claims": [],
+      "brand_safety_rules": [
+        "Use logos as provided; do not recreate, recolor, stretch or apply effects.",
+        "Use the app icon as provided in its original rounded-square shape; do not crop, reshape, add borders, containers or shadows.",
+        "Show focus gems on pure black; do not crop, recolor or overlay text.",
+        "Do not crop or annotate official app screenshots; use only provided brand imagery files.",
+        "Reserve gradients for in-app milestone moments, not backgrounds or dominant elements."
+      ],
+      "approval_requirements": "Brand kit asks users to reach out before publishing if unsure or if a use case is not covered.",
+      "compliance_requirements": []
+    },
+    "limitations": [
+      "Saved sources only; no recrawl or additional brand extraction.",
+      "Audience hypotheses and creative references are not verified product facts.",
+      "Customer quotations may be negative, mixed or aspirational; never turn them into positive proof.",
+      "A source URL or asset mention does not establish possession or advertising permission."
+    ],
+    "items": [
+      {
+        "id": "r-10974100ded5bd67",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "path": "/brand_voice/tone/0",
+        "text": "Encouraging",
+        "origin": "AI_EXTRACTED",
+        "capability": false,
+        "source_urls": []
+      },
+      {
+        "id": "r-6fce4aa27de1557f",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "path": "/value_propositions/primary",
+        "text": "Protect focus automatically so people can spend less time scrolling and more time on what matters.",
+        "origin": "AI_EXTRACTED",
+        "capability": true,
+        "source_urls": []
+      },
+      {
+        "id": "r-d0104af5493d5c59",
+        "kind": "AI_HYPOTHESIS",
+        "path": "/customer_personas_and_audience_segments/segments/0/name",
+        "text": "Work and study focus seekers",
+        "origin": "INFERRED",
+        "capability": false,
+        "source_urls": []
+      },
+      {
+        "id": "r-71ce2b68e9703c54",
+        "kind": "AI_HYPOTHESIS",
+        "path": "/customer_psychology/pain_points/0",
+        "text": "Reaching for distracting apps during work or study",
+        "origin": "INFERRED",
+        "capability": false,
+        "source_urls": []
+      },
+      {
+        "id": "r-2e31df7220b2cb28",
+        "kind": "EXTRACTED_PROVISIONAL",
+        "path": "/value_propositions/functional_benefits/0",
+        "text": "Block distracting apps on a schedule or timer",
+        "origin": "AI_EXTRACTED",
+        "capability": true,
+        "source_urls": []
+      }
+    ]
+  },
+  "catalogue": {
+    "b1": {
+      "modes": [
+        "MUTE"
+      ],
+      "keyable": false,
+      "media_type": "IMAGE",
+      "duration_ms": 0,
+      "file": {
+        "sha256": "b1"
+      }
+    },
+    "m1": {
+      "modes": [
+        "MUTE"
+      ],
+      "range": [
+        3733,
+        6533
+      ],
+      "frames": {
+        "f009": 3733,
+        "f010": 4667,
+        "f011": 5600,
+        "f012": 6500
+      },
+      "keyable": true,
+      "dependence": "UNKNOWN",
+      "media_type": "VIDEO",
+      "analysis_id": "1c07f8d5-78ac-40d4-a85e-f79a6b48d8f1",
+      "duration_ms": 6533,
+      "file": {
+        "sha256": "m1"
+      }
+    },
+    "m13": {
+      "modes": [
+        "MUTE"
+      ],
+      "range": [
+        0,
+        1500
+      ],
+      "frames": {
+        "f001": 0,
+        "f002": 767,
+        "f003": 1000,
+        "f004": 1267,
+        "f005": 1333
+      },
+      "keyable": true,
+      "dependence": "UNKNOWN",
+      "media_type": "VIDEO",
+      "analysis_id": "003ae6e6-3855-4cec-a69a-3dc81b87c4aa",
+      "duration_ms": 9266,
+      "file": {
+        "sha256": "m13"
+      }
+    },
+    "m2": {
+      "modes": [
+        "MUTE"
+      ],
+      "range": [
+        0,
+        7501
+      ],
+      "frames": {
+        "f001": 0,
+        "f002": 2467,
+        "f003": 4900,
+        "f004": 7367,
+        "f005": 7500
+      },
+      "keyable": true,
+      "dependence": "UNKNOWN",
+      "media_type": "VIDEO",
+      "analysis_id": "3c99373d-4b35-430b-8476-51c1d6b3575f",
+      "duration_ms": 17166,
+      "file": {
+        "sha256": "m2"
+      }
+    },
+    "m4": {
+      "modes": [
+        "MUTE"
+      ],
+      "range": [
+        4000,
+        7300
+      ],
+      "frames": {
+        "f009": 4167,
+        "f010": 5200,
+        "f011": 6233,
+        "f012": 7267
+      },
+      "keyable": true,
+      "dependence": "NOT_NEEDED",
+      "media_type": "VIDEO",
+      "analysis_id": "5a46698a-fbee-4d3b-9e09-8bec41090b06",
+      "duration_ms": 7300,
+      "file": {
+        "sha256": "m4"
+      }
+    },
+    "m6": {
+      "modes": [
+        "MUTE"
+      ],
+      "range": [
+        2200,
+        4100
+      ],
+      "frames": {
+        "f004": 2800,
+        "f005": 3700
+      },
+      "keyable": true,
+      "dependence": "HELPFUL",
+      "media_type": "VIDEO",
+      "analysis_id": "5e0f9ffc-5c38-4102-aa0e-0b97bb4429ba",
+      "duration_ms": 6500,
+      "file": {
+        "sha256": "m6"
+      }
+    }
+  },
+  "plans": [
+    {
+      "cta": null,
+      "key": "workday-reset",
+      "hook": "Me: back to work. My brain: one more scroll.",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 1700,
+            "start_ms": 0
+          },
+          "visual": "In the first second, a keyed person tips their head back over a home-office workspace. Show the caption immediately; the person is a visual reaction, not an endorsement.",
+          "caption": "Me: back to work. My brain: one more scroll.",
+          "anchor_ref": "m4",
+          "caption_time": {
+            "end_ms": 1700,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f009",
+          "anchor_output_ms": 167
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 3300,
+            "start_ms": 1700
+          },
+          "visual": "The person settles more upright as the workspace remains behind them. Replace the hook with the brand payoff.",
+          "caption": "Opal helps protect your focus automatically.",
+          "anchor_ref": "m4",
+          "caption_time": {
+            "end_ms": 3300,
+            "start_ms": 1700
+          },
+          "anchor_frame_id": "f011",
+          "anchor_output_ms": 2233
+        }
+      ],
+      "slots": [
+        {
+          "ref": "m4",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 3300,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 7300,
+            "start_ms": 4000
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "b1",
+          "role": "BACKGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 3300,
+            "start_ms": 0
+          },
+          "source": null,
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal helps protect focus automatically.",
+          "evidence_ids": [
+            "r-6fce4aa27de1557f"
+          ]
+        }
+      ],
+      "driver": "RECOGNITION",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal helps protect your focus automatically.",
+      "purpose": "Build brand awareness through a recognizable workday distraction.",
+      "audience": "People who want to stay focused while working or studying.",
+      "mechanism": "A keyed reaction over a home-office image makes the workday context immediate. The head movement supplies a visual reset as the caption moves from the distraction to the brand-wide payoff; the person,",
+      "objective": "Connect Opal with protecting attention during work.",
+      "fit_reason": "The keyed workspace establishes the work situation without inventing app footage, while the visible head movement makes the brief reset memorable. Brand-wide payoff is supported by provisional brand evidence.",
+      "duration_ms": 3300,
+      "evidence_ids": [
+        "r-6fce4aa27de1557f",
+        "r-71ce2b68e9703c54"
+      ],
+      "offering_key": null,
+      "starting_point": "MEDIA",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "When the workday meets one more scroll."
+      ],
+      "audience_response": "Recognize the distraction and remember Opal as a way to protect focus."
+    },
+    {
+      "cta": null,
+      "key": "attention-zoom",
+      "hook": "Your focus when you check just one app:",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 2500,
+            "start_ms": 0
+          },
+          "visual": "In the first second, a centered person faces forward over a home-office workspace, already beginning to appear smaller. Caption appears immediately.",
+          "caption": "Your focus when you check just one app:",
+          "anchor_ref": "m2",
+          "caption_time": {
+            "end_ms": 2500,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f002",
+          "anchor_output_ms": 2467
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 5000,
+            "start_ms": 2500
+          },
+          "visual": "The figure continues to become smaller against the fixed workspace; replace the hook with the Opal message. The person is a visual metaphor, not a product user or endorser.",
+          "caption": "Opal helps protect focus automatically, so you can spend less time scrolling.",
+          "anchor_ref": "m2",
+          "caption_time": {
+            "end_ms": 5000,
+            "start_ms": 2500
+          },
+          "anchor_frame_id": "f003",
+          "anchor_output_ms": 4900
+        }
+      ],
+      "slots": [
+        {
+          "ref": "m2",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 5000,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 5000,
+            "start_ms": 0
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "b1",
+          "role": "BACKGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 5000,
+            "start_ms": 0
+          },
+          "source": null,
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal helps protect focus automatically so people can spend less time scrolling.",
+          "evidence_ids": [
+            "r-6fce4aa27de1557f"
+          ]
+        }
+      ],
+      "driver": "RELEVANCE",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal helps protect focus automatically, so you can spend less time scrolling.",
+      "purpose": "Introduce Opal through a simple visual metaphor for reclaiming attention.",
+      "audience": "People who find distracting apps competing with work or study.",
+      "mechanism": "The person's changing size creates a visual contrast with the fixed home-office background. Short text reframes a familiar work interruption, then introduces Opal's brand-wide promise. The reaction is",
+      "objective": "Build awareness of Opal's focus-protection positioning.",
+      "fit_reason": "The changing figure size gives the opening a distinctive visual device, and the keyed office background locates the distraction in a recognizable work setting. The payoff stays brand-wide and avoids implying a testimonial.",
+      "duration_ms": 5000,
+      "evidence_ids": [
+        "r-6fce4aa27de1557f",
+        "r-71ce2b68e9703c54"
+      ],
+      "offering_key": null,
+      "starting_point": "MEDIA",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "That workday detour into an app."
+      ],
+      "audience_response": "See the familiar pull of distraction and associate Opal with making room for focus."
+    },
+    {
+      "cta": null,
+      "key": "work-scroll-double-take",
+      "hook": "Me: just one quick scroll during work.",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 2800,
+            "start_ms": 0
+          },
+          "visual": "First second: a wide-eyed cat faces the camera over a home-office workspace. Key out the green; this is a silent visual joke, not an endorsement.",
+          "caption": "Me: just one quick scroll during work.",
+          "anchor_ref": "m1",
+          "caption_time": {
+            "end_ms": 2800,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f009",
+          "anchor_output_ms": 0
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 4700,
+            "start_ms": 2800
+          },
+          "visual": "Cut to the suited person\u2019s widening eyes over the same workspace; keep the reaction silent.",
+          "caption": "Opal can block distracting apps on a schedule.",
+          "anchor_ref": "m6",
+          "caption_time": {
+            "end_ms": 4700,
+            "start_ms": 2800
+          },
+          "anchor_frame_id": "f004",
+          "anchor_output_ms": 3400
+        }
+      ],
+      "slots": [
+        {
+          "ref": "b1",
+          "role": "BACKGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 4700,
+            "start_ms": 0
+          },
+          "source": null,
+          "segment_ids": []
+        },
+        {
+          "ref": "m1",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 2800,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 6533,
+            "start_ms": 3733
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "m6",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 4700,
+            "start_ms": 2800
+          },
+          "source": {
+            "end_ms": 4100,
+            "start_ms": 2200
+          },
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal can block distracting apps on a schedule.",
+          "evidence_ids": [
+            "r-2e31df7220b2cb28"
+          ]
+        }
+      ],
+      "driver": "RECOGNITION",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal can block distracting apps on a schedule.",
+      "purpose": "Build brand awareness around the interruption of a work session by distracting apps.",
+      "audience": "People who find themselves reaching for distracting apps while working.",
+      "mechanism": "Key two silent reactions over a portrait crop of the home-office image. The workspace establishes the work context; the cat\u2019s wide eyes make the opening interruption immediately legible, and the cut \ud83d\ude2e",
+      "objective": "Make Opal\u2019s focus-protection benefit memorable in a relatable work context.",
+      "fit_reason": "The home-office setting supports the inferred work scenario, while the two visible reactions provide a compact contrast without suggesting either subject uses or endorses Opal.",
+      "duration_ms": 4700,
+      "evidence_ids": [
+        "r-71ce2b68e9703c54",
+        "r-2e31df7220b2cb28",
+        "r-6fce4aa27de1557f"
+      ],
+      "offering_key": null,
+      "starting_point": "MEDIA",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "A quick scroll. In the middle of work.",
+        "When the work break becomes a scroll break."
+      ],
+      "audience_response": "Recognize the situation and associate Opal with protecting focus."
+    },
+    {
+      "cta": null,
+      "key": "focus-reset",
+      "hook": "When your focus needs a reset.",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "visual": "First second: a gray animated character raises its hands toward its eyes over a home-office workspace. Remove the green background; no dialogue.",
+          "caption": "When your focus needs a reset.",
+          "anchor_ref": "m13",
+          "caption_time": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f002",
+          "anchor_output_ms": 767
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 4800,
+            "start_ms": 1500
+          },
+          "visual": "Cut to the person settling upright with a slight smile over the same workspace. The expression is a visual transition, not a testimonial.",
+          "caption": "Opal helps protect focus automatically, so there\u2019s more time for what matters.",
+          "anchor_ref": "m4",
+          "caption_time": {
+            "end_ms": 4800,
+            "start_ms": 1500
+          },
+          "anchor_frame_id": "f010",
+          "anchor_output_ms": 2700
+        }
+      ],
+      "slots": [
+        {
+          "ref": "b1",
+          "role": "BACKGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 4800,
+            "start_ms": 0
+          },
+          "source": null,
+          "segment_ids": []
+        },
+        {
+          "ref": "m13",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "m4",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 4800,
+            "start_ms": 1500
+          },
+          "source": {
+            "end_ms": 7300,
+            "start_ms": 4000
+          },
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal helps protect focus automatically, so there\u2019s more time for what matters.",
+          "evidence_ids": [
+            "r-6fce4aa27de1557f"
+          ]
+        }
+      ],
+      "driver": "DESIRE",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal helps protect focus automatically, so there\u2019s more time for what matters.",
+      "purpose": "Position focus protection as an encouraging reset rather than a productivity lecture.",
+      "audience": "People who want fewer scrolling interruptions during work or study.",
+      "mechanism": "Open on an animated character raising its hands to its face, keyed over the workspace; then cut to a person settling into a slight smile. The workspace grounds the focus theme, while the silent change",
+      "objective": "Connect Opal\u2019s automatic focus protection with making time for what matters.",
+      "fit_reason": "The gesture creates an immediate visual opening, and the keyed office background makes the abstract focus benefit relevant to work or study. No product interface, testimonial or unverified feature is implied.",
+      "duration_ms": 4800,
+      "evidence_ids": [
+        "r-d0104af5493d5c59",
+        "r-6fce4aa27de1557f",
+        "r-10974100ded5bd67"
+      ],
+      "offering_key": null,
+      "starting_point": "BRAND",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "A little less scrolling. A little more focus.",
+        "Give your attention some room."
+      ],
+      "audience_response": "Feel encouraged to make room for focused time."
+    },
+    {
+      "cta": null,
+      "key": "focus-time",
+      "hook": "When focus time becomes scrolling time",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 3200,
+            "start_ms": 0
+          },
+          "visual": "In the first second, the centered, unsmiling figure appears over a home-office desk as the figure begins to recede. Production: key out green; crop the workspace to portrait.",
+          "caption": "When focus time becomes scrolling time",
+          "anchor_ref": "m2",
+          "caption_time": {
+            "end_ms": 3200,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f001",
+          "anchor_output_ms": 0
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 7000,
+            "start_ms": 3200
+          },
+          "visual": "The figure continues to recede over the same desk; replace the hook with the brand benefit.",
+          "caption": "Opal blocks distracting apps on a schedule or timer.",
+          "anchor_ref": "m2",
+          "caption_time": {
+            "end_ms": 7000,
+            "start_ms": 3200
+          },
+          "anchor_frame_id": "f003",
+          "anchor_output_ms": 4900
+        }
+      ],
+      "slots": [
+        {
+          "ref": "m2",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 7000,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 7000,
+            "start_ms": 0
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "b1",
+          "role": "BACKGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 7000,
+            "start_ms": 0
+          },
+          "source": null,
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal blocks distracting apps on a schedule or timer.",
+          "evidence_ids": [
+            "r-2e31df7220b2cb28"
+          ]
+        }
+      ],
+      "driver": "RECOGNITION",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal can block distracting apps on a schedule or timer.",
+      "purpose": "Build brand awareness around protecting work time from distracting apps.",
+      "audience": "People seeking more focus while working or studying",
+      "mechanism": "Key the unsmiling figure over the home-office image. The figure\u2019s changing scale makes the familiar distraction moment visually immediate; the desk background locates the joke at work. Switch the on-s",
+      "objective": "Connect a recognizable workday distraction to Opal\u2019s brand-wide focus benefit.",
+      "fit_reason": "The changing reaction supplies motion without stretching footage; the office image makes the imagined work situation legible. The figure is a visual device, not a testimonial.",
+      "duration_ms": 7000,
+      "evidence_ids": [
+        "r-71ce2b68e9703c54",
+        "r-6fce4aa27de1557f",
+        "r-2e31df7220b2cb28"
+      ],
+      "offering_key": null,
+      "starting_point": "MEDIA",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "The work tab is open. So is everything else."
+      ],
+      "audience_response": "Recognize the situation and consider Opal for protecting focus."
+    },
+    {
+      "cta": null,
+      "key": "attention-peek",
+      "hook": "Me trying not to peek at my apps",
+      "beats": [
+        {
+          "role": "HOOK",
+          "output": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "visual": "In the first second, the animated character raises its hands toward its eyes over a home-office desk. Production: key out green; crop the workspace to portrait.",
+          "caption": "Me trying not to peek at my apps",
+          "anchor_ref": "m13",
+          "caption_time": {
+            "end_ms": 3000,
+            "start_ms": 0
+          },
+          "anchor_frame_id": "f002",
+          "anchor_output_ms": 767
+        },
+        {
+          "role": "TURN",
+          "output": {
+            "end_ms": 3000,
+            "start_ms": 1500
+          },
+          "visual": "Cut to the wide-eyed cat over the same desk; retain the hook long enough to read it.",
+          "caption": null,
+          "anchor_ref": "m1",
+          "caption_time": null,
+          "anchor_frame_id": "f010",
+          "anchor_output_ms": 2434
+        },
+        {
+          "role": "PAYOFF",
+          "output": {
+            "end_ms": 6000,
+            "start_ms": 3000
+          },
+          "visual": "The cat remains visible as the caption changes. Cut to the unsmiling figure at 4300 ms to keep the payoff moving.",
+          "caption": "Opal helps protect focus automatically.",
+          "anchor_ref": "m2",
+          "caption_time": {
+            "end_ms": 6000,
+            "start_ms": 3000
+          },
+          "anchor_frame_id": "f001",
+          "anchor_output_ms": 4300
+        }
+      ],
+      "slots": [
+        {
+          "ref": "m13",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "source": {
+            "end_ms": 1500,
+            "start_ms": 0
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "m1",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 4300,
+            "start_ms": 1500
+          },
+          "source": {
+            "end_ms": 6533,
+            "start_ms": 3733
+          },
+          "segment_ids": []
+        },
+        {
+          "ref": "m2",
+          "role": "FOREGROUND",
+          "audio": "MUTE",
+          "output": {
+            "end_ms": 6000,
+            "start_ms": 4300
+          },
+          "source": {
+            "end_ms": 1700,
+            "start_ms": 0
+          },
+          "segment_ids": []
+        }
+      ],
+      "claims": [
+        {
+          "text": "Opal helps protect focus automatically.",
+          "evidence_ids": [
+            "r-6fce4aa27de1557f"
+          ]
+        }
+      ],
+      "driver": "CURIOSITY",
+      "format": "KEYED_REACTION",
+      "payoff": "Opal helps protect focus automatically.",
+      "purpose": "Make Opal memorable through a playful visual metaphor for returning attention to work.",
+      "audience": "People who want fewer scrolling distractions during work",
+      "mechanism": "Open on the animated character raising its hands over its eyes, keyed over the desk; then cut to the wide-eyed cat for the brand payoff. The office background grounds both reactions in the sa",
+      "objective": "Introduce the brand\u2019s focus-protection promise using a distinctive reaction.",
+      "fit_reason": "The hands-over-eyes action creates an immediate visual hook; the keyed desk makes the imagined app-checking situation clear. The reactions do not imply product use or endorsement.",
+      "duration_ms": 6000,
+      "evidence_ids": [
+        "r-71ce2b68e9703c54",
+        "r-6fce4aa27de1557f"
+      ],
+      "offering_key": null,
+      "starting_point": "MEDIA",
+      "audience_origin": "HYPOTHESIS",
+      "alternative_hooks": [
+        "One little peek during work\u2026"
+      ],
+      "audience_response": "Smile at the visual contrast and associate Opal with protecting focus."
+    }
+  ]
+}

@@ -10,7 +10,14 @@ from app.api.read_models import Page
 from app.api.routes import DB, authorize, extraction_binding
 from app.config import get_settings
 from app.creative.engine.models import CreativePlanRevision, CreativeRun, CreativeRunCall
-from app.creative.engine.schemas import Alias, Approval, Regenerate, RenderSubmission, RunRequest
+from app.creative.engine.schemas import (
+    Alias,
+    Approval,
+    RecommendationFeedback,
+    Regenerate,
+    RenderSubmission,
+    RunRequest,
+)
 from app.creative.engine.service import RunService
 from app.creative.engine.workspace import (
     WORKSPACE_ENGINE,
@@ -28,7 +35,7 @@ from app.creative.engine.workspace import (
 from app.creative.models import Campaign
 from app.creative.service import require, view
 from app.errors import DomainError
-from app.models import Brand
+from app.models import Brand, now
 from app.video.layered import enqueue_v2
 from app.video.models import RenderJob, VideoSpec
 from app.video.routes import job_view, object_response, private_media
@@ -254,7 +261,18 @@ def get_run(run_id: UUID, session: DB):
         "plans": [view(plan) for plan in plans],
         "calls": [{k: v for k, v in view(row).items() if k != "result"} for row in calls],
         "renders": [job_view(job, session) for job in jobs],
-        "diagnostics": {k: v for k, v in run.diagnostics.items() if k != "planner_payload"},
+        "diagnostics": {
+            k: v
+            for k, v in run.diagnostics.items()
+            if k
+            not in {
+                "planner_payload",
+                "recovery_payload",
+                "refinement_payload",
+                "evaluator_payload",
+                "stage_contracts",
+            }
+        },
     }
 
 
@@ -288,7 +306,7 @@ def render_plan(
     session: DB,
     receipt_only: bool = False,
 ):
-    """Compile and enqueue an approved revision without another model request."""
+    """Queue an eligible private draft or approved commercial revision without inference."""
     service = RunService(session, get_settings())
     initial = service.plan(plan_id, number)
     run = require(session, CreativeRun, initial.run_id)
@@ -298,6 +316,39 @@ def render_plan(
     job = enqueue_v2(session, service.settings, run, row, request.request_key)
     session.commit()
     return RenderReceipt(id=job.id) if receipt_only else job_view(job, session)
+
+
+@router.patch(
+    "/creative-plans/{plan_id}/revisions/{number}/feedback",
+    response_model=PlanReceipt,
+    tags=[WORKSPACE_ENGINE],
+)
+def save_recommendation_feedback(
+    plan_id: UUID, number: int, request: RecommendationFeedback, session: DB
+):
+    """Save the customer's choice on one playable recommendation revision."""
+    settings = get_settings()
+    row = RunService(session, settings).plan(plan_id, number, lock=True)
+    run = require(session, CreativeRun, row.run_id)
+    require_workspace(run, settings)
+    if run.entry_point != "ONBOARDING" or run.inputs["intended_use"] != "PRIVATE_DRAFT":
+        raise DomainError("NOT_FOUND", "This is not a private recommendation", 404)
+    if not any(
+        spec.plan_id == plan_id
+        and spec.plan_revision == number
+        and playback(session, render, spec, artifact)
+        for render, spec, artifact in run_renders(session, run.id)
+    ):
+        raise DomainError("ENGINE_VIDEO_NOT_READY", "Wait for this video to finish", 409)
+    reason = (request.reason or "").strip() or None
+    if (
+        not row.feedback
+        or row.feedback["status"] != request.status
+        or row.feedback.get("reason") != reason
+    ):
+        row.feedback = {"status": request.status, "reason": reason, "at": now().isoformat()}
+    session.commit()
+    return PlanReceipt(plan_id=plan_id, revision=number)
 
 
 @router.post(

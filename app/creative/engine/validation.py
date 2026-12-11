@@ -43,6 +43,8 @@ def layer_format(plan):
 
 def proof_scope(item):
     """Label facts usable as proof and keep audience context separate."""
+    if item.get("confirmed_positioning"):
+        return "POSITIONING"
     if item["kind"] not in {
         "VERIFIED_SOURCE_OBSERVATION",
         "USER_ASSERTION",
@@ -82,6 +84,82 @@ def has_static_padding(plan, catalogue):
                 return True
         end = max(end, next_end)
     return False
+
+
+def caption_deficits(plan):
+    """Give the planner concrete timing feedback for the captions that fail."""
+    return [
+        {"beat": i, "available_frames": available, "required_frames": required}
+        for i, beat in enumerate(plan.beats)
+        if beat.caption
+        and beat.caption_time
+        and (
+            available := end_frame(beat.caption_time.end_ms)
+            - start_frame(beat.caption_time.start_ms)
+        )
+        < (required := minimum_frames(beat.caption))
+    ]
+
+
+def normalize_format(plan):
+    """Correct a label only when the unchanged roles unambiguously identify the format."""
+    inferred = layer_format(plan)
+    if inferred and inferred != plan.format:
+        return plan.model_copy(update={"format": inferred}), [
+            {"code": "FORMAT_LABEL_NORMALIZED", "from": plan.format, "to": inferred}
+        ]
+    return plan, []
+
+
+def original_trim_error(slot, item):
+    """Reject partial speech and unverifiable trims of an authorized original track."""
+    if slot.source is None:
+        return "SOURCE_RANGE_INVALID"
+    start, end = slot.source.start_ms, slot.source.end_ms
+    if item.get("original_requires_full_clip") and (start != 0 or end != item["duration_ms"]):
+        return "DIALOGUE_TIMING_UNAVAILABLE"
+    if any(
+        line["start_ms"] < end
+        and line["end_ms"] > start
+        and (line["start_ms"] < start or line["end_ms"] > end)
+        for line in (item.get("speech_boundaries") or item.get("speech", []))
+    ):
+        return "DIALOGUE_CUT"
+    return None
+
+
+def default_foreground_audio(plan, catalogue):
+    """Keep original sound on newly planned foreground and full-frame reaction clips."""
+    slots, corrections = [], []
+    for slot in plan.slots:
+        item = catalogue.get(slot.ref, {})
+        if (
+            slot.role in {"FOREGROUND", "PICTURE"}
+            and slot.audio in {"MUTE", "SUBTITLES"}
+            and "ORIGINAL" in item.get("modes", [])
+            and original_trim_error(slot, item) is None
+        ):
+            preferred = (
+                "DIALOGUE"
+                if slot.audio == "SUBTITLES" and "DIALOGUE" in item["modes"]
+                else "ORIGINAL"
+            )
+            corrections.append(
+                {
+                    "code": "FOREGROUND_AUDIO_DEFAULTED",
+                    "ref": slot.ref,
+                    "from": slot.audio,
+                    "to": preferred,
+                }
+            )
+            slot = slot.model_copy(
+                update={
+                    "audio": preferred,
+                    "segment_ids": slot.segment_ids if preferred == "DIALOGUE" else [],
+                }
+            )
+        slots.append(slot)
+    return plan.model_copy(update={"slots": slots}) if corrections else plan, corrections
 
 
 def validate_plan(plan, research, catalogue):
@@ -129,7 +207,9 @@ def validate_plan(plan, research, catalogue):
                 or brief["promotion_scope"] == "FAMILY"
                 and item.get("family_key") == plan.offering_key
             )
-        return scope == "BRAND" or scope == "OFFERING" and "duration_policy" not in research
+        return scope in {"BRAND", "POSITIONING"} or (
+            scope == "OFFERING" and "duration_policy" not in research
+        )
 
     support = [item for item in evidence if supports(item)]
     if not support:
@@ -138,7 +218,9 @@ def validate_plan(plan, research, catalogue):
         review("PROVISIONAL_BRAND_SUPPORT")
     for claim in plan.claims:
         proofs = [items[i] for i in claim.evidence_ids if i in items]
-        if len(proofs) != len(claim.evidence_ids) or any(not supports(i) for i in proofs):
+        if len(proofs) != len(claim.evidence_ids) or any(
+            not supports(i) or proof_scope(i) == "POSITIONING" for i in proofs
+        ):
             block("CLAIM_EVIDENCE_INVALID")
 
     captions = [beat.caption for beat in plan.beats if beat.caption]
@@ -213,12 +295,16 @@ def validate_plan(plan, research, catalogue):
         elif slot.source or slot.audio != "MUTE":
             block("STILL_MEDIA_RANGE")
         if slot.audio in {"DIALOGUE", "SUBTITLES"}:
-            speech = {line["id"]: line for line in item.get("speech", [])}
+            speech = {
+                line["id"]: line for line in item.get("speech", []) if not line.get("uncertain")
+            }
+            offered = item.get("offered_segment_ids", speech)
             if (
                 not slot.source
                 or not slot.segment_ids
                 or any(
                     key not in speech
+                    or key not in offered
                     or speech[key]["start_ms"] < slot.source.start_ms
                     or speech[key]["end_ms"] > slot.source.end_ms
                     for key in slot.segment_ids
@@ -233,17 +319,9 @@ def validate_plan(plan, research, catalogue):
                 review("DIALOGUE_READABILITY_REVIEW")
         elif slot.segment_ids:
             block("DIALOGUE_MODE_REQUIRED")
-        if (
-            slot.source
-            and slot.audio in {"ORIGINAL", "DIALOGUE"}
-            and any(
-                line["start_ms"] < slot.source.end_ms
-                and line["end_ms"] > slot.source.start_ms
-                and (line["start_ms"] < slot.source.start_ms or line["end_ms"] > slot.source.end_ms)
-                for line in item.get("speech", [])
-            )
-        ):
-            block("DIALOGUE_CUT")
+        if slot.source and slot.audio in {"ORIGINAL", "DIALOGUE"}:
+            if audio_error := original_trim_error(slot, item):
+                block(audio_error)
         if (
             item.get("frames")
             and slot.role == "BACKGROUND"
@@ -275,10 +353,6 @@ def validate_plan(plan, research, catalogue):
             ):
                 block("CAPTION_RANGE_INVALID")
             previous_caption = timing.end_ms
-            if beat.caption and end_frame(timing.end_ms) - start_frame(
-                timing.start_ms
-            ) < minimum_frames(beat.caption):
-                block("CAPTION_TOO_FAST")
         if any(
             x is not None for x in (beat.anchor_ref, beat.anchor_frame_id, beat.anchor_output_ms)
         ):
@@ -297,6 +371,8 @@ def validate_plan(plan, research, catalogue):
                 block("REACTION_ANCHOR_INVALID")
             else:
                 anchored.add(slot.role)
+    if caption_deficits(plan):
+        block("CAPTION_TOO_FAST")
     if roles.intersection({"FOREGROUND", "PICTURE"}) - anchored:
         block("REACTION_ANCHOR_REQUIRED")
     payoffs = [beat for beat in plan.beats if beat.role == "PAYOFF"]
@@ -345,30 +421,131 @@ def evaluation_map(result, expected):
     return mapping
 
 
+def creative_weaknesses(plan, assessment):
+    """Treat subjective concerns as review signals, counted once per creative dimension."""
+    has_background = any(s.role == "BACKGROUND" for s in plan.slots)
+    weak = set()
+    if assessment.background_fit != ("SUPPORTED" if has_background else "NOT_APPLICABLE"):
+        weak.add("synergy")
+    for name, failed in (
+        ("marketing_value", assessment.purpose_fit == "WEAK"),
+        ("synergy", assessment.media_fit == "WEAK"),
+        ("pacing", assessment.timing == "WEAK"),
+    ):
+        if failed:
+            weak.add(name)
+    if isinstance(assessment, QualityAssessment):
+        for name, value in (
+            ("opening", assessment.opening_second),
+            ("synergy", assessment.hook_media_alignment),
+            ("pacing", assessment.pacing),
+            ("payoff", assessment.payoff_fit),
+            ("story", assessment.storytelling),
+        ):
+            if value == "WEAK":
+                weak.add(name)
+        if assessment.scores:
+            weak.update(name for name, score in assessment.scores.model_dump().items() if score < 3)
+    return weak
+
+
 def decide(plan, assessment, flags):
-    """A positive assessment preserves the exact copy and asset combination it judged."""
-    background = (
-        assessment.background_fit == "SUPPORTED"
-        if any(s.role == "BACKGROUND" for s in plan.slots)
-        else assessment.background_fit == "NOT_APPLICABLE"
-    )
-    weak_story = isinstance(assessment, QualityAssessment) and "WEAK" in (
-        assessment.opening_second,
-        assessment.hook_media_alignment,
-        assessment.pacing,
-        assessment.storytelling,
-        assessment.payoff_fit,
-    )
+    """Preserve hard checks and separate borderline creative from poor fit."""
     if (
-        assessment.decision == "REJECT"
-        or assessment.purpose_fit == "WEAK"
+        any(flag["severity"] == "BLOCK" for flag in flags)
+        or assessment.decision == "REJECT"
         or assessment.copy_grounding == "UNSUPPORTED"
-        or assessment.media_fit == "WEAK"
-        or assessment.timing == "WEAK"
-        or weak_story
-        or not background
     ):
         return "REJECTED"
-    if assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
+    weak = creative_weaknesses(plan, assessment)
+    scores = getattr(assessment, "scores", None)
+    if len(weak) >= 3 or (scores and min(scores.model_dump().values()) == 1):
+        return "REJECTED"
+    if weak or assessment.decision == "REVIEW" or assessment.copy_grounding == "REVIEW" or flags:
         return "NEEDS_REVIEW"
     return "SELECTED"
+
+
+def private_render_block(plan, assessment, flags, research):
+    """Return the factual or technical reason this exact private draft cannot render."""
+    if any(flag["severity"] == "BLOCK" for flag in flags):
+        return "ENGINE_SPEC_INVALID"
+    if assessment is None:
+        return "ENGINE_COPY_NOT_EVALUATED"
+    if assessment["copy_grounding"] == "UNSUPPORTED":
+        return "ENGINE_UNSUPPORTED_COPY"
+    items = {item["id"]: item for item in research["items"]}
+    if plan.claims and (
+        assessment["copy_grounding"] != "SUPPORTED"
+        or any(
+            not any(
+                items.get(ref, {}).get("kind") == "VERIFIED_SOURCE_OBSERVATION"
+                for ref in claim.evidence_ids
+            )
+            for claim in plan.claims
+        )
+    ):
+        return "ENGINE_UNSUPPORTED_COPY"
+    if not plan.claims:
+        copy = " ".join([plan.hook, plan.payoff, *(beat.caption or "" for beat in plan.beats)])
+        if any(flag["code"] == "SENSITIVE_OR_QUANTIFIED_COPY" for flag in flags):
+            return "ENGINE_UNSUPPORTED_COPY"
+        if assessment["copy_grounding"] == "REVIEW" and re.search(
+            r"\b(?:blocks?|reduces?|prevents?|detects?|cures?|removes?|treats?)\b"
+            r".{0,60}\b(?:automatically|instantly|guaranteed|per day|without fail)\b",
+            copy,
+            re.I,
+        ):
+            return "ENGINE_UNSUPPORTED_COPY"
+    return None
+
+
+def quality_rank(assessment):
+    """Use the same rubric for picking a baseline and judging improvements."""
+    scores = assessment.scores
+    if scores is None:
+        raise ValueError("All six quality scores are required for comparison")
+    return sum(scores.model_dump().values()) + scores.opening + scores.synergy + scores.payoff
+
+
+def refinement_gain(baseline, revised, initial, final):
+    """Require a meaningful net gain and allow one-point creative tradeoffs."""
+    if any(
+        normalized(getattr(baseline, field) or "") != normalized(getattr(revised, field) or "")
+        for field in ("purpose", "objective", "audience", "offering_key", "cta", "audience_origin")
+    ):
+        return False
+
+    def visible(plan):
+        return (
+            tuple(
+                (normalized(beat.caption or ""), beat.caption_time)
+                for beat in plan.beats
+                if beat.caption
+            ),
+            tuple(
+                sorted(
+                    (slot.role, slot.ref, slot.source, slot.output, slot.audio)
+                    for slot in plan.slots
+                )
+            ),
+        )
+
+    if visible(baseline) == visible(revised):
+        return False
+    if initial.scores is None or final.scores is None:
+        return False
+    changes = {
+        key: value - getattr(initial.scores, key)
+        for key, value in final.scores.model_dump().items()
+    }
+    grounding = {"UNSUPPORTED": 0, "REVIEW": 1, "SUPPORTED": 2}
+    return (
+        grounding[final.copy_grounding] >= grounding[initial.copy_grounding]
+        and min(changes.values()) >= -1
+        and any(
+            changes[key] > 0 for key in ("opening", "hook", "synergy", "payoff", "marketing_value")
+        )
+        and quality_rank(final) > quality_rank(initial)
+        and not (creative_weaknesses(revised, final) - creative_weaknesses(baseline, initial))
+    )

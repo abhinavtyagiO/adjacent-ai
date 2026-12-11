@@ -1,6 +1,6 @@
 # Generate a video from a saved brand or campaign
 
-The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searchable moment cards to propose a video. It can start from a brand opportunity or a distinctive visual beat. The evaluator checks whether the chosen footage, caption and brand payoff work together. A result can contain a playable private draft, a plan for review, or a reason that no plan fits.
+The media-aware engine uses a saved Brand Intelligence Profile (BIP) and searchable moment cards to propose a video. It can start from a brand opportunity or a distinctive visual beat. The evaluator checks whether the chosen footage, caption and brand payoff work together. It ranks valid ideas and makes a playable private draft when the profile, copy and footage support it.
 
 ## Local setup
 
@@ -24,7 +24,20 @@ python -m evaluations.creative_engine private-draft-grant \
   --asset "$ASSET_ID" --authorization-ref "$PRIVATE_AUTHORIZATION_REF"
 ```
 
-Commercial delivery requires a reviewed license reference and both `customer_preview` and `commercial_picture`. Original audio and dialogue have separate permissions and source evidence. The engine applies any expiry, territory, channel and workspace restrictions. It also checks permission to send evidence to the model. For a workspace-specific license, set `CREATIVE_WORKSPACE_ID` to its approved workspace identifier. A card with uncertain speech can still supply a muted visual beat.
+Commercial delivery requires a reviewed license reference and both `customer_preview` and `commercial_picture`. Original audio and dialogue have separate permissions and source evidence. The engine applies any expiry, territory, channel and workspace restrictions. It also checks permission to send evidence to the model. For a workspace-specific license, set `CREATIVE_WORKSPACE_ID` to its approved workspace identifier. A card with uncertain speech can still supply a muted visual beat. When the joint card may contain
+withheld dialogue, the engine uses the independent frame observations. It gives the model
+the observed opening and later action, expressions, framing, source times and uncertainties.
+The model can build a creative reading from those changes. Saved dialogue-dependent
+interpretations are in a separate section available only when the asset and analysis allow
+transfer. A moment that needs dialogue still requires authorized audio and supporting words.
+New drafts keep the original audio of the foreground clip or full-frame reaction by default
+when the asset is permitted for both audio and dialogue. A saved transcript can provide trim
+boundaries without sharing its text. If the boundaries are unavailable, the original track can be
+used only with the full clip. A video may still be silent when its footage is silent, permission
+is missing, or the chosen trim would cut speech. The editor can mute the original track.
+
+The planner gets a few exact lines to choose from. The backend uses the full saved speech
+boundaries to reject a trim that cuts a line, even when that line was omitted from the prompt.
 
 A background can come from eligible brand media, saved analysis, or imported stock. Set `details.composition_role` to `KEYED_FOREGROUND` for a confirmed green-screen clip to keep it out of background selection. If a private draft lacks a background, the worker uses the existing Pixabay integration. It tries a still first when keyed footage is available and video first otherwise. It can try the other media type if the first search returns no suitable result. It saves at most one licensed background for that brand. Set `PIXABAY_API_KEY` on the worker. The planner and evaluator check whether the scene serves the story. The renderer checks the matte, removes spill and keeps the exact foreground interval. An explicitly tagged `background music` video can supply licensed background audio. Mark an instrumental source `instrumental` when it contains no dialogue.
 
@@ -34,7 +47,7 @@ Use a local bearer token from your trusted environment. The examples expect `ADJ
 
 ### Onboarding recommendations
 
-Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=true` for automatic private MP4s. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
+Confirming a profile queues a recommendation run for the current revision if one does not already exist. The ChatGPT-plan provider uses the account and model saved by extraction. Set `CREATIVE_RECOMMENDATIONS_ACCOUNT_ID` and `CREATIVE_RECOMMENDATIONS_MODEL` to override them, or set `CREATIVE_RECOMMENDATIONS_ENABLED=false` to turn off automatic queueing. Automatic private rendering is on by default. Set `CREATIVE_RECOMMENDATIONS_AUTO_RENDER=false` to pause rendering after confirmation. The worker uses the saved research and catalogue. Listing runs makes no inference requests.
 
 Explicitly request recommendations for a profile that is already confirmed.
 
@@ -62,6 +75,13 @@ Repeat a request key with the same body to return the same run. A different body
 
 The planner tries up to three distinct treatments in one response. A valid treatment can move on even if another draft is rejected. The worker corrects a format label when the saved layer roles identify one format. It then checks the full plan again. The worker keeps the original model response and records any changes and rejections.
 
+The planner can start with a brand opportunity or work backward from a visible reaction to a
+recognizable audience situation. The catalogue uses both relevance and variety, and keeps a
+mix of both routes when trimming context. It puts a compact summary for each option ahead of
+expanded observations, and reserves some context for those observations. The evaluator gets
+the details for the selected moments. The evaluator can accept a reaction, contrast or metaphor
+when the footage contributes to the hook or punchline.
+
 The planner sees which evidence can support a brand-wide or a specific offering claim. Audience hypotheses and customer opinions can shape the story. They cannot prove product facts. A campaign keeps its saved scope and other hard requirements. The evaluator checks the opening second, hook and footage together, pacing, story and payoff. The timeline validator checks caption reading time, rejects excess time on still frames and rejects padding after the payoff.
 
 | Result | What it means |
@@ -82,9 +102,16 @@ The workspace also recognizes older saved runs whose only concepts failed valida
 | 0 | Read saved research and media. No stock downloads or model calls. |
 | 1 | Plan only. Valid ideas stay saved for inspection without rendering. |
 | 2 (default) | One planner call and one evaluator call if any ideas pass validation. Automatic confirmation and the standard frontend stay within this limit. |
-| 3 (explicit recovery) | Set `CREATIVE_ENGINE_INFERENCE_REQUESTS=3` on the server and send `inference_requests: 3` for the run. If the first planner leaves no valid ideas or returns invalid structured output, the worker may try one fresh direction. It makes the extra call only if it can also reserve enough tokens for separate evaluation. |
+| 3 (explicit recovery) | Set `CREATIVE_ENGINE_INFERENCE_REQUESTS=3` on the server and send `inference_requests: 3`. If no initial draft validates, the worker may try a fresh direction while leaving room for separate evaluation. |
+| 3 (private refinement comparison) | Also send `third_call: "REFINEMENT"`. The worker first saves the same plan and evaluation for both test arms, then may refine one validated plan and assess the revision within the third call. |
 
-The extra call uses the same stored brief, research and eligible media. It receives the first attempt's failure reasons. A timeout, transport failure, or interrupted call is never retried automatically. If the evaluator rejects all ideas, start a new request with a different direction. The worker never renders a plan that missed evaluation.
+A recovery call gets the rejected treatments, including exact caption timing deficits, and can
+prioritize previously unoffered eligible moments from a small saved reserve. It has the same
+permission checks and must leave enough budget for evaluation. An interrupted call is never
+retried automatically. Creative weaknesses affect the ranking. A lower-ranked option can still render privately if
+the exact copy, timing and media are eligible. If a draft contains unsupported factual copy,
+the engine tries another eligible idea or a short claim-free version returned by the evaluator.
+The worker checks that version against the same timing, evidence and brief rules.
 
 ### Read, edit and render
 
@@ -95,7 +122,8 @@ The extra call uses the same stored brief, research and eligible media. It recei
 | `GET /v1/campaigns/{id}/creative-runs` | Saved runs for a campaign, including older brief revisions. |
 | `GET /v1/brands/{id}/renders` | v1 and v2 video history, including recommendations without a campaign. Optionally filter by `render_id`. |
 | `POST /v1/creative-plans/{id}/revisions/{n}/approve` | Send `{"acknowledge_claim_review":true}` after checking the final copy and selection. Approval covers that revision and its recorded use. |
-| `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile and render without an inference call. |
+| `POST /v1/creative-plans/{id}/revisions/{n}/renders` | Send `{"request_key":"render-01"}` to compile the exact saved revision without inference. The server records a separate private policy decision for eligible evaluated drafts. |
+| `PATCH /v1/creative-plans/{id}/revisions/{n}/feedback` | Save or discard a playable recommendation. Send `{"status":"SAVED"}` or `{"status":"DISCARDED","reason":"Try a different joke"}`. |
 | `POST /v1/creative-plans/{id}/revisions` | Send the `expected_revision` and `caption_y`, `caption_edits`, `replace_media` or `mute_audio`. Caption edits take `beat_index` and `text`. Media replacements map a role to an alias in that run's frozen catalogue. |
 | `GET /v1/renders/{id}` | Render status, compiled timeline and output links. The private video endpoint handles playback and download. |
 
@@ -103,13 +131,25 @@ A layout edit keeps the approved text and bindings. Changing copy or footage nee
 
 The workspace starts private drafts. The separate commercial submission contract remains available to authorized operators. The frontend edits v2 plans and plays saved renders. The interactive legacy studio remains available for v1 videos.
 
-If policy permits, selected private plans produce MP4s automatically. `CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE` also permits private drafts with only provisional BIP support or brand-rule review flags, when the evaluator supports the exact pairing. Those plans still show `NEEDS_REVIEW`. Neither setting provides commercial clearance or overrides weak fit, sensitive copy or missing rights.
+Generated recommendations play first. A customer can save a video, discard it with an optional
+reason, or request another using the same brand profile. Discarding hides the revision from the
+video gallery and preserves it in run history. Regeneration links the new run to the previous one.
+It leaves the original feedback and video in history.
+
+Brand confirmation accepts positioning as creative context. Saved provenance and exact website
+matches are recorded separately from related excerpts and from customer-confirmed messaging.
+Related excerpts can inform creative direction. Factual claims still need evidence for the exact
+brand or offering. Unsupported copy, invalid specs, and missing media rights block rendering.
+
+The private policy records the exact revision and reason separately from the evaluator's scores.
+Commercial use still requires approval before rendering. Customer edits can use the existing
+explicit review path when they introduce new, unevaluated copy.
 
 ## Configurable limits
 
 | Setting | Default |
 | --- | --- |
-| `CREATIVE_ENGINE_MAX_MOMENTS`, `CREATIVE_ENGINE_RELEVANT_MOMENTS`, `CREATIVE_ENGINE_DIVERSE_MOMENTS`, `CREATIVE_ENGINE_MOMENTS_PER_CLIP` | 24 total, 16 relevant, 8 varied, normally at most 2 per clip. |
+| `CREATIVE_ENGINE_MAX_MOMENTS`, `CREATIVE_ENGINE_RELEVANT_MOMENTS`, `CREATIVE_ENGINE_DIVERSE_MOMENTS`, `CREATIVE_ENGINE_MOMENTS_PER_CLIP` | 24 initial candidates, 16 relevant and 8 varied, normally at most 2 per clip. An authorized replan can use up to 8 separately reserved candidates under the same per-clip limit. |
 | `CREATIVE_ENGINE_MAX_BACKGROUNDS`, `CREATIVE_ENGINE_MAX_PLANS` | 8 backgrounds and up to 3 plans. |
 | `CREATIVE_ENGINE_CATALOGUE_CHARS`, `CREATIVE_ENGINE_RESEARCH_CHARS` | 12,000 and 9,000 characters. Counts cover omitted results. |
 | `CREATIVE_ENGINE_PLANNER_INPUT_TOKENS`, `CREATIVE_ENGINE_EVALUATOR_INPUT_TOKENS` | Estimated caps of 12,000 and 10,000 tokens including instructions and schema. |
@@ -131,15 +171,62 @@ The preflight transaction is rolled back. It can inspect the saved Opal draft as
 
 The saved Opal run `cbddf2e1-54ab-4074-a1a1-2fb5e3a97960` is covered by an offline fixture. It had an eligible Pixabay still and green-screen footage. Its single draft paired layers for one format with the label for another. It cited a brand benefit as proof for a specific offering and held a still more than 12 seconds after the reaction. The tests confirm the format label can be repaired while the evidence and timing issues still block the saved draft.
 
-For the next Opal live check, use one request with the confirmed brand, the same approved account and model, and `auto_render: true`. Leave `duration_seconds` out. The proposed budget is at most **three model calls** for this one run, including one possible replan and one separate evaluation. Enable the three-call server limit and use a 42,000-token ceiling for the engine and provider if the operator authorizes this budget with the default stage limits. If only two calls are authorized, keep the default. Review the opening second, natural timing, caption readability, claim scope and finished MP4 before assuming the changes improved creative quality.
+Replay saved runs in read-only mode to check the original model output against the current
+validator and preview the new context. This uses PostgreSQL records and sends no model requests.
 
-For a live run, confirm that the saved originals are accessible to the renderer, the actual selected library has the right grants, and spend is authorized. Budget up to **six requests** for the three positive cases together. A rights-based no-media run needs zero. Start one run at a time and inspect the saved decision and actual video. The engine skips calls when it can decide locally.
+```sh
+PGOPTIONS='-c default_transaction_read_only=on' \
+  python -m evaluations.creative_engine replay 34ca96f0-9e4b-4dda-a077-1edb7394911e
+PGOPTIONS='-c default_transaction_read_only=on' \
+  python -m evaluations.creative_engine replay 5a8e1786-34df-47bb-b9b2-43c5146b1aab
+```
+
+### Run a controlled Opal comparison after authorization
+
+Use the confirmed Opal revision, the configured account and model, and the saved footage. Confirm
+the originals are available to the renderer and that an eligible background already exists.
+Set the server request limit to three and allow enough total tokens for the three stages. With
+the default stage limits, `CREATIVE_ENGINE_TOTAL_TOKENS=42000` leaves room for the authorized check.
+
+Submit **one run**. Both arms use the same first response and baseline evaluation to control for
+model variation. Test A ends at that evaluation. Test B also receives a critical review and,
+if the model finds a better treatment, a revised plan with a final quality decision.
+
+```sh
+curl -fsS -X POST "$ADJACENT_API/v1/brands/$OPAL_ID/recommendation-runs" \
+  -H "Authorization: Bearer $ADJACENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"expected_revision":5,"request_key":"opal-paired-refinement-01",
+       "inference_requests":3,"third_call":"REFINEMENT","auto_render":true}'
+```
+
+Substitute the saved revision if it changed and use an unused comparison request key. Leave
+duration flexible for this onboarding test. A candidate has to pass the backend's factual, media,
+and timeline checks before refinement can run. If none passes, the comparison records
+`INCONCLUSIVE_NO_VALID_BASELINE` and spends no call on a new direction. The comparison needs all
+six quality scores on each initial assessment and on the revision. The worker saves the initial
+evaluation, then picks the highest-scoring eligible baseline. It gives extra weight to the opening,
+caption and footage fit, and payoff. It prefers a plan that can render privately when available.
+
+The third call reviews its own revision. The backend validates the result and requires a
+viewer-facing change with a net quality gain. A one-point tradeoff is acceptable when it adds no
+new creative weakness or loss of copy grounding. If the optional call or revision save fails,
+the original evaluation and eligible baseline render remain available. One pair measures this
+brief, model and run.
+
+Use the returned run ID to poll `GET /v1/creative-runs/{id}`. If applicable, wait for the render
+jobs to finish. The same private rendering policy applies to both arms. The baseline uses the
+normal automatic render allowance and an eligible revision can add one private render.
+Either arm can have no video if it falls short or requires further review.
 
 ```sh
 python -m evaluations.creative_engine export "$RUN_ID" ".local/creative-validation/$RUN_ID"
 ```
 
-The export includes saved plan decisions, candidate and selected moment IDs, rejected alternatives, final captions, frozen render timeline, inference receipts, rendering diagnostics and playable artifacts when delivery is authorized. Keep it private. Review the hook and payoff at normal speed with sound and muted. Check that text stays readable and the action contributes to the message.
+The private export contains the exact planner, evaluator and refinement inputs and prompts,
+original and revised hooks and captions, selected media, validation flags, assessments, timings
+and token receipts. It labels renders by comparison arm and includes authorized MP4s when available. Permission changes may
+block export. Watch available videos at normal speed and judge whether the opening, caption and
+footage make the brand connection memorable.
 
 ## Implementation map
 
@@ -147,3 +234,12 @@ The export includes saved plan decisions, candidate and selected moment IDs, rej
 - `app/creative/engine/retrieval.py` scopes the indexed moment search, checks acquisition rights and assembles the short list. The compact local rank uses action, expression, creative use, audience signals and unsuitable contexts.
 - `app/creative/engine/worker.py` claims PostgreSQL jobs, uses the configured provider for planning and evaluation, and saves one receipt per stage. A restart reuses completed receipts. The evaluator judges the final copy with the selected moments and can reject every option.
 - `app/video/layered.py` converts source and output intervals into frames, pins sources and performs rights checks. `layered_render.py` stages originals, composes the visual layers and aligns permitted audio tracks with FFmpeg. Remotion draws independent text tracks and encodes the validated artifact through the existing render worker.
+
+
+## Backlog
+
+- Improve the detail of visual interpretations when existing saved observations are too sparse.
+- Add semantic retrieval and improve background discovery when the current catalogue misses a
+  useful choice.
+- Use saved and discarded recommendations to personalize future ranking after enough feedback
+  has been collected.

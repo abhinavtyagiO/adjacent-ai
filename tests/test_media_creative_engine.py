@@ -14,10 +14,30 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import Settings, get_settings
+from app.creative.engine.inference import (
+    EVALUATOR,
+    planner_payload,
+    prompt_media,
+    recovery_payload,
+    stage_catalogue,
+)
 from app.creative.engine.models import CreativeRun, CreativeRunCall
-from app.creative.engine.retrieval import permitted_modes
-from app.creative.engine.schemas import EvaluationResult, Plan, PlannerResult, QualityAssessment
-from app.creative.engine.validation import decide, layer_format, proof_scope, validate_plan
+from app.creative.engine.retrieval import diverse_order, moment_choice, permitted_modes
+from app.creative.engine.schemas import (
+    EvaluationResult,
+    Plan,
+    PlannerResult,
+    QualityAssessment,
+    RefinementResult,
+)
+from app.creative.engine.validation import (
+    caption_deficits,
+    decide,
+    default_foreground_audio,
+    layer_format,
+    proof_scope,
+    validate_plan,
+)
 from app.creative.engine.worker import RunWorker
 from app.errors import DomainError
 from app.media_library.intake import Intake, library_for
@@ -26,10 +46,13 @@ from app.media_understanding.models import MomentVersion, UnderstandingJob, Visu
 from app.models import ExtractionJob, Profile, now
 from app.transcription.models import MachineTranscript, MediaAnalysis
 from app.video import layered_render
+from app.video.layered import VideoPlanV2
 from app.video.models import MediaAsset, RenderJob
 from app.video.pixabay import LICENSE, PixabayMediaProvider
 from app.video.process import run_local
+from app.video.storage import LocalStorage
 from app.video.worker import RenderWorker
+from evaluations.creative_engine import export
 from tests.test_creative_workflow import campaign, seed
 from tests.test_video import create_clip, rendered_rgb
 
@@ -65,7 +88,7 @@ def test_saved_opal_plan_corrects_format_but_still_rejects_scope_and_padding():
     assert "UNGROUNDED_PAYOFF" in blocks(wrong_direction)
 
 
-def test_evaluator_cannot_select_weak_first_second():
+def test_weak_first_second_requires_review_and_cannot_auto_select():
     assessment = QualityAssessment(
         key="short",
         decision="SELECT",
@@ -82,7 +105,7 @@ def test_evaluator_cannot_select_weak_first_second():
         reason="Starts on an inactive shot.",
         counterevidence=None,
     )
-    assert decide(SimpleNamespace(slots=[]), assessment, []) == "REJECTED"
+    assert decide(SimpleNamespace(slots=[]), assessment, []) == "NEEDS_REVIEW"
 
 
 def test_stock_background_stays_within_brand_and_recorded_permissions():
@@ -105,6 +128,29 @@ def test_stock_background_stays_within_brand_and_recorded_permissions():
     assert permitted_modes(asset, brand, {"intended_use": "COMMERCIAL"}) == []
     asset.permissions["commercial_picture"] = False
     assert permitted_modes(asset, brand, {"intended_use": "PRIVATE_DRAFT"}) == []
+
+
+def test_original_playback_grants_are_independent_of_transcript_storage():
+    asset = SimpleNamespace(
+        status="READY",
+        brand_id=None,
+        media_type="VIDEO",
+        source_type="UPLOAD",
+        details={"audio_streams": 1},
+        permissions={
+            "private_draft": True,
+            "private_authorization_ref": "Private grant",
+            "private_audio": True,
+            "private_dialogue": True,
+        },
+    )
+    use = {"intended_use": "PRIVATE_DRAFT"}
+    modes = permitted_modes(asset, uuid4(), use)
+    assert "ORIGINAL" in modes
+    assert "DIALOGUE" not in modes and "SUBTITLES" not in modes
+    asset.permissions["private_dialogue"] = False
+    assert "ORIGINAL" not in permitted_modes(asset, uuid4(), use)
+    assert permitted_modes(asset, uuid4(), {"intended_use": "COMMERCIAL"}) == []
 
 
 def test_staged_original_is_verified_and_missing_copy_uses_storage(tmp_path, monkeypatch):
@@ -149,7 +195,6 @@ def engine(client, tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path / "store"))
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_ENABLED", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_AUTO_RENDER", "true")
-    monkeypatch.setenv("CREATIVE_ENGINE_AUTO_DRAFT_REVIEWABLE", "true")
     monkeypatch.setenv("CREATIVE_RECOMMENDATIONS_DURATION_SECONDS", "6")
     monkeypatch.setenv("PIXABAY_API_KEY", "")
     get_settings.cache_clear()
@@ -226,7 +271,7 @@ def clip_with_subject(path):
     return path
 
 
-def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
+def add_moment(factory, asset_id, *, keyed=False, dialogue=False, extra_speech=()):
     with factory.begin() as session:
         asset = session.get(MediaAsset, asset_id)
         framing = "green screen foreground" if keyed else "portrait desk scene"
@@ -263,7 +308,10 @@ def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
             transcript = MachineTranscript(
                 library_id=asset.library_id,
                 cache_key=asset.content_hash,
-                payload={"audio": {"index": 1, "offset_ms": 450}, "segments": [speech]},
+                payload={
+                    "audio": {"index": 1, "offset_ms": 450},
+                    "segments": [speech, *extra_speech],
+                },
             )
             session.add(transcript)
             session.flush()
@@ -287,7 +335,7 @@ def add_moment(factory, asset_id, *, keyed=False, dialogue=False):
                 revision=1,
                 key="m1",
                 origin="MODEL",
-                dialogue_evidence=[speech] if dialogue else [],
+                dialogue_evidence=[speech, *extra_speech] if dialogue else [],
                 search_text="student study desk look up",
                 payload={
                     "start_ms": 500,
@@ -495,7 +543,7 @@ async def test_onboarding_evaluates_distinct_alternatives_after_a_rejected_draft
     assert [p["decision"]["state"] for p in run["plans"]] == [
         "REJECTED",
         "NEEDS_REVIEW",
-        "REJECTED",
+        "NEEDS_REVIEW",
     ]
     assert [call["stage"] for call in run["calls"]] == ["PLANNER", "EVALUATOR"]
     assert len(run["renders"]) == 1
@@ -594,8 +642,8 @@ async def test_malformed_model_response_is_not_no_fit(engine, factory, tmp_path)
 async def test_shared_foreground_uses_pixabay_still(engine, factory, tmp_path, monkeypatch):
     client, settings = engine
     brand, _ = seed(factory)
-    source = ingest(factory, settings, clip(tmp_path / "subject.mp4"), "Reaction")
-    add_moment(factory, source)
+    source = ingest(factory, settings, clip_with_subject(tmp_path / "subject.mp4"), "Reaction")
+    add_moment(factory, source, keyed=True)
     with factory.begin() as session:
         row = session.get(MediaAsset, source)
         row.details = {**row.details, "composition_role": "KEYED_FOREGROUND"}
@@ -681,6 +729,18 @@ async def test_shared_foreground_uses_pixabay_still(engine, factory, tmp_path, m
         {"code": "FORMAT_LABEL_NORMALIZED", "from": "TEXT_OVER_BACKGROUND", "to": "KEYED_REACTION"}
     ]
 
+    # Exercise the production FFmpeg graph with the actual acquired still and pinned clip.
+    with factory() as session:
+        render = session.get(RenderJob, UUID(run["renders"][0]["id"]))
+        timeline = VideoPlanV2.model_validate(render.inputs)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    diagnostics = layered_render.stage_v2(
+        timeline, LocalStorage(settings.media_storage_path), bundle, settings
+    )
+    assert len(diagnostics["chroma_matte_samples"]) == 3
+    assert (bundle / "picture.mp4").stat().st_size > 0
+
 
 class TestPictureRenderer:
     """Keep FFmpeg staging and MP4 checks real in the fast orchestration test."""
@@ -711,10 +771,10 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     transport = MockCreative(settings)
     assert await RunWorker(factory, settings, transport).process_once()
     run = client.get(runs[0]["poll_url"]).json()
-    assert run["outcome"] == "NEEDS_REVIEW", run["plans"][0]["decision"]
+    assert run["outcome"] == "READY", run["plans"][0]["decision"]
     assert len(transport.calls) == 2
     assert transport.calls[0]["media"]["m1"]["dependence"] == "UNKNOWN"
-    assert transport.calls[0]["media"]["m1"]["speech"] == []
+    assert not transport.calls[0]["media"]["m1"].get("speech")
     assert run["diagnostics"]["retrieval"]["eligible_moments"] == 1
     assert len(run["renders"]) == 1
     assert RenderWorker(factory, settings, TestPictureRenderer()).process_once()
@@ -726,7 +786,12 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     workspace = client.get(workspace_url).json()
     (plan,) = workspace["plans"]
     (render,) = workspace["renders"]
-    assert plan["can_edit"] and plan["approved"] and plan["captions"][0]["beat_index"] == 0
+    assert plan["can_edit"] and not plan["approved"] and plan["can_render_without_review"]
+    assert plan["captions"][0]["beat_index"] == 0
+    assert plan["recommendation_status"] == "GENERATED"
+    decision = run["plans"][0]["private_render_decision"]
+    assert decision["policy"] == "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1"
+    assert "BRAND_RULES_REVIEW" in decision["advisory_flags"]
     assert render["playback"]["play_url"] == link
     assert not {"calls", "model", "diagnostics"} & workspace.keys()
     thumbnail = plan["media"][0]["selected"]["thumbnail_url"]
@@ -734,6 +799,22 @@ async def test_confirmation_auto_render_is_idempotent_and_private(engine, factor
     (card,) = client.get(f"/v1/brands/{brand}/renders").json()["items"]
     assert card["id"] == render["id"] and card["run_id"] == workspace["id"]
     assert card["plan_id"] == plan["plan_id"]
+    feedback_url = f"/v1/creative-plans/{plan['plan_id']}/revisions/1/feedback"
+    assert client.patch(feedback_url, json={"status": "SAVED"}).status_code == 200
+    assert client.get(workspace_url).json()["plans"][0]["recommendation_status"] == "SAVED"
+    assert (
+        client.patch(
+            feedback_url, json={"status": "DISCARDED", "reason": "Try a different joke"}
+        ).status_code
+        == 200
+    )
+    assert client.get(f"/v1/brands/{brand}/renders").json()["items"] == []
+    historical = client.get(workspace_url).json()
+    assert historical["plans"][0]["recommendation_status"] == "DISCARDED"
+    assert historical["renders"][0]["playback"]["play_url"] == link
+    saved_run = client.get(runs[0]["poll_url"]).json()
+    assert saved_run["plans"][0]["feedback"]["reason"] == "Try a different joke"
+    assert saved_run["plans"][0]["decision"] == run["plans"][0]["decision"]
     with factory.begin() as session:
         row = session.get(MediaAsset, asset)
         row.permissions = {**row.permissions, "private_draft": False}
@@ -838,7 +919,8 @@ async def test_campaign_no_fit_idempotency_and_unknown_dispatch(engine, factory,
     assert len(transport.calls) == 2
 
 
-async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
+@pytest.mark.parametrize("captions_requested", [True, False], ids=["subtitles", "default-audio"])
+async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path, captions_requested):
     client, settings = engine
     brand, _ = seed(factory)
     campaign_response = client.post(
@@ -859,6 +941,13 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
         dialogue=True,
     )
     add_moment(factory, asset, keyed=True, dialogue=True)
+    if not captions_requested:
+        # Playback is authorized. Recorded speech text is unavailable to the model.
+        with factory.begin() as session:
+            asset_row = session.get(MediaAsset, asset)
+            asset_row.permissions = {**asset_row.permissions, "transfer_dialogue": False}
+            card = session.scalar(select(MomentVersion))
+            card.payload = {**card.payload, "audio_dependence": "HELPFUL"}
     ingest(
         factory,
         settings,
@@ -878,7 +967,7 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
             "request_key": "keyed",
         },
     ).json()
-    transport = MockCreative(settings, keyed=True, dialogue=True)
+    transport = MockCreative(settings, keyed=True, dialogue=captions_requested)
     assert await RunWorker(factory, settings, transport).process_once()
     run = client.get(queued["poll_url"]).json()
     assert len(run["plans"]) == 1, run
@@ -890,8 +979,24 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
     job = client.post(f"{prefix}/1/renders", json={"request_key": "first"})
     assert job.status_code == 202, job.text
     timeline = job.json()["inputs"]
-    assert timeline["subtitles"][0]["start_frame"] == 60
-    assert timeline["subtitles"][0]["end_frame"] == 104
+    if captions_requested:
+        assert timeline["subtitles"][0]["start_frame"] == 60
+        assert timeline["subtitles"][0]["end_frame"] == 104
+    else:
+        assert timeline["subtitles"] == []
+        assert "speech" not in transport.calls[0]["media"]["m1"]
+        assert "ORIGINAL" in transport.calls[0]["media"]["m1"]["modes"]
+        evaluator_slot = next(
+            slot for slot in transport.calls[1]["plans"][0]["slots"] if slot["role"] == "FOREGROUND"
+        )
+        assert evaluator_slot["audio"] == "ORIGINAL"
+        assert row["decision"]["corrections"] == [
+            {"code": "FOREGROUND_AUDIO_DEFAULTED", "ref": "m1", "from": "MUTE", "to": "ORIGINAL"}
+        ]
+    (original_track,) = timeline["audio_layers"]
+    assert original_track["role"] == "ORIGINAL" and original_track["stream_index"] == 1
+    assert original_track["start_frame"] == 30
+    assert original_track["source"] == interval(0, 3400)
     assert (
         timeline["visual_layers"][1]["end_frame"] == 180
         or timeline["visual_layers"][0]["end_frame"] == 180
@@ -926,6 +1031,33 @@ async def test_keyed_render_and_dialogue_sync(engine, factory, tmp_path):
         assert len(done["diagnostics"]["chroma_matte_samples"]) == 3
         path = tmp_path / "keyed-output.mp4"
         path.write_bytes(client.get(done["artifact"]["download_url"]).content)
+        samples = run_local(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                "2",
+                "-i",
+                str(path),
+                "-t",
+                "0.1",
+                "-map",
+                "0:a:0",
+                "-f",
+                "s16le",
+                "-c:a",
+                "pcm_s16le",
+                "pipe:1",
+            ],
+            15,
+            "TEST_RENDER_AUDIO",
+            "Could not decode the render's original audio",
+        )
+        assert any(
+            abs(int.from_bytes(samples[i : i + 2], "little", signed=True)) > 500
+            for i in range(0, len(samples), 2)
+        )
         during = rendered_rgb(path, 2, "4:4:530:1000")[:3]
         after = rendered_rgb(path, 5, "4:4:530:1000")[:3]
         assert during[0] > during[2] and after[2] > after[0]
@@ -1075,3 +1207,526 @@ async def test_text_over_background_uses_the_saved_source(engine, factory, tmp_p
     picture = result["renders"][0]["inputs"]["visual_layers"]
     assert len(picture) == 1 and picture[0]["role"] == "BACKGROUND"
     assert picture[0]["source"] == {"start_ms": 0, "end_ms": 15000}
+
+
+def test_replay_saved_opal_caption_and_layer_failures():
+    saved = json.loads((Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text())
+    plans = {data["key"]: Plan.model_validate(data) for data in saved["plans"]}
+    blocks = {
+        key: {
+            flag["code"]
+            for flag in validate_plan(plan, saved["research"], saved["catalogue"])
+            if flag["severity"] == "BLOCK"
+        }
+        for key, plan in plans.items()
+    }
+    assert blocks == {
+        "workday-reset": {"CAPTION_TOO_FAST"},
+        "attention-zoom": {"CAPTION_TOO_FAST"},
+        "work-scroll-double-take": {"FORMAT_ROLES", "CAPTION_TOO_FAST"},
+        "focus-reset": {"FORMAT_ROLES", "CAPTION_TOO_FAST"},
+        "focus-time": set(),
+        "attention-peek": {"FORMAT_ROLES"},
+    }
+    assert caption_deficits(plans["workday-reset"])[0] == {
+        "beat": 0,
+        "available_frames": 51,
+        "required_frames": 85,
+    }
+    # A valid reaction can use a metaphor. The evaluator still judges its strength.
+    assert "need not literally depict the setup" in EVALUATOR
+    assert "Do not infer sarcasm, tone or nonverbal sound" in " ".join(EVALUATOR.split())
+
+
+@pytest.mark.parametrize(
+    ("audio_state", "grant", "scope", "interpretation"),
+    [
+        ("DIALOGUE", False, "VISUAL_ONLY", None),
+        ("UNCERTAIN_SPEECH", True, "VISUAL_ONLY", None),
+        ("DIALOGUE_WITHHELD", False, "VISUAL_ONLY", "A saved visual reading"),
+        ("DIALOGUE", True, "AUDIOVISUAL", "An authorized combined reading"),
+    ],
+)
+def test_moment_projection_respects_dialogue_and_retains_visual_story(
+    audio_state, grant, scope, interpretation
+):
+    lib = uuid4()
+    visual = SimpleNamespace(
+        library_id=lib,
+        source_hash="source",
+        frames=[{"id": "f001", "at_ms": 400}, {"id": "f002", "at_ms": 1900}],
+        observations=[
+            {
+                "frame_ids": ["f002"],
+                "action": "A hand enters and slowly pulls a chair out of frame",
+                "expression": "Expression stays still",
+                "framing": "Wide shot with space at the top",
+                "limitations": [],
+            },
+            {
+                "frame_ids": ["f001"],
+                "action": "The cat turns toward the camera",
+                "expression": "Eyes widen",
+                "framing": "Close portrait",
+                "limitations": ["Cut obscures the next action"],
+            },
+        ],
+    )
+    asset = SimpleNamespace(
+        library_id=lib, permissions={"transfer_frames": True, "transfer_dialogue": grant}
+    )
+    job = SimpleNamespace(
+        id=uuid4(),
+        visual_id=uuid4(),
+        source_hash="source",
+        audio_state=audio_state,
+        consent={"allow_frame_transfer": True, "allow_dialogue_transfer": True},
+        transcript_analysis_id=uuid4(),
+        transcript_revision=2,
+    )
+    speech = {
+        "id": 1,
+        "start_ms": 200,
+        "end_ms": 700,
+        "text": "SPEECH_TEXT",
+        "uncertain": False,
+        "reaction_frame_id": "f001",
+        "timing": "AT_REACTION",
+    }
+    card = SimpleNamespace(
+        key="m1",
+        revision=1,
+        origin="MODEL",
+        dialogue_evidence=[speech],
+        payload={
+            "frame_ids": ["f001", "f002"],
+            "audio_dependence": "HELPFUL",
+            "start_ms": 0,
+            "end_ms": 3000,
+            "action": "Looks toward the camera",
+            "expression": "Widened eyes",
+            "composition": "Close portrait",
+            "interpretations": [
+                "A saved visual reading"
+                if audio_state == "DIALOGUE_WITHHELD"
+                else "An authorized combined reading"
+                if scope == "AUDIOVISUAL"
+                else "WITHHELD_TEXT"
+            ],
+            "creative_uses": ["Reveal a surprise"],
+            "storytelling_mechanisms": ["Contrast"],
+            "unsuitable_contexts": ["A calm finish"],
+            "uncertainty": ["The setup is off camera"],
+        },
+    )
+    item = {"keyable": False, "modes": ["MUTE", "SUBTITLES", "DIALOGUE"], "media_type": "VIDEO"}
+    session = SimpleNamespace(
+        get=lambda kind, _: {
+            VisualEvidence: visual,
+            MediaAnalysis: SimpleNamespace(machine_id=uuid4()),
+            MachineTranscript: SimpleNamespace(payload={"audio": {"index": 1, "offset_ms": 0}}),
+        }[kind]
+    )
+    row = moment_choice(session, job, card, asset, item)
+    result = prompt_media(row)
+    assert result["evidence_scope"] == scope
+    if scope == "AUDIOVISUAL":
+        assert result["audiovisual"]["interpretations"] == [interpretation]
+        assert "interpretations" not in result
+    elif interpretation:
+        assert result["interpretations"] == [interpretation]
+    else:
+        assert "interpretations" not in result and "mechanisms" not in result
+        assert result["end_action"] == "A hand enters and slowly pulls a chair out of frame"
+    assert result["frames"] == {"f001": 400, "f002": 1900}
+    assert [entry["frames"] for entry in result["observations"]] == [["f001"], ["f002"]]
+    assert result["observations"][1]["framing"] == "Wide shot with space at the top"
+    assert "WITHHELD_TEXT" not in str(result)
+    if scope == "VISUAL_ONLY":
+        assert not result.get("speech") and row["modes"] == ["MUTE"]
+        assert row["dependence"] == "UNKNOWN"
+        assert "SPEECH_TEXT" not in str(result)
+    else:
+        assert result["speech"][0]["reaction_frame_id"] == "f001"
+        assert result["speech"][0]["text"] == "SPEECH_TEXT"
+        assert row["transcript_revision"] == 2
+    card.payload["audio_dependence"] = "ESSENTIAL"
+    assert (moment_choice(session, job, card, asset, item) is None) == (scope == "VISUAL_ONLY")
+
+
+def test_diversity_prefers_untapped_reaction_and_clip():
+    def item(clip_name, expression, rank):
+        return {
+            "file": {"sha256": clip_name},
+            "rank": rank,
+            "expression": expression,
+            "interpretations": [],
+            "mechanisms": [],
+        }
+
+    first = item("a", "wide eyes", 10)
+    repeated = item("b", "wide eyes", 9)
+    fresh = item("c", "grin and laughter", 1)
+    same_original = item("a", "a puzzled frown", 11)
+    assert list(diverse_order([first, repeated, fresh, same_original], [first])) == [
+        fresh,
+        repeated,
+        same_original,
+    ]
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "improved",
+        "scored",
+        "invalid",
+        "unchanged",
+        "no_baseline",
+        "unavailable",
+        "missing_initial_scores",
+        "missing_final_scores",
+        "strongest",
+        "unexpected",
+        "save_failed",
+        "tradeoff",
+    ],
+)
+async def test_paired_refinement_reuses_baseline_and_keeps_validation(
+    engine, factory, tmp_path, monkeypatch, mode
+):
+    client, _ = engine
+    monkeypatch.setenv("CREATIVE_ENGINE_INFERENCE_REQUESTS", "3")
+    monkeypatch.setenv("CREATIVE_ENGINE_TOTAL_TOKENS", "50000")
+    get_settings.cache_clear()
+    settings = get_settings()
+    brand, _ = seed(factory)
+    setup = campaign(client, brand)
+    source = ingest(factory, settings, clip(tmp_path / "paired.mp4"), "Study desk")
+    add_moment(factory, source)
+
+    class PairedProvider(MockCreative):
+        async def request_structured(self, *args):
+            payload, schema = args[:2]
+            if schema is RefinementResult:
+                self.calls.append(payload)
+                with factory() as session:
+                    # The evaluation is committed before the optional provider call.
+                    saved = session.scalar(select(CreativeRun))
+                    assert saved.status == "RUNNING"
+                    assert (
+                        session.get(CreativeRunCall, (saved.id, "EVALUATOR")).state == "SUCCEEDED"
+                    )
+                if mode == "unexpected":
+                    raise RuntimeError("Simulated unexpected provider failure")
+                if mode == "unavailable":
+                    raise DomainError("PROVIDER_TIMEOUT", "Simulated refinement failure")
+                revision = deepcopy(payload["plans"][0])
+                if mode != "unchanged":
+                    revision["hook"] = "Me when the library closes"
+                    revision["beats"][0]["caption"] = revision["hook"]
+                if mode == "invalid":
+                    revision["slots"][0]["ref"] = "m999"
+                after = {
+                    **payload["initial_assessment"],
+                    "opening_second": "SUPPORTED",
+                    "decision": "SELECT",
+                }
+                after["scores"] = {**after["scores"], "hook": 4, "opening": 4}
+                if mode == "tradeoff":
+                    after["scores"]["pacing"] = 3
+                if mode == "missing_final_scores":
+                    del after["scores"]
+                return {
+                    "decision": "IMPROVED",
+                    "revision": revision,
+                    "final_assessment": after,
+                    "reason": "The new hook makes the look feel like a specific realization.",
+                }
+            result = await super().request_structured(*args)
+            if schema is PlannerResult:
+                if mode == "no_baseline":
+                    result["plans"][0]["slots"][0]["ref"] = "m999"
+                if mode == "strongest":
+                    second = deepcopy(result["plans"][0])
+                    second.update(key="stronger", hook="When the last bus leaves")
+                    second["beats"][0]["caption"] = second["hook"]
+                    result["plans"].append(second)
+            if schema is EvaluationResult and mode != "missing_initial_scores":
+                for i, assessment in enumerate(result["assessments"]):
+                    assessment["scores"] = dict.fromkeys(
+                        ("opening", "hook", "synergy", "pacing", "payoff", "marketing_value"), 3
+                    )
+                    if i == 1:
+                        assessment["scores"]["synergy"] = 5
+                    if mode == "tradeoff":
+                        assessment["scores"]["pacing"] = 4
+                    if mode == "improved":
+                        assessment["opening_second"] = "WEAK"
+                        assessment["scores"]["opening"] = 2
+            return result
+
+    response = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={
+            "expected_revision": 1,
+            "request_key": "paired",
+            "inference_requests": 3,
+            "third_call": "REFINEMENT",
+            "auto_render": True,
+        },
+    )
+    assert response.status_code == 202, response.text
+    provider = PairedProvider(settings)
+    worker = RunWorker(factory, settings, provider)
+    if mode == "save_failed":
+
+        def fail_save(*args):
+            raise RuntimeError("Simulated failure while saving the revision")
+
+        monkeypatch.setattr(worker, "record_refinement", fail_save)
+    await worker.process_once()
+    run = client.get(response.json()["poll_url"]).json()
+    status = {
+        "improved": "IMPROVED",
+        "scored": "IMPROVED",
+        "invalid": "REVISION_INVALID",
+        "unchanged": "NO_IMPROVEMENT",
+        "no_baseline": "INCONCLUSIVE_NO_VALID_BASELINE",
+        "unavailable": "UNAVAILABLE",
+        "unexpected": "UNAVAILABLE",
+        "save_failed": "UNAVAILABLE",
+        "missing_initial_scores": "INCONCLUSIVE_MISSING_SCORES",
+        "missing_final_scores": "UNAVAILABLE",
+        "strongest": "IMPROVED",
+        "tradeoff": "IMPROVED",
+    }
+    assert run["diagnostics"]["refinement"]["status"] == status[mode], run
+    stages = ["PLANNER", "EVALUATOR", "REFINEMENT"]
+    expected_count = {"no_baseline": 1, "missing_initial_scores": 2}.get(mode, 3)
+    assert [call["stage"] for call in run["calls"]] == stages[:expected_count]
+    if mode == "unexpected":
+        assert run["calls"][2]["state"] == "UNKNOWN"
+    if mode == "missing_final_scores":
+        assert run["calls"][2]["error_code"] == "ENGINE_MODEL_OUTPUT_INVALID"
+    if expected_count >= 2:
+        assert run["plans"][0]["decision"]["evaluation"]["key"] == "look"
+    assert run["plans"][0]["payload"]["plan"]["hook"] == "When you finally notice"
+    if expected_count == 3:
+        chosen = 1 if mode == "strongest" else 0
+        assert provider.calls[2]["plans"][0] == provider.calls[1]["plans"][chosen]
+        assert provider.calls[2]["initial_assessment"]["opening_second"] == (
+            "WEAK" if mode == "improved" else "SUPPORTED"
+        )
+        assert "One slot per role" in provider.calls[0]["constraints"]["layer_rules"]
+        assert "ceil(30 * max" in provider.calls[0]["constraints"]["caption_frames"]
+    if expected_count >= 2:
+        assert provider.calls[1]["media"]["m1"].get("observations")
+    assert len(run["renders"]) == {
+        "scored": 2,
+        "improved": 2,
+        "strongest": 2,
+        "tradeoff": 2,
+        "no_baseline": 0,
+    }.get(mode, 1)
+    if mode in {"scored", "improved", "tradeoff", "strongest"}:
+        revision = run["plans"][-1]
+        assert revision["decision"]["state"] in {"SELECTED", "NEEDS_REVIEW"}
+        assert revision["decision"]["evaluation"]["opening_second"] == "SUPPORTED"
+    if mode == "strongest":
+        assert run["diagnostics"]["refinement"]["baseline_candidate"] == "2"
+        assert run["plans"][1]["decision"]["creative_weaknesses"] == []
+        target = tmp_path / "comparison-export"
+        with factory() as session:
+            export(session, settings, UUID(response.json()["id"]), target)
+        report = json.loads((target / "report.json").read_text())
+        assert report["planner_input"] == provider.calls[0]
+        assert report["evaluator_input"] == provider.calls[1]
+        assert report["refinement_input"] == provider.calls[2]
+        assert set(report["stage_contracts"]) == {"PLANNER", "EVALUATOR", "REFINEMENT"}
+        arms = {entry["comparison_arm"]: entry["plan_id"] for entry in report["renders"]}
+        assert arms == {"A": run["plans"][1]["plan_id"], "B": run["plans"][2]["plan_id"]}
+
+
+def test_fourth_unoffered_speech_segment_still_blocks_a_cut():
+    saved = json.loads((Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text())
+    raw = next(plan for plan in saved["plans"] if plan["key"] == "focus-time")
+    foreground = next(slot for slot in raw["slots"] if slot["role"] == "FOREGROUND")
+    foreground.update(audio="DIALOGUE", segment_ids=[1])
+    item = saved["catalogue"][foreground["ref"]]
+    item["modes"].append("DIALOGUE")
+    item["speech"] = [
+        {"id": i, "start_ms": start, "end_ms": end, "text": "Hi"}
+        for i, (start, end) in enumerate([(0, 1500), (1500, 3000), (3100, 4700), (6500, 7500)], 1)
+    ]
+    wire = {"media": {alias: prompt_media(row) for alias, row in saved["catalogue"].items()}}
+    catalogue = stage_catalogue(saved["catalogue"], wire)
+    assert catalogue[foreground["ref"]]["offered_segment_ids"] == [1, 2, 3]
+    assert len(catalogue[foreground["ref"]]["speech"]) == 4
+
+    def flags():
+        return {
+            flag["code"]
+            for flag in validate_plan(Plan.model_validate(raw), saved["research"], catalogue)
+        }
+
+    assert "DIALOGUE_CUT" in flags()
+    foreground["segment_ids"] = [4]
+    assert {"DIALOGUE_CUT", "DIALOGUE_EVIDENCE_INVALID"} <= flags()
+
+
+def test_compact_catalogue_preserves_breadth_and_recovery_can_rotate():
+    run = SimpleNamespace(
+        entry_point="ONBOARDING",
+        inputs={
+            "intended_use": "PRIVATE_DRAFT",
+            "input_tokens": [12000, 10000],
+            "output_tokens": [3000, 2000],
+        },
+        research={"items": [], "duration_policy": {"mode": "FLEXIBLE"}},
+    )
+    settings = Settings(_env_file=None, creative_engine_catalogue_chars=3600)
+    clip = {
+        "action": "Hands set a book down beside a cup",
+        "end_action": "A notebook falls onto the floor",
+        "media_type": "VIDEO",
+        "range": [0, 4200],
+        "duration_ms": 4200,
+        "frames": {"f001": 1000, "f002": 2000},
+        "keyable": False,
+        "modes": ["MUTE"],
+    }
+    run.catalogue = {
+        f"m{i}": {
+            **clip,
+            "recovery_only": i > 10,
+            "observations": [
+                {
+                    "frame_ids": [f"f{j:03}"],
+                    "action": "A person crosses the room " * 12,
+                    "expression": "A steady gaze " * 12,
+                    "framing": "Portrait " * 12,
+                }
+                for j in range(1, 3)
+            ],
+        }
+        for i in range(1, 13)
+    }
+    payload = planner_payload(run, run.catalogue, settings)
+    assert len(payload["media"]) >= 8
+    assert any("observations" in row for row in payload["media"].values())
+    assert "m11" not in payload["media"]
+    run.diagnostics = {"planner_payload": payload}
+    alternate = recovery_payload(run, {"blocking_codes": ["CAPTION_TOO_FAST"]}, settings)
+    assert {"m11", "m12"} <= set(alternate["media"]) - payload["media"].keys()
+
+
+async def test_worker_keeps_unoffered_dialogue_for_trim_validation(engine, factory, tmp_path):
+    client, settings = engine
+    brand, _ = seed(factory)
+    setup = campaign(client, brand)
+    reaction = ingest(
+        factory,
+        settings,
+        clip_with_subject(tmp_path / "spoken.mp4"),
+        "Green screen reaction",
+        dialogue=True,
+    )
+    extra_speech = [
+        {"id": i, "start_ms": a, "end_ms": b, "text": "Yes", "uncertain": False}
+        for i, (a, b) in enumerate([(0, 500), (2450, 2800), (3200, 4100)], 2)
+    ]
+    add_moment(factory, reaction, keyed=True, dialogue=True, extra_speech=extra_speech)
+    ingest(factory, settings, clip(tmp_path / "desk.mp4"), "Study desk")
+    pending = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": "cut-dialogue"},
+    ).json()
+    provider = MockCreative(settings, keyed=True, dialogue=True)
+    assert await RunWorker(factory, settings, provider).process_once()
+    result = client.get(pending["poll_url"]).json()
+    assert [entry["id"] for entry in provider.calls[0]["media"]["m1"]["speech"]] == [1, 2, 3]
+    assert len(provider.calls) == 1
+    assert result["outcome"] == "PLAN_VALIDATION_FAILED"
+    assert "DIALOGUE_CUT" in {flag["code"] for flag in result["plans"][0]["decision"]["flags"]}
+    with factory() as session:
+        saved = session.get(CreativeRun, UUID(pending["id"]))
+        assert [line["id"] for line in saved.catalogue["m1"]["speech"]] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("mode", ["advisory", "unsupported", "rewrite"])
+async def test_private_policy_replays_an_evaluated_plan_without_approval_or_inference(
+    engine, factory, tmp_path, mode
+):
+    client, settings = engine
+    brand, _ = seed(factory)
+    source = ingest(factory, settings, clip(tmp_path / "policy.mp4"), "Study desk")
+    add_moment(factory, source)
+    setup = campaign(client, brand)
+
+    class ReviewCopy(MockCreative):
+        async def request_structured(self, *args):
+            result = await super().request_structured(*args)
+            if args[1] is EvaluationResult:
+                assessment = result["assessments"][0]
+                assessment.update(
+                    decision="REJECT",
+                    opening_second="WEAK",
+                    copy_grounding="REVIEW" if mode == "advisory" else "UNSUPPORTED",
+                )
+                if mode == "rewrite":
+                    assessment["claim_free_copy"] = {
+                        "captions": ["My study break", "Back to the books"],
+                        "payoff": "Back to the books",
+                        "reason": "Retains the situation without a claim",
+                    }
+            return result
+
+    provider = ReviewCopy(settings)
+    request = client.post(
+        f"/v1/campaigns/{setup['id']}/creative-runs",
+        json={"expected_revision": 1, "request_key": mode, "auto_render": mode == "rewrite"},
+    ).json()
+    assert await RunWorker(factory, settings, provider).process_once()
+    result = client.get(request["poll_url"]).json()
+    original = result["plans"][0]
+    path = f"/v1/creative-plans/{original['plan_id']}/revisions/1/renders"
+    if mode == "rewrite":
+        assert result["outcome"] == "READY" and len(result["renders"]) == 1
+        revised = next(row for row in result["plans"] if row["candidate_key"] == "claim-free-1")
+        assert revised["payload"]["plan"]["hook"] == "My study break"
+        assert revised["private_render_decision"]["policy"] == "CONFIRMED_CONTEXT_PRIVATE_RENDER_V1"
+    else:
+        queued = client.post(path, json={"request_key": "policy-replay"})
+        if mode == "unsupported":
+            assert queued.status_code == 422
+            assert queued.json()["error"]["code"] == "ENGINE_UNSUPPORTED_COPY"
+        else:
+            assert queued.status_code == 202, queued.text
+            assert client.post(path, json={"request_key": "policy-replay"}).json() == queued.json()
+            replay = client.get(request["poll_url"]).json()["plans"][0]
+            assert replay["decision"] == original["decision"] and replay["approval"] is None
+            assert replay["private_render_decision"]["copy_grounding"] == "REVIEW"
+    assert len(provider.calls) == 2
+
+
+def test_default_foreground_audio_preserves_grants_and_complete_speech():
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/opal_creative_quality.json").read_text()
+    )
+    plan = Plan.model_validate(next(p for p in fixture["plans"] if p["key"] == "focus-time"))
+    item = fixture["catalogue"]["m2"]
+    item["speech_boundaries"] = [interval(6300, 7500)]
+    item["modes"].append("ORIGINAL")
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])
+    item["speech_boundaries"] = [interval(6300, 6800)]
+    item["original_requires_full_clip"] = True
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])
+    item["original_requires_full_clip"] = False
+    audible, changes = default_foreground_audio(plan, fixture["catalogue"])
+    foreground = next(slot for slot in audible.slots if slot.role == "FOREGROUND")
+    assert foreground.audio == "ORIGINAL"
+    assert changes[0]["code"] == "FOREGROUND_AUDIO_DEFAULTED"
+    assert next(slot for slot in audible.slots if slot.role == "BACKGROUND").audio == "MUTE"
+    item["modes"].remove("ORIGINAL")
+    assert default_foreground_audio(plan, fixture["catalogue"]) == (plan, [])

@@ -9,6 +9,7 @@ from app.video.process import INPUT, MediaProcessor, run_local
 from app.video.storage import LocalStorage
 
 CHROMA = "format=yuv444p,chromakey=0x00ff00:0.24:0.09,format=yuva444p"
+STILL_DEMUXERS = {".jpg": "jpeg_pipe", ".png": "png_pipe", ".webp": "webp_pipe"}
 
 
 def original_source(ref, storage, cache):
@@ -83,6 +84,15 @@ def chroma_check(processor, path, layer, directory):
     return ratios
 
 
+def local_input(path):
+    """Select a safe still-image demuxer instead of FFmpeg's filename-based image sequence."""
+    if path.suffix == ".wav":
+        return ["-protocol_whitelist", "file,pipe", "-f", "wav"]
+    if demuxer := STILL_DEMUXERS.get(path.suffix):
+        return [*INPUT, "-f", demuxer]
+    return INPUT
+
+
 def ffmpeg_graph(inputs, filters, mapping, output: Path, processor, args, code):
     """Run FFmpeg over local inputs under the same bounded process policy as v1."""
     run_local(
@@ -98,11 +108,7 @@ def ffmpeg_graph(inputs, filters, mapping, output: Path, processor, args, code):
                 argument
                 for path in inputs
                 for argument in (
-                    *(
-                        ("-protocol_whitelist", "file,pipe", "-f", "wav")
-                        if path.suffix == ".wav"
-                        else INPUT
-                    ),
+                    *local_input(path),
                     "-threads",
                     "2",
                     "-i",

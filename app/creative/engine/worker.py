@@ -7,6 +7,7 @@ import time
 from datetime import timedelta
 from uuid import uuid4
 
+from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
 from sqlalchemy import select
 
@@ -14,18 +15,26 @@ from app.creative.engine.inference import (
     evaluation_payload,
     planner_payload,
     recovery_payload,
+    refinement_payload,
     reservation,
+    stage_catalogue,
     stage_contract,
 )
 from app.creative.engine.models import CreativePlanRevision, CreativeRun, CreativeRunCall
 from app.creative.engine.retrieval import catalog, check_live
 from app.creative.engine.schemas import Plan
-from app.creative.engine.service import RunService, approval, save_media
+from app.creative.engine.service import RunService, save_media
 from app.creative.engine.validation import (
+    caption_deficits,
+    creative_weaknesses,
     decide,
+    default_foreground_audio,
     duration_bounds,
     evaluation_map,
-    layer_format,
+    normalize_format,
+    private_render_block,
+    quality_rank,
+    refinement_gain,
     validate_plan,
 )
 from app.creative.research import terms
@@ -37,13 +46,41 @@ from app.video.automatic_media import acquire_stock, stock_license
 from app.video.pixabay import PixabayMediaProvider
 
 logger = logging.getLogger(__name__)
-PRIVATE_DRAFT_REVIEW_FLAGS = {"BRAND_RULES_REVIEW", "PROVISIONAL_BRAND_SUPPORT"}
 INVALID_MODEL_OUTPUT = {
     "ENGINE_MODEL_OUTPUT_INVALID",
     "LLM_INVALID_OUTPUT",
     "CHATGPT_OUTPUT_INVALID",
     "ENGINE_EVALUATION_INVALID",
 }
+
+
+def can_auto_draft(row, run):
+    """Private draft eligibility depends on the copy and permissions, not creative scores."""
+    decision = row.decision
+    if row.feedback and row.feedback["status"] == "DISCARDED":
+        return False
+    return (
+        private_render_block(
+            Plan.model_validate(row.payload["plan"]),
+            decision.get("evaluation"),
+            decision["flags"],
+            run.research,
+        )
+        is None
+    )
+
+
+def draft_rank(row):
+    """Prefer measured creative quality and use the saved evaluator preference as a tiebreak."""
+    assessment = row.decision["evaluation"]
+    scores = assessment.get("scores")
+    return (
+        sum(scores.values()) + scores["opening"] + scores["synergy"] + scores["payoff"]
+        if scores
+        else 0,
+        {"SELECT": 2, "REVIEW": 1, "REJECT": 0}[assessment["decision"]],
+        -len(row.decision.get("creative_weaknesses", [])),
+    )
 
 
 class RunWorker:
@@ -80,6 +117,10 @@ class RunWorker:
                         "WORKER_LOST",
                         now(),
                     )
+                    if pending.stage == "REFINEMENT":
+                        # Resume the saved baseline without redispatching an unknown third call.
+                        run.status, run.lease_token, run.lease_until = "PENDING", None, None
+                        continue
                     self.finish(
                         run,
                         "PARTIAL" if pending.stage == "EVALUATOR" else "FAILED",
@@ -157,7 +198,7 @@ class RunWorker:
             previous = session.get(CreativeRunCall, (run.id, stage))
             if previous and previous.state == "SUCCEEDED":
                 return schema.model_validate(previous.result)
-            if previous and previous.state == "FAILED":
+            if previous and previous.state in {"FAILED", "UNKNOWN"}:
                 raise DomainError(
                     previous.error_code or "ENGINE_STAGE_FAILED", "This stage already failed", 502
                 )
@@ -178,6 +219,25 @@ class RunWorker:
                     "ENGINE_INFERENCE_BUDGET", "Creative inference allowance exhausted", 422
                 )
             run.stage = stage
+            if run.inputs.get("third_call") == "REFINEMENT":
+                diagnostics = {
+                    **run.diagnostics,
+                    "stage_contracts": {
+                        **run.diagnostics.get("stage_contracts", {}),
+                        stage: {
+                            "prompt": prompt,
+                            "schema": to_strict_json_schema(schema),
+                            "provider_stage": provider_stage,
+                            "output_token_limit": run.inputs["output_tokens"][
+                                int(stage == "EVALUATOR")
+                            ],
+                            "reasoning_effort": run.inputs["effort"],
+                        },
+                    },
+                }
+                if stage in {"EVALUATOR", "REFINEMENT"}:
+                    diagnostics[f"{stage.lower()}_payload"] = payload
+                run.diagnostics = diagnostics
             inputs = run.inputs
             session.add(
                 CreativeRunCall(
@@ -217,6 +277,18 @@ class RunWorker:
             raise DomainError(
                 code, "Creative inference did not complete with a valid response", 502
             ) from exc
+        except Exception:
+            if stage == "REFINEMENT":
+                with self.factory.begin() as session:
+                    run = self.owned(session, claim)
+                    receipt = session.get(CreativeRunCall, (run.id, stage))
+                    receipt.state, receipt.error_code, receipt.finished_at = (
+                        "UNKNOWN",
+                        "ENGINE_REFINEMENT_FAILED",
+                        now(),
+                    )
+                    receipt.usage = self.usage(provider, baseline, started)
+            raise
         with self.factory.begin() as session:
             run = self.owned(session, claim)
             receipt = session.get(CreativeRunCall, (run.id, stage))
@@ -302,14 +374,14 @@ class RunWorker:
             if run.catalogue is None:
                 items, diagnostics = catalog(session, run, self.settings)
                 payload = planner_payload(run, items, self.settings)
-                run.catalogue = {key: items[key] for key in payload["media"]}
+                run.catalogue = items
                 run.diagnostics = {
                     **run.diagnostics,
                     "retrieval": {
                         **diagnostics,
                         "stock_background_outcome": stock_outcome,
-                        "included": list(run.catalogue),
-                        "omitted_by_context": len(items) - len(run.catalogue),
+                        "included": list(payload["media"]),
+                        "omitted_by_context": len(items) - len(payload["media"]),
                     },
                     "schema_version": 2,
                     "build_revision": self.settings.app_build_revision or None,
@@ -317,10 +389,11 @@ class RunWorker:
                 }
             run.stage = "PLANNER"
             minimum_ms, _ = duration_bounds(run.research)
-            has_background = any(key.startswith("b") for key in run.catalogue)
+            media = run.diagnostics["planner_payload"]["media"]
+            has_background = any(key.startswith("b") for key in media)
             has_full_frame = any(
                 key.startswith("m") and not item["keyable"] and item["duration_ms"] >= minimum_ms
-                for key, item in run.catalogue.items()
+                for key, item in media.items()
             )
             if not (has_background or has_full_frame):
                 unavailable = stock_outcome not in {
@@ -353,22 +426,26 @@ class RunWorker:
                     select(CreativePlanRevision)
                     .where(
                         CreativePlanRevision.run_id == run.id,
-                        recovery_key if recovery else ~recovery_key,
+                        recovery_key
+                        if recovery
+                        else (
+                            ~recovery_key
+                            & ~CreativePlanRevision.candidate_key.startswith("refinement-")
+                            & ~CreativePlanRevision.candidate_key.startswith("claim-free-")
+                        ),
                     )
                     .order_by(CreativePlanRevision.candidate_key)
                 )
             )
             if not existing:
+                payload = run.diagnostics["recovery_payload" if recovery else "planner_payload"]
+                offered = stage_catalogue(run.catalogue, payload)
                 keys, hooks = set(), set()
                 for index, plan in enumerate(result.plans, 1):
-                    corrections = []
-                    inferred = layer_format(plan)
-                    if inferred and inferred != plan.format:
-                        corrections.append(
-                            {"code": "FORMAT_LABEL_NORMALIZED", "from": plan.format, "to": inferred}
-                        )
-                        plan = plan.model_copy(update={"format": inferred})
-                    flags = validate_plan(plan, run.research, run.catalogue)
+                    plan, corrections = normalize_format(plan)
+                    plan, audio_corrections = default_foreground_audio(plan, offered)
+                    corrections.extend(audio_corrections)
+                    flags = validate_plan(plan, run.research, offered)
                     if plan.key in keys or normalized(plan.hook) in hooks:
                         flags.append({"code": "DUPLICATE_PLAN", "severity": "BLOCK"})
                     if index > run.diagnostics["planner_payload"]["max_plans"]:
@@ -387,11 +464,15 @@ class RunWorker:
                     )
                     session.add(row)
                     if not blocked:
-                        save_media(session, row, plan, run.catalogue)
+                        save_media(session, row, plan, offered)
                         keys.add(plan.key)
                         hooks.add(normalized(plan.hook))
                     existing.append(row)
-            accepted = [row for row in existing if row.decision["state"] == "PENDING_EVALUATION"]
+            accepted = [
+                row
+                for row in existing
+                if not any(flag["severity"] == "BLOCK" for flag in row.decision["flags"])
+            ]
             reason = result.no_fit_reason.strip() if result.no_fit_reason else None
             attempt = {
                 "outcome": "VALID"
@@ -410,6 +491,23 @@ class RunWorker:
                     }
                 ),
                 "no_fit_reason": reason,
+                "treatments": [
+                    {
+                        "hook": plan.hook,
+                        "purpose": plan.purpose,
+                        "mechanism": plan.mechanism,
+                        "format": plan.format,
+                        "aliases": [slot.ref for slot in plan.slots],
+                        "caption_deficits": caption_deficits(plan),
+                        "blocking_codes": [
+                            flag["code"]
+                            for flag in row.decision["flags"]
+                            if flag["severity"] == "BLOCK"
+                        ],
+                    }
+                    for row in existing[:3]
+                    for plan in [Plan.model_validate(row.payload["plan"])]
+                ],
             }
             run.diagnostics = {
                 **run.diagnostics,
@@ -438,10 +536,16 @@ class RunWorker:
             existing = run.diagnostics.get("recovery_payload")
             if existing:
                 return existing
+            if run.inputs.get("third_call") == "REFINEMENT":
+                run.diagnostics = {
+                    **run.diagnostics,
+                    "refinement": {"status": "INCONCLUSIVE_NO_VALID_BASELINE"},
+                }
+                return None
             if run.inputs["requests"] < 3:
                 state = "SKIPPED_REQUEST_LIMIT"
             else:
-                payload = recovery_payload(run.diagnostics["planner_payload"], attempt)
+                payload = recovery_payload(run, attempt, self.settings)
                 initial = session.get(CreativeRunCall, (run.id, "PLANNER"))
                 evaluator_limit = run.inputs["input_tokens"][1] + run.inputs["output_tokens"][1]
                 try:
@@ -454,6 +558,10 @@ class RunWorker:
                             **run.diagnostics,
                             "recovery": "AUTHORIZED",
                             "recovery_payload": payload,
+                            "recovery_new_aliases": sorted(
+                                payload["media"].keys()
+                                - run.diagnostics["planner_payload"]["media"].keys()
+                            ),
                         }
                         return payload
                     state = "SKIPPED_TOKEN_LIMIT"
@@ -492,7 +600,183 @@ class RunWorker:
                 self.finish(saved, outcome)
         return rows
 
-    def checkpoint_evaluation(self, claim, rows, result):
+    def refinement_failure(self, claim, error):
+        """Close an optional failed dispatch without losing the committed baseline."""
+        code = error.code if isinstance(error, DomainError) else "ENGINE_REFINEMENT_FAILED"
+        logger.warning(
+            "creative_refinement_unavailable run_id=%s code=%s type=%s",
+            claim[0],
+            code,
+            type(error).__name__,
+        )
+        with self.factory.begin() as session:
+            run = self.owned(session, claim)
+            pending = session.get(CreativeRunCall, (run.id, "REFINEMENT"))
+            if pending and pending.state == "DISPATCHING":
+                pending.state, pending.error_code, pending.finished_at = "UNKNOWN", code, now()
+            return (
+                {
+                    **run.diagnostics.get("refinement", {}),
+                    "status": "UNAVAILABLE",
+                    "error_code": code,
+                },
+                None,
+                None,
+                {},
+            )
+
+    async def refine(self, claim, provider, run, rows, plans, evaluation):
+        """Choose the highest scoring comparable plan, preferring playable baselines."""
+        assessments = evaluation_map(evaluation, (p.key for p in plans))
+        if any(a.scores is None for a in assessments.values()):
+            return {"status": "INCONCLUSIVE_MISSING_SCORES"}, None, None, {}
+        eligible = [
+            (row, plan)
+            for row, plan in zip(rows, plans, strict=True)
+            if assessments[plan.key].copy_grounding != "UNSUPPORTED"
+        ]
+        if not eligible:
+            return {"status": "INCONCLUSIVE_NO_COMPARABLE_BASELINE"}, None, None, {}
+        row, baseline = max(
+            eligible,
+            key=lambda pair: (
+                bool(can_auto_draft(pair[0], run)),
+                quality_rank(assessments[pair[1].key]),
+            ),
+        )
+        report = {"baseline_candidate": row.candidate_key}
+        with self.factory.begin() as session:
+            saved = self.owned(session, claim)
+            saved.diagnostics = {**saved.diagnostics, "refinement": report}
+        initial = assessments[baseline.key]
+        payload = refinement_payload(run, baseline, initial, row.decision["flags"])
+        result = await self.call(claim, provider, "REFINEMENT", payload, run.catalogue)
+        report = {**report, "status": result.decision, "reason": result.reason}
+        if result.revision is None:
+            return report, None, None, {}
+        return report, result, baseline, stage_catalogue(run.catalogue, payload)
+
+    def record_refinement(self, session, run, evidence, assessments, run_plans):
+        """Keep the revised draft and judge it against the exact saved baseline."""
+        report, result, baseline, offered = evidence
+        if result is None:
+            return report, None
+        plan, corrections = normalize_format(result.revision)
+        final = result.final_assessment
+        flags = validate_plan(plan, run.research, offered)
+        if default_foreground_audio(plan, offered)[1]:
+            # The third call judged the exact proposed creative. Preserve the baseline instead
+            # of changing the soundtrack after its final assessment.
+            flags.append({"code": "FOREGROUND_AUDIO_DEFAULT_REQUIRED", "severity": "BLOCK"})
+        if plan.key != baseline.key or final.key != plan.key:
+            flags.append({"code": "REFINEMENT_KEY_MISMATCH", "severity": "BLOCK"})
+        cited = set(baseline.evidence_ids).union(*(claim.evidence_ids for claim in baseline.claims))
+        revision_cites = set(plan.evidence_ids).union(
+            *(claim.evidence_ids for claim in plan.claims)
+        )
+        if revision_cites - cited:
+            flags.append({"code": "REFINEMENT_EVIDENCE_NOT_OFFERED", "severity": "BLOCK"})
+        blocked = any(flag["severity"] == "BLOCK" for flag in flags)
+        state = "REJECTED" if blocked else decide(plan, final, flags)
+        initial = assessments[baseline.key]
+        old_flags = next(
+            entry.decision["flags"]
+            for entry in run_plans
+            if entry.candidate_key == report["baseline_candidate"]
+        )
+        improved = (
+            result.decision == "IMPROVED"
+            and state != "REJECTED"
+            and (state == "SELECTED" or decide(baseline, initial, old_flags) != "SELECTED")
+            and refinement_gain(baseline, plan, initial, final)
+        )
+        report = {
+            **report,
+            "status": "IMPROVED"
+            if improved
+            else ("REVISION_INVALID" if blocked else "NO_IMPROVEMENT"),
+            "revised_candidate": "refinement-1",
+        }
+        row = CreativePlanRevision(
+            run_id=run.id,
+            candidate_key="refinement-1",
+            payload={"plan": plan.model_dump(mode="json")},
+            decision={
+                "state": state if improved else "REJECTED",
+                "flags": flags,
+                "corrections": corrections,
+                "evaluation": final.model_dump(mode="json"),
+                "creative_weaknesses": sorted(creative_weaknesses(plan, final)),
+                "planner_stage": "REFINEMENT",
+            },
+        )
+        session.add(row)
+        if not blocked:
+            save_media(session, row, plan, offered)
+        return report, row if improved else None
+
+    def claim_free_drafts(self, session, run, evaluated, assessments):
+        """Save checked nonfactual rewrites separately from the original assessments."""
+        if run.inputs["intended_use"] != "PRIVATE_DRAFT":
+            return []
+        replacements = []
+        for row in evaluated:
+            original = Plan.model_validate(row.payload["plan"])
+            assessment = assessments[original.key]
+            copy = getattr(assessment, "claim_free_copy", None)
+            if assessment.copy_grounding != "UNSUPPORTED" or copy is None:
+                continue
+            beats = [beat for beat in original.beats if beat.caption is not None]
+            if len(beats) != len(copy.captions):
+                continue
+            for beat, caption in zip(beats, copy.captions, strict=True):
+                beat.caption = caption
+            plan = original.model_copy(
+                update={
+                    "hook": copy.captions[0],
+                    "payoff": copy.payoff,
+                    "claims": [],
+                    "alternative_hooks": [],
+                }
+            )
+            source_payload = run.diagnostics[
+                "recovery_payload"
+                if row.decision["planner_stage"] == "RECOVERY"
+                else "planner_payload"
+            ]
+            offered = stage_catalogue(run.catalogue, source_payload)
+            flags = validate_plan(plan, run.research, offered)
+            review = assessment.model_dump(mode="json")
+            review.update(copy_grounding="REVIEW", claim_free_copy=None)
+            if private_render_block(plan, review, flags, run.research):
+                continue
+            if Plan.model_validate(row.payload["plan"]).hook == plan.hook and all(
+                current.caption == previous.caption
+                for current, previous in zip(
+                    plan.beats, Plan.model_validate(row.payload["plan"]).beats, strict=True
+                )
+            ):
+                continue
+            draft = CreativePlanRevision(
+                run_id=run.id,
+                candidate_key=f"claim-free-{row.candidate_key}",
+                payload={"plan": plan.model_dump(mode="json")},
+                decision={
+                    "state": "NEEDS_REVIEW",
+                    "flags": flags,
+                    "evaluation": review,
+                    "creative_weaknesses": row.decision["creative_weaknesses"],
+                    "planner_stage": "EVALUATOR_ALTERNATIVE",
+                    "reason": copy.reason,
+                    "source_candidate": row.candidate_key,
+                },
+            )
+            session.add(draft)
+            save_media(session, draft, plan, offered)
+            replacements.append(draft)
+        return replacements
+
+    def checkpoint_evaluation(self, claim, rows, result, refinement=None, *, baseline_only=False):
         """Finish selection and atomically queue permitted private drafts."""
         from app.video.layered import enqueue_v2
 
@@ -505,7 +789,7 @@ class RunWorker:
             # Preserve brand -> campaign -> run ordering for approval and rendering.
             RunService(session, self.settings).current(initial, lock=True)
             run = self.owned(session, claim)
-            selected, review = [], []
+            selected, review, evaluated = [], [], []
             for saved in rows:
                 row = session.get(CreativePlanRevision, (saved.plan_id, saved.revision))
                 plan = plans[row.payload["plan"]["key"]]
@@ -515,29 +799,59 @@ class RunWorker:
                     **row.decision,
                     "state": state,
                     "evaluation": assessment.model_dump(mode="json"),
+                    "creative_weaknesses": sorted(creative_weaknesses(plan, assessment)),
                 }
+                evaluated.append(row)
                 if state == "SELECTED":
                     selected.append(row)
                 elif state == "NEEDS_REVIEW":
                     review.append(row)
+            if baseline_only:
+                session.commit()
+                return evaluated
+            refined = None
+            if refinement is not None:
+                try:
+                    with session.begin_nested():
+                        report, refined = self.record_refinement(
+                            session, run, refinement, assessments, evaluated
+                        )
+                except Exception as error:
+                    logger.warning(
+                        "creative_refinement_save_failed run_id=%s type=%s",
+                        run.id,
+                        type(error).__name__,
+                    )
+                    report = {
+                        **refinement[0],
+                        "status": "UNAVAILABLE",
+                        "error_code": "ENGINE_REFINEMENT_FAILED",
+                    }
+                    refined = None
+                run.diagnostics = {**run.diagnostics, "refinement": report}
             renders, errors = [], []
             if run.inputs["auto_render"] and run.inputs["intended_use"] == "PRIVATE_DRAFT":
-                auto_drafts = list(selected)
-                if run.inputs.get("allow_reviewable_draft"):
-                    auto_drafts.extend(
-                        row
-                        for row in review
-                        if row.decision["evaluation"]["decision"] == "SELECT"
-                        and row.decision["evaluation"]["copy_grounding"] == "SUPPORTED"
-                        and {flag["code"] for flag in row.decision["flags"]}
-                        <= PRIVATE_DRAFT_REVIEW_FLAGS
+                limit = run.inputs["max_auto_renders"]
+                auto_drafts = sorted(
+                    (row for row in evaluated if can_auto_draft(row, run)),
+                    key=draft_rank,
+                    reverse=True,
+                )
+                if refinement and (baseline := report.get("baseline_candidate")):
+                    auto_drafts = [row for row in auto_drafts if row.candidate_key == baseline]
+                if not auto_drafts and limit > 0:
+                    auto_drafts = sorted(
+                        self.claim_free_drafts(session, run, evaluated, assessments),
+                        key=draft_rank,
+                        reverse=True,
                     )
+                if refined is not None and limit > 0 and can_auto_draft(refined, run):
+                    auto_drafts.append(refined)
                 for row in auto_drafts:
-                    if len(renders) >= run.inputs["max_auto_renders"]:
-                        break
+                    if row is not refined and len(renders) >= limit:
+                        continue
                     try:
                         with session.begin_nested():
-                            row.approval = approval(run, row, "AUTO_PRIVATE_DRAFT_POLICY")
                             renders.append(
                                 str(enqueue_v2(session, self.settings, run, row, "automatic").id)
                             )
@@ -550,8 +864,18 @@ class RunWorker:
                 "auto_render_jobs": renders,
                 "auto_render_errors": errors,
             }
-            if errors and not renders:
+            if refined is not None:
+                (selected if refined.decision["state"] == "SELECTED" else review).append(refined)
+            if renders:
+                outcome = "READY"
+            elif errors:
                 outcome = "RENDER_PREPARATION_FAILED"
+            elif (
+                run.inputs["intended_use"] == "PRIVATE_DRAFT"
+                and run.inputs["auto_render"]
+                and run.inputs["max_auto_renders"]
+            ):
+                outcome = "NO_CREATIVE_FIT"
             else:
                 outcome = "READY" if selected else "NEEDS_REVIEW" if review else "NO_CREATIVE_FIT"
             self.finish(run, outcome)
@@ -580,7 +904,18 @@ class RunWorker:
                     run.catalogue,
                 )
                 evaluation = await self.call(claim, provider, "EVALUATOR", payload, run.catalogue)
-                self.checkpoint_evaluation(claim, rows, evaluation)
+                refinement = None
+                if run.inputs.get("third_call") == "REFINEMENT":
+                    baseline = self.checkpoint_evaluation(
+                        claim, rows, evaluation, baseline_only=True
+                    )
+                    try:
+                        refinement = await self.refine(
+                            claim, provider, run, baseline, plans, evaluation
+                        )
+                    except Exception as error:
+                        refinement = self.refinement_failure(claim, error)
+                self.checkpoint_evaluation(claim, rows, evaluation, refinement)
         except Exception as exc:
             code = exc.code if isinstance(exc, DomainError) else "ENGINE_PIPELINE_FAILED"
             logger.warning(

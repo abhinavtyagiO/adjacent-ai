@@ -465,6 +465,10 @@ def list_renders(
         statement = statement.where(RenderJob.spec_id == spec_id)
     if render_id:
         statement = statement.where(RenderJob.id == render_id)
+    else:
+        statement = statement.where(
+            CreativePlanRevision.feedback["status"].astext.is_distinct_from("DISCARDED")
+        )
     rows = session.execute(
         statement.order_by(RenderJob.created_at.desc(), RenderJob.id.desc())
         .limit(limit)

@@ -56,8 +56,7 @@ class Settings(BaseSettings):
     # Shared creative engine. Confirmation queues recommendations unless disabled.
     creative_workspace_id: UUID | None = None
     creative_recommendations_enabled: bool = True
-    creative_recommendations_auto_render: bool = False
-    creative_engine_auto_draft_reviewable: bool = False
+    creative_recommendations_auto_render: bool = True
     creative_recommendations_account_id: UUID | None = None
     creative_recommendations_model: str | None = None
     creative_recommendations_policy_version: str = Field("1", pattern=r"^[a-zA-Z0-9.-]{1,32}$")

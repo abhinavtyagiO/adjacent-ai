@@ -25,6 +25,7 @@ class RunRequest(GenerationRequest):
     parent_run_id: UUID | None = None
     intended_use: Use = "PRIVATE_DRAFT"
     inference_requests: int = Field(2, ge=0, le=3, strict=True)
+    third_call: Literal["RECOVERY", "REFINEMENT"] = "RECOVERY"
     auto_render: StrictBool = False
     region: Short | None = None
     channel: Short | None = None
@@ -118,12 +119,36 @@ class Assessment(Schema):
     counterevidence: Short | None
 
 
+Score = Annotated[StrictInt, Field(ge=1, le=5)]
+
+
+class CreativeScores(Schema):
+    """Use a shared rubric so good concepts still leave measurable room to improve."""
+
+    opening: Score
+    hook: Score
+    synergy: Score
+    pacing: Score
+    payoff: Score
+    marketing_value: Score
+
+
+class ClaimFreeCopy(Schema):
+    """Replace every visible caption in order while retaining the evaluated timing and footage."""
+
+    captions: list[Copy] = Field(min_length=1, max_length=5)
+    payoff: Short
+    reason: Short
+
+
 class QualityAssessment(Assessment):
     opening_second: Literal["SUPPORTED", "WEAK"]
     hook_media_alignment: Literal["SUPPORTED", "WEAK"]
     pacing: Literal["SUPPORTED", "WEAK"]
     storytelling: Literal["SUPPORTED", "WEAK"]
     payoff_fit: Literal["SUPPORTED", "WEAK"]
+    scores: CreativeScores | None = None
+    claim_free_copy: ClaimFreeCopy | None = None
 
 
 class LegacyEvaluationResult(Schema):
@@ -136,8 +161,35 @@ class EvaluationResult(LegacyEvaluationResult):
     assessments: list[QualityAssessment] = Field(max_length=8)
 
 
+class ScoredAssessment(QualityAssessment):
+    scores: CreativeScores
+
+
+class RefinementResult(Schema):
+    """Compare one concrete revision to a validated baseline, then judge the exact revision."""
+
+    decision: Literal["IMPROVED", "NO_IMPROVEMENT"]
+    revision: Plan | None
+    final_assessment: ScoredAssessment | None
+    reason: Text
+
+    @model_validator(mode="after")
+    def complete_comparison(self):
+        has_revision = self.revision is not None and self.final_assessment is not None
+        if (self.revision is None) != (self.final_assessment is None) or (
+            self.decision == "IMPROVED" and not has_revision
+        ):
+            raise ValueError("Include both the revised plan and its final assessment")
+        return self
+
+
 class Approval(Schema):
     acknowledge_claim_review: Literal[True]
+
+
+class RecommendationFeedback(Schema):
+    status: Literal["SAVED", "DISCARDED"]
+    reason: Annotated[str, Field(max_length=400)] | None = None
 
 
 class RenderSubmission(Schema):

@@ -8,7 +8,7 @@ import {useRef, useState} from 'react';
 import {useForm, useWatch} from 'react-hook-form';
 import {z} from 'zod';
 import {
-  approvePlan, getWorkspaceRunQueryKey, renderPlan, revisePlan, useWorkspaceRun,
+  approvePlan, getWorkspaceRunQueryKey, renderPlan, revisePlan, saveRecommendationFeedback, useWorkspaceRun,
   type BrandRecord, type MediaChoice, type PlanMedia, type Regenerate,
   type WorkspacePlan, type WorkspaceRender, type WorkspaceRun,
 } from '@/api/generated/workspace';
@@ -46,9 +46,11 @@ export function RunContent({brand, runId, campaignId, renderId, retry}: {
   if (run.brand_id !== brand.id || (campaignId !== undefined && run.campaign_id !== campaignId)) {
     return <EmptyState title="This creative run is unavailable for this brand" />;
   }
-  const message = run.outcome === 'NEEDS_REVIEW' && run.renders.some(render => render.playback)
-    ? {title: 'Private draft ready for review', detail: 'Play the video and check the captions and footage.'}
-    : runMessage(run);
+  const message = run.renders.some(render => render.playback)
+    ? {title: 'Your videos are ready', detail: 'Play a video, save it for later, or generate another.'}
+    : run.renders.some(render => isActive(render.status))
+      ? {title: 'Preparing your videos', detail: 'Your videos will appear when rendering finishes.'}
+      : runMessage(run);
   const active = isActive(run.status);
   const steps = ['Find a story and footage', 'Review creative options', 'Prepare playable videos'];
   const stepIndex = run.stage === 'EVALUATOR' ? 1 : 0;
@@ -69,12 +71,13 @@ export function RunContent({brand, runId, campaignId, renderId, retry}: {
         <Button type="button" variant="outline" disabled={retry.disabled} onClick={retry.action}>Try another direction</Button>}
     </Panel>}
     {!!run.plans.length && <RunPlans key={run.id} brand={brand} run={run} initialRender={renderId}
-      reload={() => void query.refetch()} />}
+      reload={() => void query.refetch()} retry={retry} />}
   </>;
 }
 
-function RunPlans({brand, run, initialRender, reload}: {
+function RunPlans({brand, run, initialRender, reload, retry}: {
   brand: BrandRecord; run: WorkspaceRun; initialRender?: string; reload: () => void;
+  retry?: {action: () => void; disabled: boolean};
 }) {
   const [selected, setSelected] = useState('');
   const [renderSelection, setRenderSelection] = useState(initialRender);
@@ -97,7 +100,7 @@ function RunPlans({brand, run, initialRender, reload}: {
       </select>
     </label>}
     <PlanReview key={planKey(plan)} brand={brand} run={run} plan={plan} render={render}
-      renderActive={renders.some(item => isActive(item.status))} reload={reload} select={changeSelection} />
+      renderActive={renders.some(item => isActive(item.status))} reload={reload} select={changeSelection} retry={retry} />
     {!!olderVersions.length && <Panel title="Video versions">
       <ul className="engine-history">{olderVersions.map(item => <li key={item.id}>
         <button type="button" className="text-link" aria-pressed={item.id === render?.id}
@@ -129,12 +132,15 @@ function PlaybackPanel({render}: {render?: WorkspaceRender}) {
 }
 
 /** Apply review to the exact saved revision and keep previous videos playable. */
-function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
+function PlanReview({brand, run, plan, render, renderActive, reload, select, retry}: {
   brand: BrandRecord; run: WorkspaceRun; plan: WorkspacePlan; render?: WorkspaceRender; renderActive: boolean;
   reload: () => void; select: (key: string, video?: string) => void;
+  retry?: {action: () => void; disabled: boolean};
 }) {
   const [reviewed, setReviewed] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [discardReason, setDiscardReason] = useState('');
+  const requiresReview = !plan.approved && !plan.can_render_without_review;
   const renderKey = useRef<{after?: string; key: string}>(null);
   const cache = useQueryClient();
   async function refresh() {
@@ -143,6 +149,12 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
   }
   const approval = useMutation({
     mutationFn: () => approvePlan(plan.plan_id, plan.revision, {acknowledge_claim_review: true}),
+    onSuccess: refresh,
+  });
+  const feedback = useMutation({
+    mutationFn: (status: 'SAVED' | 'DISCARDED') => saveRecommendationFeedback(
+      plan.plan_id, plan.revision, {status, reason: status === 'DISCARDED' ? discardReason : null},
+    ),
     onSuccess: refresh,
   });
   const revision = useMutation({
@@ -163,7 +175,7 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
       select(planKey(plan), job.id);
     },
   });
-  const busy = approval.isPending || makeVideo.isPending || revision.isPending;
+  const busy = approval.isPending || feedback.isPending || makeVideo.isPending || revision.isPending;
   const direction = workspaceHref(brand.id, run.campaign_id ? `campaigns/${run.campaign_id}/edit` : 'recommendations');
 
   return <div className="workflow-columns render-review-columns">
@@ -195,24 +207,40 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select}: {
             : 'Commercial use requires approval for the saved copy and footage.'}</p>
           {!run.current && <p className="text-muted-foreground">The brand profile or brief has changed. Start a new run to use the current version.</p>}
           {run.current && !plan.can_edit && <p className="text-muted-foreground">This saved version is read-only. Choose the latest reviewed option to edit.</p>}
-          {plan.can_edit && !plan.approved && <label className="workflow-check">
+          {plan.can_edit && requiresReview && <label className="workflow-check">
             <input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
             I reviewed the captions, claims and footage{plan.needs_claim_review ? ' and accept this version for its stated use.' : '.'}
           </label>}
           <div className="workflow-actions">
             {render?.playback && <Button asChild><a href={privateMediaUrl(render.playback.download_url)}>Download MP4</a></Button>}
-            {plan.can_edit && !plan.approved && <Button disabled={!reviewed || busy}
+            {plan.can_edit && requiresReview && <Button disabled={!reviewed || busy}
               onClick={() => approval.mutate()}>Approve plan</Button>}
-            {plan.can_edit && plan.approved && !renderActive && (!render || render.status === 'FAILED') &&
+            {plan.can_edit && !requiresReview && !renderActive && (!render || render.status === 'FAILED') &&
               <Button disabled={busy} onClick={() => makeVideo.mutate()}>{render ? 'Retry render' : 'Render video'}</Button>}
             {plan.can_edit && <Button variant="outline" disabled={busy}
               onClick={() => setEditing(true)}>Edit captions or media</Button>}
             <Link className="text-link" href={direction}>Change creative direction</Link>
+            {plan.recommendation_status && retry && <Button variant="outline"
+              disabled={retry.disabled || busy} onClick={retry.action}>Generate another video</Button>}
           </div>
+          {render?.playback && plan.recommendation_status && <div className="workflow-stack">
+            {plan.recommendation_status === 'DISCARDED' && <p role="status">Recommendation discarded.</p>}
+            {plan.recommendation_status === 'SAVED' && <p role="status">Recommendation saved.</p>}
+            {plan.recommendation_status !== 'SAVED' && <Button variant="outline" disabled={busy}
+              onClick={() => feedback.mutate('SAVED')}>Save recommendation</Button>}
+            {plan.recommendation_status !== 'DISCARDED' && <details className="workflow-details">
+              <summary>Discard options</summary>
+              <label className="workflow-control">Reason (optional)
+                <input value={discardReason} maxLength={400} onChange={event => setDiscardReason(event.target.value)} />
+              </label>
+              <Button variant="outline" disabled={busy}
+                onClick={() => feedback.mutate('DISCARDED')}>Discard recommendation</Button>
+            </details>}
+          </div>}
         </>}
         {editing && <PlanEdit plan={plan} busy={busy} cancel={() => {revision.reset(); setEditing(false);}}
           save={changes => revision.mutate(changes)} />}
-        <Problem error={approval.error || revision.error || makeVideo.error} reload={reload} />
+        <Problem error={approval.error || revision.error || makeVideo.error || feedback.error} reload={reload} />
       </Panel>
     </div>
   </div>;
