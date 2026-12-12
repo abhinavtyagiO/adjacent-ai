@@ -43,4 +43,3 @@ it('shows recent posts, then requires reconnect if access is lost', async () => 
   expect(screen.queryByText('Our new planner')).toBeNull();
   expect(screen.getByText('Reconnect')).toBeEnabled();
 });
-

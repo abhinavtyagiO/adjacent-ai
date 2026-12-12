@@ -40,4 +40,3 @@ test('link Instagram without a Page, reload, reconnect and locally disconnect', 
   await expect(button('Connect Instagram')).toBeVisible();
   await expect(page.getByText('New weekly planner')).toHaveCount(0);
 });
-

@@ -104,4 +104,3 @@ npm --prefix frontend run test:e2e -- social.spec.ts
 The browser test intercepts the consent dialog and uses an offline Graph adapter. The route tests use real encryption, the migration and a fresh application instance. None of these checks establishes Meta acceptance of the login configuration or token.
 
 The next slices cover Reel publishing and scheduling, then managed ads with controlled activation for awareness, engagement and website traffic, then broader historical sync and reporting. Private generation and external authorization stay separate.
-

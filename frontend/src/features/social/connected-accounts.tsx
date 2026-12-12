@@ -162,4 +162,3 @@ export function ConnectedAccounts({brandId, name}: {brandId: string; name: strin
     </CardContent>
   </Card>;
 }
-

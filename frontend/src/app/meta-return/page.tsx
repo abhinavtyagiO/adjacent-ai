@@ -32,4 +32,3 @@ export default function MetaReturn() {
       : <p role="status">Checking the accounts you shared…</p>}
   </main>;
 }
-

@@ -222,3 +222,48 @@ def test_no_account_and_graph_failure_are_safe(workspace):
     w.graph.errors = {"oauth/access_token": 1}
     assert w.discover().status_code == 502
     assert w.call().json()["connections"] == []
+
+
+def test_expired_grant_hides_cached_access_without_sending_it(workspace):
+    w = workspace
+    account = w.link()
+    with w.factory.begin() as db:
+        db.scalar(select(SocialConnection)).expires_at = now() - timedelta(seconds=5)
+    w.graph.calls.clear()
+    expired = w.call().json()["connections"][0]
+    assert expired["status"] == "RECONNECT_REQUIRED"
+    assert not any(expired["capabilities"].values())
+    assert expired["posts"] is None and expired["scopes"] is None
+    assert w.call(f"connections/{account['id']}/refresh", {}).status_code == 200
+    assert not w.graph.calls
+
+
+def test_missing_introspection_and_ad_permissions_preserve_ig(workspace):
+    w = workspace
+    w.graph.errors = {"debug_token": 10, "me/adaccounts": 200, "me": 10}
+    account = w.link()
+    assert account["scopes"] is None and account["status"] == "CONNECTED"
+    assert account["capabilities"] == {
+        "profile": True,
+        "recent_posts": True,
+        "discover_ads": False,
+        "publish": False,
+        "activate_ads": False,
+    }
+    assert account["posts"][0]["caption"] == "New weekly planner"
+
+
+def test_workspace_and_record_bound_encryption(workspace, monkeypatch):
+    w = workspace
+    account = w.link()
+    monkeypatch.setenv("SOCIAL_WORKSPACE_ID", str(uuid4()))
+    get_settings.cache_clear()
+    assert w.call().json()["connections"] == []
+    monkeypatch.setenv("SOCIAL_WORKSPACE_ID", str(w.workspace))
+    get_settings.cache_clear()
+    with w.factory.begin() as db:
+        db.scalar(select(SocialConnection)).account_id = "502"
+    w.graph.calls.clear()
+    result = w.call(f"connections/{account['id']}/refresh", {})
+    assert result.json()["error"]["code"] == "CREDENTIAL_UNAVAILABLE"
+    assert not w.graph.calls
