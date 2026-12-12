@@ -1,3 +1,4 @@
+import {createHash, createHmac} from 'node:crypto';
 import {NextRequest, NextResponse} from 'next/server';
 import {backendOrigin, workflowRequest} from '@/lib/server/backend';
 import {isLocalRequest, localConfig, sessionCookie, validLocalSession} from '@/lib/server/session';
@@ -28,6 +29,17 @@ async function forward(
   if (!upstream) return error('This resource is unavailable in the workspace.', 404, 'ROUTE_NOT_AVAILABLE');
 
   const headers: Record<string, string> = {Authorization: `Bearer ${process.env.ADJACENT_API_TOKEN}`};
+  if (upstream.path.includes('/social/')) {
+    const secret = process.env.SOCIAL_GATEWAY_SECRET;
+    if (!secret || secret.length < 32) {
+      return error('Instagram setup is incomplete.', 503, 'SOCIAL_SETUP_REQUIRED');
+    }
+    const session = createHash('sha256').update(request.cookies.get(sessionCookie)!.value).digest('hex');
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = createHmac('sha256', secret)
+      .update([method, upstream.path, timestamp, session].join('\n')).digest('hex');
+    headers['X-Workspace-Proof'] = [timestamp, session, signature].join('.');
+  }
   let body: RequestInit['body'];
   if (writing) {
     const type = request.headers.get('content-type')?.split(';', 1)[0];

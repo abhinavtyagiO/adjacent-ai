@@ -10,6 +10,7 @@ import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback'
 import {PageHead} from '@/components/shared/page-head';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {ConnectedAccounts} from '@/features/social/connected-accounts';
 import {SignOut} from '@/features/auth/sign-out';
 import {useWorkspaceBrands} from '@/hooks/use-workspace-brands';
 import {CampaignRecords, Dashboard, RenderRecords} from './dashboard';
@@ -145,6 +146,7 @@ function WorkspaceSettings({brands, selected}: {brands: BrandRecord[]; selected?
   return <>
     <PageHead title="Settings" section="Settings" subtitle="Manage access to your local workspace." />
     <div className="page-content grid gap-5 md:grid-cols-2">
+      {selected && <ConnectedAccounts key={selected.id} brandId={selected.id} name={brandName(selected)} />}
       <Card className="workspace-card">
         <CardHeader><CardTitle>Account</CardTitle></CardHeader>
         <CardContent className="grid justify-items-start gap-4">

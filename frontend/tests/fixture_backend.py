@@ -30,12 +30,14 @@ from app.media_library.intake import Intake, library_for
 from app.media_library.schemas import Permissions
 from app.models import Brand, ExtractionJob, Profile, now
 from app.schemas import BIP, DraftFactualResult, DraftMarketingResult
+from app.social.meta import provider as social_provider
 from app.video.models import RenderJob, VideoArtifact, VideoSpec
 from app.video.pixabay import PixabayMediaProvider, parse_candidates
 from app.video.production import ProductionWorker
 from app.video.worker import RenderWorker
 from app.worker import ExtractionWorker
 from tests.creative_helpers import MockCreativeTransport
+from tests.social_fixture import GATEWAY_KEY, GraphFixture
 
 FIXTURE_BRAND = "https://orbit-stationery.example/"
 SECOND_BRAND = "https://green-trail.example/"
@@ -475,6 +477,7 @@ def offline_app(database, stock):
                 await asyncio.gather(*tasks)
 
     app = create_app()
+    app.dependency_overrides[social_provider] = GraphFixture().provider
     app.router.lifespan_context = lifespan
     return app
 
@@ -511,6 +514,22 @@ def main():
         get_settings.cache_clear()
         command.upgrade(Config("alembic.ini"), "head")
         seed(database, Path(media))
+        with session_factory(database)() as session:
+            brand = session.scalar(select(Brand.id).where(Brand.website_url == FIXTURE_BRAND))
+        os.environ.update(
+            {
+                "SOCIAL_WORKSPACE_ID": os.environ["CREATIVE_WORKSPACE_ID"],
+                "SOCIAL_BRAND_IDS": f'["{brand}"]',
+                "SOCIAL_GATEWAY_SECRET": GATEWAY_KEY,
+                "SOCIAL_ENCRYPTION_KEY": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
+                "SOCIAL_WORKSPACE_ORIGIN": "http://127.0.0.1:3016",
+                "META_APP_ID": "123",
+                "META_LOGIN_CONFIG_ID": "456",
+                "META_APP_SECRET": "offline-secret",
+                "META_REDIRECT_URI": "https://fixture.example/v1/integrations/meta/oauth/callback",
+            }
+        )
+        get_settings.cache_clear()
         stock = Path(media) / "fixture-stock.mp4"
         prepare_stock(stock)
         uvicorn.run(offline_app(database, stock), host="127.0.0.1", port=8016, access_log=False)
