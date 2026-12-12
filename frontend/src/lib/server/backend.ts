@@ -21,6 +21,9 @@ function allow(path: string, methods: Method[], query: string[] = [], options?: 
 }
 
 const policies = [
+  allow(`${brand}/social/connections`, ['GET']),
+  allow(`${brand}/social/(?:connections/(?:start|finish)|bindings)`, ['POST']),
+  allow(`${brand}/social/connections/${uuid}/(?:refresh|disconnect)`, ['POST']),
   allow('/brands', ['GET', 'POST'], pagination),
   allow(brand, ['GET']),
   allow(`${brand}/extractions`, ['GET', 'POST'], pagination),

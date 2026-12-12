@@ -1,6 +1,174 @@
 {
   "components": {
     "schemas": {
+      "AccountCapabilities": {
+        "properties": {
+          "activate_ads": {
+            "const": false,
+            "default": false,
+            "title": "Activate Ads",
+            "type": "boolean"
+          },
+          "discover_ads": {
+            "title": "Discover Ads",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "boolean"
+          },
+          "publish": {
+            "const": false,
+            "default": false,
+            "title": "Publish",
+            "type": "boolean"
+          },
+          "recent_posts": {
+            "title": "Recent Posts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "profile",
+          "recent_posts",
+          "discover_ads"
+        ],
+        "title": "AccountCapabilities",
+        "type": "object"
+      },
+      "AccountView": {
+        "properties": {
+          "ad_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AdAsset"
+            },
+            "title": "Ad Accounts",
+            "type": "array"
+          },
+          "ad_status": {
+            "enum": [
+              "NOT_GRANTED",
+              "NOT_SHARED",
+              "DISCOVERED",
+              "UNAVAILABLE"
+            ],
+            "title": "Ad Status",
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/AccountCapabilities"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "posts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecentPost"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
+          },
+          "status": {
+            "enum": [
+              "CONNECTED",
+              "RECONNECT_REQUIRED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "synced_at": {
+            "format": "date-time",
+            "title": "Synced At",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "capabilities",
+          "id",
+          "username",
+          "name",
+          "status",
+          "expires_at",
+          "synced_at",
+          "posts",
+          "scopes",
+          "ad_status",
+          "ad_accounts"
+        ],
+        "title": "AccountView",
+        "type": "object"
+      },
+      "AdAsset": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "currency",
+          "active"
+        ],
+        "title": "AdAsset",
+        "type": "object"
+      },
       "AnalysisRecord": {
         "additionalProperties": false,
         "description": "Status and provenance without dialogue text, storage paths or lease credentials.",
@@ -1837,6 +2005,25 @@
         "title": "CatalogPage",
         "type": "object"
       },
+      "Choice": {
+        "properties": {
+          "key": {
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "username"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "Color": {
         "additionalProperties": false,
         "properties": {
@@ -2721,6 +2908,21 @@
         "title": "FieldProvenance",
         "type": "object"
       },
+      "FinishLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "ticket": {
+            "pattern": "^[a-zA-Z0-9_-]{43}$",
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "title": "FinishLogin",
+        "type": "object"
+      },
       "Frame": {
         "additionalProperties": false,
         "description": "Immutable visual evidence located on the original video timeline.",
@@ -2920,6 +3122,19 @@
           "message"
         ],
         "title": "JobError",
+        "type": "object"
+      },
+      "LoginLink": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "LoginLink",
         "type": "object"
       },
       "MarketingDefaults": {
@@ -5245,6 +5460,39 @@
         "title": "Psychology",
         "type": "object"
       },
+      "RecentPost": {
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "permalink": {
+            "title": "Permalink",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "caption",
+          "timestamp",
+          "permalink"
+        ],
+        "title": "RecentPost",
+        "type": "object"
+      },
       "RecommendationFeedback": {
         "additionalProperties": false,
         "properties": {
@@ -6228,6 +6476,34 @@
         "title": "SegmentCorrection",
         "type": "object"
       },
+      "SelectAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "choice"
+        ],
+        "title": "SelectAccount",
+        "type": "object"
+      },
       "SequentialCaptions": {
         "additionalProperties": false,
         "properties": {
@@ -6355,6 +6631,48 @@
         "title": "SingleCaption",
         "type": "object"
       },
+      "SocialState": {
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/AccountView"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "connections",
+          "choices",
+          "attempt_id"
+        ],
+        "title": "SocialState",
+        "type": "object"
+      },
       "SourceRecord": {
         "properties": {
           "content_hash": {
@@ -6422,6 +6740,25 @@
           "items"
         ],
         "title": "Sources",
+        "type": "object"
+      },
+      "StartLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "reconnect_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconnect Id"
+          }
+        },
+        "title": "StartLogin",
         "type": "object"
       },
       "StockRecord": {
@@ -11120,6 +11457,411 @@
         "tags": [
           "Video",
           "workspace-dashboard"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/bindings": {
+      "post": {
+        "operationId": "select_social_account_v1_brands__brand_id__social_bindings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Select Social Account",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/connections": {
+      "get": {
+        "operationId": "social_accounts_v1_brands__brand_id__social_connections_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Social Accounts",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/connections/finish": {
+      "post": {
+        "operationId": "finish_social_login_v1_brands__brand_id__social_connections_finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Social Login",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/connections/start": {
+      "post": {
+        "operationId": "start_social_login_v1_brands__brand_id__social_connections_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Social Login",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/connections/{connection_id}/disconnect": {
+      "post": {
+        "description": "Erase just this local binding. Other brands may share the provider integration.",
+        "operationId": "disconnect_social_account_v1_brands__brand_id__social_connections__connection_id__disconnect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Social Account",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/connections/{connection_id}/refresh": {
+      "post": {
+        "operationId": "refresh_social_account_v1_brands__brand_id__social_connections__connection_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Social Account",
+        "tags": [
+          "workspace-workflow"
         ]
       }
     },

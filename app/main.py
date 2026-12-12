@@ -14,6 +14,8 @@ from app.creative.routes import router as creative_router
 from app.db import get_factory
 from app.errors import DomainError
 from app.media_understanding.routes import router as understanding_router
+from app.social.routes import callback_router
+from app.social.routes import router as social_router
 from app.transcription.routes import router as transcription_router
 from app.video.production_routes import router as production_router
 from app.video.routes import router as video_router
@@ -31,6 +33,8 @@ def create_app() -> FastAPI:
         description="Brand onboarding, intelligence profiles and campaign creative strategy.",
     )
     app.include_router(router)
+    app.include_router(social_router)
+    app.include_router(callback_router)
     app.include_router(chatgpt_router)
     app.include_router(creative_router)
     app.include_router(creative_engine_router)
