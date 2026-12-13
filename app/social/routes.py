@@ -354,6 +354,15 @@ def select_social_account(body: SelectAccount, owner: Owner, db: DB, api: Provid
         connection = existing(db, owner, row.reconnect_id)
         if connection.account_id != account_id:
             raise stale()
+        previous = set(connection.snapshot.get("scopes") or [])
+        requested = set(snapshot.get("scopes") or [])
+        organic = previous.intersection({"instagram_basic", "instagram_content_publish"})
+        if get_settings().meta_ads_enabled and not organic.issubset(requested):
+            raise DomainError(
+                "ORGANIC_ACCESS_REQUIRED",
+                "Keep existing Instagram profile and publishing permissions when reconnecting.",
+                409,
+            )
     else:
         if db.scalar(scope(owner).where(SocialConnection.account_id == account_id)):
             raise DomainError("ALREADY_CONNECTED", "Use Reconnect for this account.", 409)

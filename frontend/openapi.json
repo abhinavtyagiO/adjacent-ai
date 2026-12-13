@@ -169,6 +169,215 @@
         "title": "AdAsset",
         "type": "object"
       },
+      "AdConfiguration": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_account_id": {
+            "pattern": "^act_[0-9]{1,40}$",
+            "title": "Ad Account Id",
+            "type": "string"
+          },
+          "age_max": {
+            "default": 65,
+            "maximum": 65.0,
+            "minimum": 18.0,
+            "title": "Age Max",
+            "type": "integer"
+          },
+          "age_min": {
+            "default": 18,
+            "maximum": 65.0,
+            "minimum": 18.0,
+            "title": "Age Min",
+            "type": "integer"
+          },
+          "budget_minor": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2000000000.0,
+            "title": "Budget Minor",
+            "type": "integer"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 15,
+            "minItems": 1,
+            "title": "Countries",
+            "type": "array"
+          },
+          "cta": {
+            "anyOf": [
+              {
+                "enum": [
+                  "LEARN_MORE",
+                  "SHOP_NOW",
+                  "SIGN_UP"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cta"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "headline": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Headline",
+            "type": "string"
+          },
+          "instagram_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instagram Id"
+          },
+          "objective": {
+            "$ref": "#/components/schemas/Objective"
+          },
+          "page_id": {
+            "pattern": "^[0-9]{1,40}$",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "placements": {
+            "items": {
+              "enum": [
+                "FACEBOOK_REELS",
+                "INSTAGRAM_REELS"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Placements",
+            "type": "array"
+          },
+          "primary_text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Primary Text",
+            "type": "string"
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "connection_id",
+          "ad_account_id",
+          "page_id",
+          "objective",
+          "countries",
+          "placements",
+          "budget_minor",
+          "currency",
+          "start_at",
+          "end_at",
+          "primary_text"
+        ],
+        "title": "AdConfiguration",
+        "type": "object"
+      },
+      "AdView": {
+        "properties": {
+          "configuration": {
+            "$ref": "#/components/schemas/AdConfiguration"
+          },
+          "configuration_hash": {
+            "title": "Configuration Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "remote": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Remote",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "configuration",
+          "remote",
+          "error_code",
+          "created_at",
+          "configuration_hash"
+        ],
+        "title": "AdView",
+        "type": "object"
+      },
       "AnalysisRecord": {
         "additionalProperties": false,
         "description": "Status and provenance without dialogue text, storage paths or lease credentials.",
@@ -2639,6 +2848,33 @@
         "title": "CreativeGeneration",
         "type": "object"
       },
+      "DeliveryAuthorization": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "const": true,
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "configuration_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Configuration Hash",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "configuration_hash",
+          "approved"
+        ],
+        "title": "DeliveryAuthorization",
+        "type": "object"
+      },
       "DialogueLink": {
         "additionalProperties": false,
         "description": "Connect a source speech segment to a visible reaction with a short explanation.",
@@ -3786,6 +4022,15 @@
         "title": "MomentRecord",
         "type": "object"
       },
+      "Objective": {
+        "enum": [
+          "AWARENESS",
+          "ENGAGEMENT",
+          "WEBSITE_TRAFFIC"
+        ],
+        "title": "Objective",
+        "type": "string"
+      },
       "Observation": {
         "additionalProperties": false,
         "description": "Record visible behavior separately from guesses about emotion or intent.",
@@ -4744,6 +4989,179 @@
           "preview_url"
         ],
         "title": "Playback",
+        "type": "object"
+      },
+      "Preparation": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_account_id": {
+            "pattern": "^act_[0-9]{1,40}$",
+            "title": "Ad Account Id",
+            "type": "string"
+          },
+          "age_max": {
+            "default": 65,
+            "maximum": 65.0,
+            "minimum": 18.0,
+            "title": "Age Max",
+            "type": "integer"
+          },
+          "age_min": {
+            "default": 18,
+            "maximum": 65.0,
+            "minimum": 18.0,
+            "title": "Age Min",
+            "type": "integer"
+          },
+          "approved": {
+            "const": true,
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "budget_minor": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2000000000.0,
+            "title": "Budget Minor",
+            "type": "integer"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 15,
+            "minItems": 1,
+            "title": "Countries",
+            "type": "array"
+          },
+          "cta": {
+            "anyOf": [
+              {
+                "enum": [
+                  "LEARN_MORE",
+                  "SHOP_NOW",
+                  "SIGN_UP"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cta"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "headline": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Headline",
+            "type": "string"
+          },
+          "instagram_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instagram Id"
+          },
+          "objective": {
+            "$ref": "#/components/schemas/Objective"
+          },
+          "page_id": {
+            "pattern": "^[0-9]{1,40}$",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "placements": {
+            "items": {
+              "enum": [
+                "FACEBOOK_REELS",
+                "INSTAGRAM_REELS"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Placements",
+            "type": "array"
+          },
+          "primary_text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Primary Text",
+            "type": "string"
+          },
+          "render_id": {
+            "format": "uuid",
+            "title": "Render Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "standard_category_confirmed": {
+            "const": true,
+            "title": "Standard Category Confirmed",
+            "type": "boolean"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "connection_id",
+          "ad_account_id",
+          "page_id",
+          "objective",
+          "countries",
+          "placements",
+          "budget_minor",
+          "currency",
+          "start_at",
+          "end_at",
+          "primary_text",
+          "request_id",
+          "approved",
+          "standard_category_confirmed"
+        ],
+        "title": "Preparation",
         "type": "object"
       },
       "Pricing": {
@@ -11699,6 +12117,540 @@
         "tags": [
           "Video",
           "workspace-dashboard"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads": {
+      "get": {
+        "operationId": "list_ads_v1_brands__brand_id__social_ads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdView"
+                  },
+                  "title": "Response List Ads V1 Brands  Brand Id  Social Ads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ads",
+        "tags": [
+          "workspace-workflow"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_ad_v1_brands__brand_id__social_ads_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preparation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Ad",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/assets": {
+      "get": {
+        "operationId": "ad_assets_v1_brands__brand_id__social_ads_assets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ad Assets",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/delivery-access": {
+      "get": {
+        "operationId": "delivery_access_v1_brands__brand_id__social_ads_delivery_access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delivery Access",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/eligibility/{render_id}": {
+      "get": {
+        "operationId": "ad_eligibility_v1_brands__brand_id__social_ads_eligibility__render_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Render Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ad Eligibility",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/{advertisement_id}/activate": {
+      "post": {
+        "operationId": "activate_ad_v1_brands__brand_id__social_ads__advertisement_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "advertisement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Advertisement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryAuthorization"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Ad",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/{advertisement_id}/delivery": {
+      "get": {
+        "operationId": "delivery_v1_brands__brand_id__social_ads__advertisement_id__delivery_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "advertisement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Advertisement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delivery",
+        "tags": [
+          "workspace-workflow"
+        ]
+      }
+    },
+    "/v1/brands/{brand_id}/social/ads/{advertisement_id}/pause": {
+      "post": {
+        "operationId": "pause_ad_v1_brands__brand_id__social_ads__advertisement_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "advertisement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Advertisement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Ad",
+        "tags": [
+          "workspace-workflow"
         ]
       }
     },

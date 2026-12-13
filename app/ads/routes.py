@@ -1,0 +1,253 @@
+"""Brand-scoped preview, paused preparation and advertisement status."""
+
+import hashlib
+import json
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.ads.configuration import AdConfiguration
+from app.ads.meta import Marketing
+from app.ads.models import Advertisement
+from app.api.routes import DB, authorize
+from app.config import get_settings
+from app.errors import DomainError
+from app.models import now
+from app.social.meta import safe_text
+from app.social.releases import resolve_release
+from app.social.routes import Owner, context, existing, private_response
+from app.social.security import unseal
+
+router = APIRouter(
+    prefix="/v1/brands/{brand_id}/social/ads",
+    tags=["workspace-workflow"],
+    dependencies=[Depends(authorize), Depends(private_response)],
+)
+
+
+class Preparation(AdConfiguration):
+    request_id: UUID
+    approved: Literal[True]
+    standard_category_confirmed: Literal[True]
+
+
+class AdView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: str
+    configuration: AdConfiguration
+    remote: dict[str, str]
+    error_code: str | None
+    created_at: datetime
+    configuration_hash: str
+
+
+def require_enabled():
+    if not get_settings().meta_ads_enabled:
+        raise DomainError("ADS_DISABLED", "Meta Ads preparation is disabled.", 503)
+
+
+def grant_for(db, owner, connection_id):
+    row = existing(db, owner, connection_id)
+    if row.status != "CONNECTED" or (row.expires_at and row.expires_at <= now()):
+        raise DomainError("AD_RECONNECT", "Reconnect Meta to verify advertising access.", 403)
+    return unseal(context(row), row.credential)
+
+
+def rows_for(owner):
+    return select(Advertisement).where(
+        Advertisement.brand_id == owner.brand, Advertisement.workspace_id == owner.workspace
+    )
+
+
+@router.get("/assets")
+def ad_assets(connection_id: UUID, owner: Owner, db: DB):
+    require_enabled()
+    grant = grant_for(db, owner, connection_id)
+    with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
+        return Marketing(get_settings(), client).assets(grant)
+
+
+@router.get("/eligibility/{render_id}")
+def ad_eligibility(render_id: UUID, owner: Owner, db: DB):
+    require_enabled()
+    resolve_release(db, owner.brand, render_id, paid=True)
+    return {"ready": True, "objectives": get_settings().meta_ads_objectives}
+
+
+@router.get("/delivery-access")
+def delivery_access(owner: Owner):
+    require_enabled()
+    return {"enabled": get_settings().meta_ads_delivery_enabled}
+
+
+@router.get("")
+def list_ads(owner: Owner, db: DB) -> list[AdView]:
+    require_enabled()
+    return [
+        AdView.model_validate(row)
+        for row in db.scalars(rows_for(owner).order_by(Advertisement.created_at.desc()).limit(100))
+    ]
+
+
+@router.post("", status_code=202)
+def prepare_ad(body: Preparation, owner: Owner, db: DB) -> AdView:
+    require_enabled()
+    configuration = AdConfiguration.model_validate(
+        body.model_dump(exclude={"request_id", "approved", "standard_category_confirmed"})
+    )
+    payload = configuration.model_dump(mode="json")
+    saved = db.scalar(rows_for(owner).where(Advertisement.request_id == body.request_id))
+    if saved:
+        if saved.configuration != payload:
+            raise DomainError(
+                "AD_REQUEST_CHANGED", "This approval belongs to another configuration.", 409
+            )
+        return AdView.model_validate(saved)
+    if configuration.objective not in get_settings().meta_ads_objectives:
+        raise DomainError(
+            "AD_OBJECTIVE_UNAVAILABLE", "This objective is not enabled for verification.", 422
+        )
+    configuration.require_future_start()
+    release, _ = resolve_release(db, owner.brand, configuration.render_id, paid=True)
+    grant_for(db, owner, configuration.connection_id)
+    dedup = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    row = Advertisement(
+        workspace_id=owner.workspace,
+        brand_id=owner.brand,
+        request_id=body.request_id,
+        configuration_hash=dedup,
+        configuration=payload,
+        release=release,
+        remote={},
+        status="QUEUED",
+        created_at=now(),
+        next_at=now(),
+        approval={
+            "session": owner.session,
+            "approved_at": now().isoformat(),
+            "purpose": "prepare_paused",
+            "standard_category_confirmed": True,
+        },
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        saved = db.scalar(rows_for(owner).where(Advertisement.request_id == body.request_id))
+        if saved and saved.configuration == payload:
+            return AdView.model_validate(saved)
+        raise DomainError(
+            "AD_DUPLICATE", "This configuration already has a preparation record.", 409
+        ) from None
+    return AdView.model_validate(row)
+
+
+def get_ad(owner, db, advertisement_id):
+    row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id))
+    if row is None or "ad" not in row.remote:
+        raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
+    configuration = AdConfiguration.model_validate(row.configuration)
+    return row, grant_for(db, owner, configuration.connection_id)
+
+
+@router.get("/{advertisement_id}/delivery")
+def delivery(advertisement_id: UUID, owner: Owner, db: DB):
+    require_enabled()
+    row, grant = get_ad(owner, db, advertisement_id)
+    with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
+        meta = Marketing(get_settings(), client)
+        info = meta.read(
+            row.remote["ad"], grant["token"], fields="configured_status,effective_status"
+        )
+        spend = meta.read(
+            f"{row.remote['ad']}/insights",
+            grant["token"],
+            fields="spend,account_currency",
+            date_preset="maximum",
+        ).get("data")
+    report = spend[0] if isinstance(spend, list) and spend and isinstance(spend[0], dict) else {}
+    return {
+        "configured_status": safe_text(info.get("configured_status"), 40),
+        "effective_status": safe_text(info.get("effective_status"), 40),
+        "spend": safe_text(report.get("spend"), 30) or None,
+        "currency": safe_text(report.get("account_currency"), 3) or None,
+    }
+
+
+@router.post("/{advertisement_id}/pause")
+def pause_ad(advertisement_id: UUID, owner: Owner, db: DB):
+    require_enabled()
+    row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id).with_for_update())
+    if row is None or "ad" not in row.remote:
+        raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
+    configuration = AdConfiguration.model_validate(row.configuration)
+    grant = grant_for(db, owner, configuration.connection_id)
+    with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
+        meta = Marketing(get_settings(), client)
+        meta.post(row.remote["campaign"], grant, {"status": "PAUSED"})
+        info = meta.read(row.remote["campaign"], grant["token"], fields="configured_status")
+    if info.get("configured_status") != "PAUSED":
+        raise DomainError(
+            "AD_PAUSE_UNCONFIRMED", "Check the current delivery state in Meta Ads Manager.", 502
+        )
+    if row.status != "DELIVERY_REVIEW_REQUIRED":
+        row.status, row.pending, row.next_at, row.error_code = "PAUSED", None, None, None
+    db.commit()
+    return {"status": "PAUSED"}
+
+
+class DeliveryAuthorization(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    configuration_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    approved: Literal[True]
+
+
+@router.post("/{advertisement_id}/activate", status_code=202)
+def activate_ad(
+    advertisement_id: UUID, body: DeliveryAuthorization, owner: Owner, db: DB
+) -> AdView:
+    require_enabled()
+    if not get_settings().meta_ads_delivery_enabled:
+        raise DomainError("AD_DELIVERY_DISABLED", "Live ad delivery is disabled.", 403)
+    row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id).with_for_update())
+    if row is None:
+        raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
+    if row.configuration_hash != body.configuration_hash:
+        raise DomainError("AD_APPROVAL_CHANGED", "Review the current ad configuration.", 409)
+    previous = row.approval.get("delivery", [])
+    if any(a["request_id"] == str(body.request_id) for a in previous):
+        return AdView.model_validate(row)
+    if row.status != "PAUSED" or row.pending:
+        raise DomainError(
+            "AD_DELIVERY_UNAVAILABLE", "Resolve the current delivery state first.", 409
+        )
+    if not {"campaign", "adset", "ad", "creative", "video", "image"} <= row.remote.keys():
+        raise DomainError("AD_DELIVERY_UNAVAILABLE", "Finish preparing the paused ad first.", 409)
+    configuration = AdConfiguration.model_validate(row.configuration)
+    configuration.require_future_start()
+    grant_for(db, owner, configuration.connection_id)
+    row.approval = {
+        **row.approval,
+        "delivery": [
+            *previous,
+            {
+                "request_id": str(body.request_id),
+                "configuration_hash": body.configuration_hash,
+                "session": owner.session,
+                "approved_at": now().isoformat(),
+            },
+        ],
+    }
+    row.status, row.next_at = "ACTIVATION_QUEUED", now()
+    db.commit()
+    return AdView.model_validate(row)

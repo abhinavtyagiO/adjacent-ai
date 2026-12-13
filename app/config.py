@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     social_encryption_key: SecretStr = SecretStr("")
     social_workspace_origin: str = "http://127.0.0.1:3000"
     instagram_publishing_enabled: bool = False
+    meta_ads_enabled: bool = False
+    meta_ads_delivery_enabled: bool = False
+    meta_ads_objectives: list[Literal["AWARENESS", "ENGAGEMENT", "WEBSITE_TRAFFIC"]] = Field(
+        default_factory=lambda: ["AWARENESS"]
+    )
     meta_app_id: str = ""
     meta_login_config_id: str = ""
     meta_app_secret: SecretStr = SecretStr("")

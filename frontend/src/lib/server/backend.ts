@@ -22,6 +22,12 @@ function allow(path: string, methods: Method[], query: string[] = [], options?: 
 
 const policies = [
   allow(`${brand}/social/connections`, ['GET']),
+  allow(`${brand}/social/ads`, ['GET', 'POST']),
+  allow(`${brand}/social/ads/delivery-access`, ['GET']),
+  allow(`${brand}/social/ads/assets`, ['GET'], ['connection_id']),
+  allow(`${brand}/social/ads/eligibility/${uuid}`, ['GET']),
+  allow(`${brand}/social/ads/${uuid}/delivery`, ['GET']),
+  allow(`${brand}/social/ads/${uuid}/(?:pause|activate)`, ['POST']),
   allow(`${brand}/social/reels`, ['GET', 'POST'], ['render_id']),
   allow(`${brand}/social/reels/eligibility/${uuid}`, ['GET']),
   allow(`${brand}/social/reels/${uuid}/(?:reschedule|cancel)`, ['POST']),

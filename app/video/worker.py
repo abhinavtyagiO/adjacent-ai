@@ -184,7 +184,9 @@ class RenderWorker:
                 plan = schema.model_validate(job.inputs)
                 service = self.check_current(session, job, plan)
                 reel_export = False
-                if self.settings.instagram_publishing_enabled and isinstance(plan, VideoPlanV2):
+                if (
+                    self.settings.instagram_publishing_enabled or self.settings.meta_ads_enabled
+                ) and isinstance(plan, VideoPlanV2):
                     revision = session.get(CreativePlanRevision, (plan.plan_id, plan.plan_revision))
                     if revision is None:
                         raise DomainError("VIDEO_SPEC_STALE", "Creative revision was removed", 409)
