@@ -527,3 +527,28 @@ def test_real_release_and_export_can_publish_with_mocked_graph(reel, monkeypatch
     assert result["media_id"] == "702"
     assert result["published_at"] == "2026-12-13T07:00:00Z"
     assert result["permalink"].endswith("/sample/")
+
+
+def test_cancel_wins_against_ready_container_response(reel):
+    post = enqueue(reel)
+    worker(reel).run_once()
+    make_due(reel)
+    first = worker(reel)
+    polling, finish = Event(), Event()
+
+    def status(*_):
+        polling.set()
+        assert finish.wait(10)
+        return "FINISHED"
+
+    first.provider.container_status = status
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        task = pool.submit(first.run_once)
+        try:
+            assert polling.wait(10)
+            assert reel.call(f"reels/{post}/cancel", {}).json()["status"] == "CANCELLED"
+        finally:
+            finish.set()
+        assert task.result(5)
+    assert read(reel)["dispatched_at"] is None
+    assert reel.graph.publish_writes == 0
