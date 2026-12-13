@@ -28,7 +28,7 @@ it('shows the exact preview and submits an explicit timezone-aware schedule', as
   setup(<ReelActions brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
   fireEvent.click(await screen.findByRole('button', {name: 'Post Reel'}));
   expect(await screen.findByLabelText('Exact Reel preview')).toHaveAttribute('src', '/api/backend/v1/renders/render/video');
-  expect(await screen.findByLabelText('Instagram account')).toHaveValue('account');
+  fireEvent.change(await screen.findByLabelText('Instagram account'), {target: {value: 'account'}});
   fireEvent.change(screen.getByLabelText('Caption and hashtags'), {target: {value: 'Reel caption #planning'}});
   fireEvent.click(screen.getByLabelText('Schedule'));
   fireEvent.change(screen.getByLabelText('Timezone'), {target: {value: 'Asia/Kolkata'}});
@@ -83,7 +83,7 @@ it('keeps the caption and request key when an immediate publish submission needs
   vi.stubGlobal('fetch', fetcher);
   setup(<ReelActions brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
   fireEvent.click(await screen.findByRole('button', {name: 'Post Reel'}));
-  await screen.findByLabelText('Instagram account');
+  fireEvent.change(await screen.findByLabelText('Instagram account'), {target: {value: 'account'}});
   fireEvent.change(screen.getByLabelText('Caption and hashtags'), {target: {value: 'Keep my caption'}});
   fireEvent.click(screen.getByLabelText(/I approve this video/));
   fireEvent.click(screen.getByRole('button', {name: 'Confirm post now'}));
@@ -93,4 +93,44 @@ it('keeps the caption and request key when an immediate publish submission needs
   await waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies[1]).toEqual(bodies[0]);
   expect(bodies[0]).toMatchObject({scheduled_at: null, caption: 'Keep my caption'});
+});
+
+it('requires fresh confirmation after edits and never substitutes a missing destination', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/eligibility/')) return Response.json({ready: true, caption: 'Review this'});
+    if (url.endsWith('/connections')) return Response.json({connections: [approvedAccount]});
+    return Response.json([]);
+  }));
+  const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  render(<QueryClientProvider client={client}>
+    <ReelActions brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', {name: 'Post Reel'}));
+  const select = await screen.findByLabelText('Instagram account');
+  fireEvent.change(select, {target: {value: 'account'}});
+  const confirmation = screen.getByLabelText(/I approve this video/);
+  const confirm = () => fireEvent.click(confirmation);
+  confirm();
+  fireEvent.change(screen.getByLabelText('Caption and hashtags'), {target: {value: 'Edited'}});
+  expect(confirmation).not.toBeChecked();
+  confirm();
+  fireEvent.click(screen.getByLabelText('Schedule'));
+  expect(confirmation).not.toBeChecked();
+  confirm();
+  fireEvent.change(screen.getByLabelText('Timezone'), {target: {value: 'Asia/Kolkata'}});
+  expect(confirmation).not.toBeChecked();
+  confirm();
+  fireEvent.change(screen.getByLabelText('Custom date and time'), {target: {value: '2099-04-17T20:30'}});
+  expect(confirmation).not.toBeChecked();
+  confirm();
+  fireEvent.click(screen.getByLabelText(/AI-generated content label/));
+  expect(confirmation).not.toBeChecked();
+  confirm();
+  client.setQueryData(['reel-accounts', 'brand'], {connections: [
+    {...approvedAccount, id: 'different', username: 'other_handle'},
+  ]});
+  await screen.findByText('Selected account unavailable');
+  expect(select).toHaveValue('account');
+  expect(confirmation).not.toBeChecked();
+  expect(screen.getByRole('button', {name: 'Confirm schedule'})).toBeDisabled();
 });

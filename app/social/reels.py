@@ -71,6 +71,9 @@ class ReelView(BaseModel):
     media_id: str | None
     permalink: str | None
     error_code: str | None
+    dispatched_at: datetime | None
+    published_at: datetime | None
+    processing_ms: int | None
 
 
 class Eligibility(BaseModel):
@@ -140,8 +143,8 @@ def list_reels(owner: Owner, db: DB, render_id: UUID | None = None) -> list[Reel
     ]
 
 
-def connection(db, owner, connection_id):
-    row = db.get(SocialConnection, connection_id)
+def connection(db, owner, connection_id, *, lock=False):
+    row = db.get(SocialConnection, connection_id, with_for_update={"read": True} if lock else None)
     if row is None or (row.workspace_id, row.brand_id, row.provider) != (
         owner.workspace,
         owner.brand,
@@ -185,6 +188,19 @@ def enqueue_reel(body: ReelRequest, owner: Owner, db: DB) -> ReelView:
     target = body.execution_time()
     account = connection(db, owner, body.connection_id)
     release, _ = resolve_release(db, owner.brand, body.render_id)
+    earlier_dispatch = db.scalar(
+        publications(owner)
+        .where(
+            ReelPublication.render_id == body.render_id,
+            ReelPublication.account_id == account.account_id,
+            ReelPublication.dispatched_at.is_not(None),
+        )
+        .limit(1)
+    )
+    if earlier_dispatch:
+        raise DomainError(
+            "REEL_DUPLICATE", "This render already has a dispatch record for that account.", 409
+        )
     row = ReelPublication(
         workspace_id=owner.workspace,
         brand_id=owner.brand,
@@ -218,7 +234,7 @@ def reschedule(publication_id: UUID, body: Schedule, owner: Owner, db: DB) -> Re
     row = locked(db, owner, publication_id)
     if body.scheduled_at is None:
         raise DomainError("INVALID_SCHEDULE", "Choose a new publication time.", 422)
-    if row.status not in {"QUEUED", "MISSED", "FAILED"}:
+    if row.dispatched_at or row.status not in {"QUEUED", "PROCESSING", "MISSED", "FAILED"}:
         raise DomainError("REEL_ALREADY_DISPATCHED", "This publication cannot be rescheduled.", 409)
     account = connection(db, owner, row.connection_id)
     if (
@@ -239,7 +255,7 @@ def reschedule(publication_id: UUID, body: Schedule, owner: Owner, db: DB) -> Re
     }
     row.schedule_at = row.next_at = target
     row.timezone, row.status, row.error_code, row.polls = body.timezone, "QUEUED", None, 0
-    row.container_id, row.dispatched_at = None, None
+    row.container_id = row.preparation_started_at = row.processing_ms = None
     commit(db)
     return ReelView.model_validate(row)
 
@@ -247,11 +263,11 @@ def reschedule(publication_id: UUID, body: Schedule, owner: Owner, db: DB) -> Re
 @router.post("/{publication_id}/cancel")
 def cancel(publication_id: UUID, owner: Owner, db: DB) -> ReelView:
     row = locked(db, owner, publication_id)
-    if row.status not in {"QUEUED", "CANCELLED"}:
+    if row.dispatched_at or row.status not in {"QUEUED", "PROCESSING", "CANCELLED"}:
         raise DomainError(
             "REEL_ALREADY_DISPATCHED", "Cancellation is available before dispatch.", 409
         )
-    if row.status == "QUEUED":
+    if row.status in {"QUEUED", "PROCESSING"}:
         row.status, row.next_at = "CANCELLED", None
         row.authorization = {
             **row.authorization,

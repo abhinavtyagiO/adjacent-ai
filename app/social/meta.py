@@ -146,9 +146,17 @@ class Meta:
     def publish_reel(self, account, token, container):
         return self.write(f"{account}/media_publish", token, creation_id=container)
 
-    def reel_permalink(self, media_id, token):
-        value = self.read(media_id, token, fields="permalink").get("permalink")
-        return recent_post({"id": media_id, "permalink": value})["permalink"]
+    def reel_details(self, media_id, token):
+        data = self.read(media_id, token, fields="permalink,timestamp")
+        permalink = recent_post({"id": media_id, "permalink": data.get("permalink")})["permalink"]
+        timestamp = data.get("timestamp")
+        try:
+            published = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else None
+            if published and published.utcoffset() is None:
+                published = None
+        except ValueError:
+            published = None
+        return permalink, published
 
     def exchange(self, code):
         result = self.read(

@@ -94,3 +94,26 @@ jobs:
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           test -n "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
           npm --prefix frontend run test:e2e
+
+  reel-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: adjacent-reel-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run real Compose render and private signed delivery
+        run: |
+          touch .env
+          printf 'INSTAGRAM_PUBLISHING_ENABLED=true\nMETA_APP_SECRET=fixture-must-not-reach-renderer\nSOCIAL_ENCRYPTION_KEY=fixture-must-not-reach-renderer\n' > .env.local
+          compose=(docker compose --env-file .env --env-file .env.local -f compose.yaml -f tests/compose.reel-smoke.yaml)
+          "${compose[@]}" build migrate render-worker
+          "${compose[@]}" up -d --wait db reel-smoke-s3
+          "${compose[@]}" run --rm -T --no-deps migrate
+          "${compose[@]}" run --rm -T --no-deps render-worker python -m reel_smoke_fixture seed
+          "${compose[@]}" up -d --no-deps render-worker
+          "${compose[@]}" run --rm -T --no-deps render-worker python -m reel_smoke_fixture verify
+      - if: failure()
+        run: docker compose -f compose.yaml -f tests/compose.reel-smoke.yaml logs render-worker
+      - if: always()
+        run: docker compose -f compose.yaml -f tests/compose.reel-smoke.yaml down -v

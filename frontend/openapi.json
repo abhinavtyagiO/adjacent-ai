@@ -5625,6 +5625,18 @@
             "title": "Connection Id",
             "type": "string"
           },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
           "error_code": {
             "anyOf": [
               {
@@ -5663,6 +5675,29 @@
             ],
             "title": "Permalink"
           },
+          "processing_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Ms"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
           "render_id": {
             "format": "uuid",
             "title": "Render Id",
@@ -5697,7 +5732,10 @@
           "status",
           "media_id",
           "permalink",
-          "error_code"
+          "error_code",
+          "dispatched_at",
+          "published_at",
+          "processing_ms"
         ],
         "title": "ReelView",
         "type": "object"

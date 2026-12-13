@@ -91,6 +91,7 @@ services:
       DATABASE_URL: postgresql+psycopg://brand:brand@db:5432/brand_intelligence
       MEDIA_STORAGE_PATH: /srv/media
       RENDER_BROWSER_EXECUTABLE: /usr/bin/chromium
+      INSTAGRAM_PUBLISHING_ENABLED: ${INSTAGRAM_PUBLISHING_ENABLED:-false}
     volumes: ["media_data:/srv/media"]
     networks: [media-render]
     init: true

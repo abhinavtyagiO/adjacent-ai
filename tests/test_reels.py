@@ -1,6 +1,8 @@
 """Exercise the durable Reel state machine and real Graph request shaping offline."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
@@ -52,12 +54,18 @@ class ReelGraph(GraphFixture):
         if path == "702":
             if self.permalink_error:
                 return httpx.Response(500, json={"error": {"code": 1}})
-            return httpx.Response(200, json={"permalink": "https://www.instagram.com/reel/sample/"})
+            return httpx.Response(
+                200,
+                json={
+                    "permalink": "https://www.instagram.com/reel/sample/",
+                    "timestamp": "2026-12-13T07:00:00+00:00",
+                },
+            )
         return super().__call__(request)
 
 
 @pytest.fixture
-def reel(factory, client, monkeypatch):
+def reel(factory, client, monkeypatch, request, tmp_path):
     w = Workspace(factory, client, monkeypatch)
     w.graph = ReelGraph()
     from app.social.meta import provider
@@ -76,13 +84,30 @@ def reel(factory, client, monkeypatch):
     render = uuid4()
     release = {"sha256": "a" * 64, "spec_revision": 2}
 
-    def verified(db, brand, render_id):
+    def verified(db, brand, render_id, **kwargs):
         if brand != w.brand or render_id != render:
             raise DomainError("REEL_INELIGIBLE", "No approved organic rights.", 422)
         return release, "Example hook"
 
-    monkeypatch.setattr("app.social.reels.resolve_release", verified)
-    monkeypatch.setattr("app.social.reel_worker.resolve_release", verified)
+    if getattr(request, "param", "") == "actual_release":
+        import shutil
+
+        from app.video.worker import RenderWorker
+        from tests.reel_smoke_fixture import seed_commercial
+
+        class StagedPicture:
+            def render(self, plan, directory, assets, output):
+                shutil.copyfile(assets / "picture.mp4", output)
+
+        monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path))
+        monkeypatch.setenv("MEDIA_STORAGE_BACKEND", "local")
+        get_settings.cache_clear()
+        settings = get_settings()
+        _, render, w.asset = seed_commercial(factory, settings, brand_id=w.brand)
+        assert RenderWorker(factory, settings, renderer=StagedPicture()).process_once()
+    else:
+        monkeypatch.setattr("app.social.reels.resolve_release", verified)
+        monkeypatch.setattr("app.social.reel_worker.resolve_release", verified)
     w.body = {
         "render_id": str(render),
         "connection_id": account["id"],
@@ -141,6 +166,8 @@ def test_publish_once_across_restart_and_link_failure(reel):
     make_due(w)
     assert worker(w).run_once()
     assert read(w)["permalink"].endswith("/sample/")
+    assert read(w)["published_at"] == "2026-12-13T07:00:00Z"
+    assert read(w)["processing_ms"] >= 0
     assert w.graph.publish_writes == 1
 
 
@@ -177,10 +204,10 @@ def test_scheduled_job_dispatches_only_when_due(reel):
     assert not worker(reel).run_once()
     make_due(reel, schedule=True)
     worker(reel).run_once()
-    assert reel.call(f"reels/{post}/cancel", {}).status_code == 409
     make_due(reel)
     worker(reel).run_once()
     assert read(reel)["status"] == "PUBLISHED"
+    assert reel.call(f"reels/{post}/cancel", {}).status_code == 409
 
 
 @pytest.mark.parametrize("status", ["EXPIRED", "ERROR"])
@@ -350,3 +377,153 @@ def test_reel_export_preserves_exact_frame_rate_and_packages_audio(tmp_path):
     assert metadata["media"]["frame_rate"] == 30
     assert payload.index(b"moov") < payload.index(b"mdat")
     assert b"elst" not in payload
+
+
+@pytest.mark.parametrize("action", ["cancel", "reschedule"])
+def test_concurrent_workers_discard_cancelled_or_rescheduled_preparation(reel, action):
+    post = enqueue(reel)
+    first = worker(reel)
+    started, finish = Event(), Event()
+
+    def stage(*_):
+        started.set()
+        assert finish.wait(10)
+        return "https://delivery.example/signed.mp4"
+
+    first.stage = stage
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        task = pool.submit(first.run_once)
+        try:
+            assert started.wait(10)
+            assert read(reel)["status"] == "PROCESSING"
+            assert not pool.submit(worker(reel).run_once).result(5)
+            fields = (
+                {"scheduled_at": (now() + timedelta(hours=1)).isoformat()}
+                if action == "reschedule"
+                else {}
+            )
+            result = reel.call(f"reels/{post}/{action}", fields)
+            assert result.status_code == 200
+        finally:
+            finish.set()
+        assert task.result(5)
+
+    with reel.factory() as db:
+        job = db.get(ReelPublication, UUID(post))
+        assert job.status == ("CANCELLED" if action == "cancel" else "QUEUED")
+        assert job.container_id is None
+    assert reel.graph.publish_writes == 0
+
+
+def test_concurrent_workers_only_send_one_publish(reel):
+    enqueue(reel)
+    worker(reel).run_once()
+    make_due(reel)
+    first = worker(reel)
+    send = first.provider.publish_reel
+    sending, finish = Event(), Event()
+
+    def publish(*args):
+        sending.set()
+        assert finish.wait(10)
+        return send(*args)
+
+    first.provider.publish_reel = publish
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        task = pool.submit(first.run_once)
+        try:
+            assert sending.wait(10)
+            assert not pool.submit(worker(reel).run_once).result(5)
+        finally:
+            finish.set()
+        assert task.result(5)
+    assert reel.graph.publish_writes == 1
+
+
+@pytest.mark.parametrize("remote_status", ["EXPIRED", "ERROR", "FINISHED"])
+def test_ambiguous_write_cannot_be_queued_again(reel, remote_status):
+    post = enqueue(reel)
+    worker(reel).run_once()
+    make_due(reel)
+    reel.graph.timeout = True
+    worker(reel).run_once()
+    reel.graph.status = remote_status
+    for _ in range(5):
+        if read(reel)["status"] == "REVIEW_REQUIRED":
+            break
+        make_due(reel)
+        worker(reel).run_once()
+    assert read(reel)["status"] == "REVIEW_REQUIRED"
+    assert reel.call(f"reels/{post}/cancel", {}).status_code == 409
+    future = (now() + timedelta(hours=1)).isoformat()
+    assert reel.call(f"reels/{post}/reschedule", {"scheduled_at": future}).status_code == 409
+    assert reel.call("reels", {**reel.body, "request_id": str(uuid4())}).status_code == 409
+    assert reel.graph.publish_writes == 1
+
+
+@pytest.mark.parametrize("reel", ["actual_release"], indirect=True)
+def test_rights_revocation_after_scheduling_and_container_creation(reel):
+    from app.video.models import MediaAsset
+
+    enqueue(reel, scheduled_at=(now() + timedelta(hours=1)).isoformat())
+    assert not worker(reel).run_once()
+    make_due(reel, schedule=True)
+    worker(reel).run_once()
+    assert read(reel)["status"] == "PROCESSING"
+    with reel.factory.begin() as db:
+        asset = db.get(MediaAsset, reel.asset)
+        asset.permissions = {**asset.permissions, "commercial_picture": False}
+    make_due(reel)
+    worker(reel).run_once()
+    assert read(reel)["error_code"] == "ENGINE_MEDIA_CHANGED"
+    assert reel.graph.publish_writes == 0
+
+
+@pytest.mark.parametrize("reel", ["actual_release"], indirect=True)
+def test_real_release_and_export_can_publish_with_mocked_graph(reel, monkeypatch):
+    import boto3
+    from botocore.stub import ANY, Stubber
+
+    from app.social.releases import resolve_release, stage_reel
+
+    with reel.factory() as db:
+        release, _ = resolve_release(db, reel.brand, UUID(reel.body["render_id"]))
+    client = boto3.client(
+        "s3", region_name="us-east-1", aws_access_key_id="fixture", aws_secret_access_key="fixture"
+    )
+    monkeypatch.setattr("app.social.releases.s3_client", lambda _: client)
+    with Stubber(client) as stub:
+        stub.add_response(
+            "put_object",
+            {"VersionId": "test-version"},
+            {
+                "Bucket": "private-test",
+                "Key": ANY,
+                "ExpectedBucketOwner": "123456789012",
+                "Body": ANY,
+                "ContentLength": release["file_bytes"],
+                "ChecksumSHA256": ANY,
+                "IfNoneMatch": "*",
+                "ContentType": "video/mp4",
+            },
+        )
+        real_sign = client.generate_presigned_url
+
+        def signed(*args, **kwargs):
+            url = real_sign(*args, **kwargs)
+            assert "versionId=test-version" in url
+            return "https://delivery.example/signed.mp4"
+
+        monkeypatch.setattr(client, "generate_presigned_url", signed)
+        process = worker(reel)
+        process.stage = stage_reel
+        enqueue(reel)
+        assert process.run_once()
+        stub.assert_no_pending_responses()
+    make_due(reel)
+    assert process.run_once()
+    assert process.run_once()
+    result = read(reel)
+    assert result["media_id"] == "702"
+    assert result["published_at"] == "2026-12-13T07:00:00Z"
+    assert result["permalink"].endswith("/sample/")

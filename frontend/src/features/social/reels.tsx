@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import {Dialog} from 'radix-ui';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   cancel, eligibility, enqueueReel, listReels, reschedule, socialAccounts, type ReelView,
 } from '@/api/generated/workspace';
@@ -22,6 +22,7 @@ const reasons: Record<string, string> = {
   REEL_SCOPE_REQUIRED: 'Reconnect Instagram with content publishing access before rescheduling.',
   RECONNECT_REQUIRED: 'Reconnect your Instagram account in Settings.',
   REEL_WINDOW_EXPIRED: 'The 15-minute publication window passed. Choose a new time.',
+  REEL_TIMESTAMP_UNAVAILABLE: 'Instagram confirmed publication. Its publication timestamp is unavailable.',
   REEL_PERMALINK_UNAVAILABLE: 'Instagram confirmed publication. The link is unavailable.',
   REEL_MEDIA_ID_UNAVAILABLE: 'Instagram confirmed publication. Open your account to see the Reel.',
   REEL_PUBLISH_UNCERTAIN: 'Instagram did not confirm the result. Check the destination account for this Reel.',
@@ -105,7 +106,7 @@ function ReelComposer({brandId, renderId, playUrl, suggestion}: {
   const [caption, setCaption] = useState(suggestion);
   const [destination, setDestination] = useState('');
   const [scheduled, setScheduled] = useState(false);
-  const [approved, setApproved] = useState(false);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
   const [ai, setAi] = useState(false);
   const timing = useSchedule();
   const key = useRef<{payload: string; id: string} | null>(null);
@@ -114,12 +115,28 @@ function ReelComposer({brandId, renderId, playUrl, suggestion}: {
     queryKey: ['reel-accounts', brandId],
     queryFn: () => socialAccounts(brandId),
     enabled: open,
+    refetchInterval: open ? 5000 : false,
   });
   const connections = accounts.data?.connections ?? [];
-  const account = connections.find(item => item.id === destination) ?? connections[0];
+  const account = connections.find(item => item.id === destination);
   const permitted = account?.status === 'CONNECTED' && account.scopes?.includes('instagram_content_publish');
+  const material = JSON.stringify([brandId, renderId, playUrl, destination, account?.username,
+    !!permitted, caption, scheduled, timing.when, timing.zone, timing.occurrence, ai]);
+  const approved = confirmation === material && !!permitted;
+  const resetConfirmation = () => setConfirmation(null);
+  // Account refresh can invalidate a confirmation even without input from the operator.
+  useEffect(() => {
+    setConfirmation(current => current === material ? current : null);
+  }, [material]);
+  const scheduleFields = {
+    ...timing,
+    setWhen: (value: string) => {resetConfirmation(); timing.setWhen(value);},
+    setZone: (value: string) => {resetConfirmation(); timing.setZone(value);},
+    setOccurrence: (value: 'first' | 'second') => {resetConfirmation(); timing.setOccurrence(value);},
+  };
   const submit = useMutation({
     mutationFn: () => {
+      if (!approved || !account) throw new Error("Review the exact publication again.");
       const input = {
         render_id: renderId, connection_id: account.id, caption,
         approved: true as const, ai_generated: ai, timezone: timing.zone,
@@ -131,12 +148,12 @@ function ReelComposer({brandId, renderId, playUrl, suggestion}: {
     },
     onSuccess: () => {
       setOpen(false);
-      setApproved(false);
+      resetConfirmation();
       key.current = null;
       void cache.invalidateQueries({queryKey: ['reel-publications', brandId]});
     },
   });
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
+  return <Dialog.Root open={open} onOpenChange={value => {resetConfirmation(); setOpen(value);}}>
     <Dialog.Trigger asChild><Button type="button">Post Reel</Button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
@@ -148,26 +165,28 @@ function ReelComposer({brandId, renderId, playUrl, suggestion}: {
             preload="metadata" src={privateMediaUrl(playUrl)} aria-label="Exact Reel preview" />
           <form className="grid gap-4" onSubmit={event => {event.preventDefault(); if (approved && permitted) submit.mutate();}}>
             {connections.length > 0 && <label className="grid gap-1 text-sm">Instagram account
-              <select value={account?.id ?? ''} className="rounded-md border bg-background p-2" onChange={event => {setDestination(event.target.value); setApproved(false);}}>
+              <select value={destination} className="rounded-md border bg-background p-2" onChange={event => {resetConfirmation(); setDestination(event.target.value);}}>
+                <option value="" disabled>Choose an Instagram account</option>
+                {!!destination && !account && <option value={destination} disabled>Selected account unavailable</option>}
                 {connections.map(item => <option key={item.id} value={item.id}>@{item.username}</option>)}
               </select>
             </label>}
-            {!permitted && !accounts.isPending && <Button asChild variant="outline"><Link href={workspaceHref(brandId, 'settings')}>
-              {account ? 'Reconnect Instagram for publishing' : 'Connect Instagram'}
+            {!permitted && !accounts.isPending && (!!destination || !connections.length) && <Button asChild variant="outline"><Link href={workspaceHref(brandId, 'settings')}>
+              {destination ? 'Review Instagram connection' : 'Connect Instagram'}
             </Link></Button>}
             <Problem error={accounts.error} />
             <label className="grid gap-1 text-sm">Caption and hashtags
               <textarea rows={4} maxLength={2200} value={caption} className="rounded-md border bg-background p-2"
-                onChange={event => setCaption(event.target.value)} />
+                onChange={event => {resetConfirmation(); setCaption(event.target.value);}} />
             </label>
             <fieldset className="flex gap-4 text-sm">
               <legend className="mb-2 font-medium">When to publish</legend>
-              <label><input type="radio" name="reel-when" checked={!scheduled} onChange={() => setScheduled(false)} /> Post now</label>
-              <label><input type="radio" name="reel-when" checked={scheduled} onChange={() => setScheduled(true)} /> Schedule</label>
+              <label><input type="radio" name="reel-when" checked={!scheduled} onChange={() => {resetConfirmation(); setScheduled(false);}} /> Post now</label>
+              <label><input type="radio" name="reel-when" checked={scheduled} onChange={() => {resetConfirmation(); setScheduled(true);}} /> Schedule</label>
             </fieldset>
-            {scheduled && <ScheduleFields {...timing} />}
-            <label className="text-sm"><input type="checkbox" checked={ai} onChange={event => setAi(event.target.checked)} /> This Reel needs the AI-generated content label</label>
-            <label className="text-sm"><input type="checkbox" required checked={approved} onChange={event => setApproved(event.target.checked)} /> I approve this video, caption and destination for public posting. I’ve reviewed the claims and disclosures, and no paid partnership label is required.</label>
+            {scheduled && <ScheduleFields {...scheduleFields} />}
+            <label className="text-sm"><input type="checkbox" checked={ai} onChange={event => {resetConfirmation(); setAi(event.target.checked);}} /> This Reel needs the AI-generated content label</label>
+            <label className="text-sm"><input type="checkbox" required disabled={!permitted} checked={approved} onChange={event => setConfirmation(event.target.checked ? material : null)} /> I approve this video, caption and destination for public posting. I’ve reviewed the claims and disclosures, and no paid partnership label is required.</label>
             <Problem error={submit.error} />
             <div className="flex justify-end gap-2">
               <Dialog.Close asChild><Button type="button" variant="outline">Cancel</Button></Dialog.Close>
@@ -205,8 +224,8 @@ function ReelRecord({row, brandId}: {row: ReelView; brandId: string}) {
     <div className="flex flex-wrap gap-2">
       <Button variant="ghost" asChild><Link href={workspaceHref(brandId, `videos/${row.render_id}`)}>View video</Link></Button>
       {row.permalink && <Button variant="outline" asChild><a href={row.permalink} target="_blank" rel="noreferrer">View on Instagram</a></Button>}
-      {['QUEUED', 'FAILED', 'MISSED'].includes(row.status) && <Button variant="outline" onClick={() => setEditing(!editing)}>Reschedule</Button>}
-      {row.status === 'QUEUED' && <Button disabled={change.isPending} variant="outline" onClick={() => change.mutate('cancel')}>Cancel publication</Button>}
+      {!row.dispatched_at && ['QUEUED', 'PROCESSING', 'FAILED', 'MISSED'].includes(row.status) && <Button variant="outline" onClick={() => setEditing(!editing)}>Reschedule</Button>}
+      {!row.dispatched_at && ['QUEUED', 'PROCESSING'].includes(row.status) && <Button disabled={change.isPending} variant="outline" onClick={() => change.mutate('cancel')}>Cancel publication</Button>}
     </div>
     {editing && <form className="grid max-w-sm gap-3" onSubmit={event => {event.preventDefault(); change.mutate('reschedule');}}>
       <ScheduleFields {...timing} />

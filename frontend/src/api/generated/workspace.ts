@@ -947,10 +947,13 @@ export interface LoginLink {
 export interface ReelView {
   caption: string;
   connection_id: string;
+  dispatched_at: string | null;
   error_code: string | null;
   id: string;
   media_id: string | null;
   permalink: string | null;
+  processing_ms: number | null;
+  published_at: string | null;
   render_id: string;
   schedule_at: string;
   status: string;

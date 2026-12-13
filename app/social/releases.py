@@ -19,7 +19,7 @@ def blocked(message):
     return DomainError("REEL_INELIGIBLE", message, 422)
 
 
-def resolve_release(db, brand, render_id):
+def resolve_release(db, brand, render_id, *, lock=False):
     s = get_settings()
     job = db.get(RenderJob, render_id)
     spec = db.get(VideoSpec, job.spec_id) if job else None
@@ -34,7 +34,7 @@ def resolve_release(db, brand, render_id):
         raise blocked("Render a commercially approved version before posting this video.")
     if (revision.feedback or {}).get("status") == "DISCARDED":
         raise blocked("This creative revision was discarded.")
-    RunService(db, s).current(run)
+    RunService(db, s).current(run, lock=lock)
     require_approval(run, revision)
 
     artifact = db.get(VideoArtifact, render_id)
@@ -69,7 +69,7 @@ def resolve_release(db, brand, render_id):
         layer["file"]["key"]: layer["role"] for layer in job.inputs.get("audio_layers", [])
     }
     for source in sources:
-        check_live(db, run, source.selection)
+        check_live(db, run, source.selection, lock=lock)
         grants = db.get(MediaAsset, UUID(source.selection["asset_id"])).permissions
         audio = audio_files.get(source.selection["file"]["key"])
         if audio and (
