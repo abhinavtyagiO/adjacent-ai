@@ -15,6 +15,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.creative.engine.models import CreativePlanRevision, CreativeRun
 from app.creative.service import require
 from app.db import session_factory
 from app.errors import DomainError
@@ -182,6 +183,13 @@ class RenderWorker:
                 schema = VideoPlanV2 if job.inputs.get("schema_version") == 2 else VideoPlan
                 plan = schema.model_validate(job.inputs)
                 service = self.check_current(session, job, plan)
+                reel_export = False
+                if self.settings.instagram_publishing_enabled and isinstance(plan, VideoPlanV2):
+                    revision = session.get(CreativePlanRevision, (plan.plan_id, plan.plan_revision))
+                    if revision is None:
+                        raise DomainError("VIDEO_SPEC_STALE", "Creative revision was removed", 409)
+                    run = require(session, CreativeRun, revision.run_id)
+                    reel_export = run.inputs.get("intended_use") == "COMMERCIAL"
             with tempfile.TemporaryDirectory(prefix="adjacent-render-") as temp:
                 folder = Path(temp)
                 stage = "staging"
@@ -216,6 +224,32 @@ class RenderWorker:
                 self.checkpoint(job_id, token, stage)
                 render_started = time.monotonic()
                 self.renderer.render(plan, folder, assets, path)
+                if reel_export:
+                    candidate = folder / "reel.mp4"
+                    service.processor.ffmpeg(
+                        path,
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "0:a:0?",
+                        "-c:v",
+                        "copy",
+                        "-c:a",
+                        "aac",
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "2",
+                        "-b:a",
+                        "128k",
+                        "-movflags",
+                        "+faststart",
+                        "-use_editlist",
+                        "0",
+                        candidate,
+                        code="REEL_EXPORT_FAILED",
+                    )
+                    candidate.replace(path)
                 render_seconds = time.monotonic() - render_started
                 stage = "validation"
                 self.checkpoint(job_id, token, stage)
@@ -249,7 +283,11 @@ class RenderWorker:
                                 id=job_id,
                                 output_key=key,
                                 thumbnail_key=preview,
-                                metadata_json={**validation, "sha256": sha256(path)},
+                                metadata_json={
+                                    **validation,
+                                    "sha256": sha256(path),
+                                    **({"reel_export": True} if reel_export else {}),
+                                },
                             )
                         )
                         job.status, job.finished_at = "SUCCEEDED", now()

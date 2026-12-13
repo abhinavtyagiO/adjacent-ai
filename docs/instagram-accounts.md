@@ -2,7 +2,7 @@
 
 Open a brand’s **Settings → Connected accounts**. Choose **Connect Instagram**, complete Meta’s login and select the account to link. The workspace reads the profile and up to six recent posts when you connect or click **Refresh**. You can generate private videos without linking an account. Instagram linking requires neither a Page nor an ad account.
 
-This is an internal, single-operator integration for the existing local workspace. It does not publish, schedule, create ads, spend money or import video files. The [Figma screens](https://www.figma.com/design/p6G4fHiU9lD71OOTK1VyKG/Adjacent-AI?node-id=28-237) show the three Settings states.
+This is an internal, single-operator integration for the existing local workspace. Account linking does not create ads, spend money or import video files. See [Publish and schedule Instagram Reels](instagram-reels.md) for the separate organic publishing workflow. The [Figma screens](https://www.figma.com/design/p6G4fHiU9lD71OOTK1VyKG/Adjacent-AI?node-id=28-237) show the three Settings states.
 
 ## Before the first live check
 

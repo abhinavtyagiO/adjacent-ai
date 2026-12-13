@@ -1,4 +1,4 @@
-"""Read-only Graph adapter. Never follow provider URLs or expose raw Graph errors."""
+"""Instagram Graph adapter. Never follow provider URLs or expose raw Graph errors."""
 
 import hmac
 import re
@@ -99,6 +99,56 @@ class Meta:
         if not response.is_success or error:
             raise upstream()
         return data
+
+    def write(self, path, token, **fields):
+        """Do not retry POSTs here. A missing response can represent a successful write."""
+        proof = hmac.new(self.secret.encode(), token.encode(), "sha256").hexdigest()
+        try:
+            response = self.client.post(
+                f"https://graph.facebook.com/{self.s.meta_graph_version}/{path}",
+                headers={"Authorization": "Bearer " + token},
+                data={**fields, "appsecret_proof": proof},
+                follow_redirects=False,
+            )
+            data = response.json()
+        except (httpx.HTTPError, ValueError, UnicodeError):
+            raise upstream() from None
+        if not isinstance(data, dict) or not response.is_success or data.get("error"):
+            raise upstream()
+        media_id = data.get("id")
+        if not valid_id(media_id):
+            raise upstream()
+        return media_id
+
+    def publishing_quota(self, account, token):
+        data = self.read(
+            f"{account}/content_publishing_limit", token, fields="quota_usage,config"
+        ).get("data")
+        if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+            raise upstream()
+        usage, config = data[0].get("quota_usage"), data[0].get("config")
+        if not isinstance(usage, int) or not isinstance(config, dict):
+            raise upstream()
+        limit = config.get("quota_total")
+        if not isinstance(limit, int) or limit <= 0:
+            raise upstream()
+        return usage < limit
+
+    def create_reel(self, account, token, url, caption, ai_generated):
+        fields = {"is_ai_generated": "true"} if ai_generated else {}
+        return self.write(
+            f"{account}/media", token, media_type="REELS", video_url=url, caption=caption, **fields
+        )
+
+    def container_status(self, container, token):
+        return self.read(container, token, fields="status_code").get("status_code")
+
+    def publish_reel(self, account, token, container):
+        return self.write(f"{account}/media_publish", token, creation_id=container)
+
+    def reel_permalink(self, media_id, token):
+        value = self.read(media_id, token, fields="permalink").get("permalink")
+        return recent_post({"id": media_id, "permalink": value})["permalink"]
 
     def exchange(self, code):
         result = self.read(

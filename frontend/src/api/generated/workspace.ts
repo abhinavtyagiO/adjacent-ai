@@ -944,6 +944,45 @@ export interface LoginLink {
   url: string;
 }
 
+export interface ReelView {
+  caption: string;
+  connection_id: string;
+  error_code: string | null;
+  id: string;
+  media_id: string | null;
+  permalink: string | null;
+  render_id: string;
+  schedule_at: string;
+  status: string;
+  timezone: string;
+  username: string;
+}
+
+export interface ReelRequest {
+  ai_generated?: boolean;
+  approved: true;
+  /** @maxLength 2200 */
+  caption?: string;
+  connection_id: string;
+  render_id: string;
+  request_id: string;
+  scheduled_at?: string | null;
+  /** @maxLength 80 */
+  timezone?: string;
+}
+
+export interface Eligibility {
+  caption?: string;
+  ready: boolean;
+  reason?: string | null;
+}
+
+export interface Schedule {
+  scheduled_at?: string | null;
+  /** @maxLength 80 */
+  timezone?: string;
+}
+
 export interface SourceRecord {
   content_hash: string;
   fetched_at: string;
@@ -2196,6 +2235,10 @@ export const ListRendersV1BrandsBrandIdRendersGetStatus = {
   SUCCEEDED: 'SUCCEEDED',
   FAILED: 'FAILED',
 } as const;
+
+export type ListReelsParams = {
+  render_id?: string | null;
+};
 
 export type ListConceptsParams = {
   job_id?: string | null;
@@ -4836,6 +4879,453 @@ export const useRefreshSocialAccount = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getRefreshSocialAccountMutationOptions(options), queryClient);
+    }
+
+export const getListReelsUrl = (brandId: string,
+    params?: ListReelsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/brands/${brandId}/social/reels?${stringifiedParams}` : `/v1/brands/${brandId}/social/reels`
+}
+
+/**
+ * @summary List Reels
+ */
+export const listReels = async (brandId: string,
+    params?: ListReelsParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<ReelView[]> => {
+
+  return gatewayFetch<ReelView[]>(getListReelsUrl(brandId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListReelsQueryKey = (brandId: string,
+    params?: ListReelsParams,) => {
+    return [
+    `/v1/brands/${brandId}/social/reels`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListReelsQueryOptions = <TData = Awaited<ReturnType<typeof listReels>>, TError = HTTPValidationError>(brandId: string,
+    params?: ListReelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListReelsQueryKey(brandId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReels>>> = ({ signal }) => listReels(brandId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListReelsQueryResult = NonNullable<Awaited<ReturnType<typeof listReels>>>
+export type ListReelsQueryError = HTTPValidationError
+
+
+/** @summary List Reels */
+export function useListReels<TData = Awaited<ReturnType<typeof listReels>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: undefined |  ListReelsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReels>>,
+          TError,
+          Awaited<ReturnType<typeof listReels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Reels */
+export function useListReels<TData = Awaited<ReturnType<typeof listReels>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: ListReelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReels>>,
+          TError,
+          Awaited<ReturnType<typeof listReels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Reels */
+export function useListReels<TData = Awaited<ReturnType<typeof listReels>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: ListReelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Reels */
+export function useListReels<TData = Awaited<ReturnType<typeof listReels>>, TError = HTTPValidationError>(
+ brandId: string,
+    params?: ListReelsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReels>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListReelsQueryOptions(brandId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEnqueueReelUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/reels`
+}
+
+/**
+ * @summary Enqueue Reel
+ */
+export const enqueueReel = async (brandId: string,
+    reelRequest: ReelRequest, options?: Parameters<typeof gatewayFetch>[1]): Promise<ReelView> => {
+
+  return gatewayFetch<ReelView>(getEnqueueReelUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reelRequest)
+  }
+);}
+
+
+
+
+
+export const getEnqueueReelMutationKey = () => ['enqueueReel'] as const;
+
+export const getEnqueueReelMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enqueueReel>>, TError,EnqueueReelMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof enqueueReel>>, TError,EnqueueReelMutationVariables, TContext> => {
+
+const mutationKey = getEnqueueReelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enqueueReel>>, EnqueueReelMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  enqueueReel(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnqueueReelMutationResult = NonNullable<Awaited<ReturnType<typeof enqueueReel>>>
+    export type EnqueueReelMutationBody = ReelRequest
+    export type EnqueueReelMutationError = HTTPValidationError
+    export type EnqueueReelMutationVariables = {brandId: string;data: ReelRequest}
+
+    /** @summary Enqueue Reel */
+export const useEnqueueReel = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enqueueReel>>, TError,EnqueueReelMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof enqueueReel>>,
+        TError,
+        EnqueueReelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEnqueueReelMutationOptions(options), queryClient);
+    }
+
+export const getEligibilityUrl = (brandId: string,
+    renderId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/reels/eligibility/${renderId}`
+}
+
+/**
+ * @summary Eligibility
+ */
+export const eligibility = async (brandId: string,
+    renderId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<Eligibility> => {
+
+  return gatewayFetch<Eligibility>(getEligibilityUrl(brandId,renderId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getEligibilityQueryKey = (brandId: string,
+    renderId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/reels/eligibility/${renderId}`
+    ] as const;
+    }
+
+
+export const getEligibilityQueryOptions = <TData = Awaited<ReturnType<typeof eligibility>>, TError = HTTPValidationError>(brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getEligibilityQueryKey(brandId,renderId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof eligibility>>> = ({ signal }) => eligibility(brandId,renderId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined && renderId !== null && renderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type EligibilityQueryResult = NonNullable<Awaited<ReturnType<typeof eligibility>>>
+export type EligibilityQueryError = HTTPValidationError
+
+
+/** @summary Eligibility */
+export function useEligibility<TData = Awaited<ReturnType<typeof eligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof eligibility>>,
+          TError,
+          Awaited<ReturnType<typeof eligibility>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Eligibility */
+export function useEligibility<TData = Awaited<ReturnType<typeof eligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof eligibility>>,
+          TError,
+          Awaited<ReturnType<typeof eligibility>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Eligibility */
+export function useEligibility<TData = Awaited<ReturnType<typeof eligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Eligibility */
+export function useEligibility<TData = Awaited<ReturnType<typeof eligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof eligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getEligibilityQueryOptions(brandId,renderId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelUrl = (brandId: string,
+    publicationId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/reels/${publicationId}/cancel`
+}
+
+/**
+ * @summary Cancel
+ */
+export const cancel = async (brandId: string,
+    publicationId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<ReelView> => {
+
+  return gatewayFetch<ReelView>(getCancelUrl(brandId,publicationId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelMutationKey = () => ['cancel'] as const;
+
+export const getCancelMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancel>>, TError,CancelMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancel>>, TError,CancelMutationVariables, TContext> => {
+
+const mutationKey = getCancelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancel>>, CancelMutationVariables> = (props) => {
+          const {brandId,publicationId} = props ?? {};
+
+          return  cancel(brandId,publicationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelMutationResult = NonNullable<Awaited<ReturnType<typeof cancel>>>
+
+    export type CancelMutationError = HTTPValidationError
+    export type CancelMutationVariables = {brandId: string;publicationId: string}
+
+    /** @summary Cancel */
+export const useCancel = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancel>>, TError,CancelMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancel>>,
+        TError,
+        CancelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelMutationOptions(options), queryClient);
+    }
+
+export const getRescheduleUrl = (brandId: string,
+    publicationId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/reels/${publicationId}/reschedule`
+}
+
+/**
+ * @summary Reschedule
+ */
+export const reschedule = async (brandId: string,
+    publicationId: string,
+    schedule: Schedule, options?: Parameters<typeof gatewayFetch>[1]): Promise<ReelView> => {
+
+  return gatewayFetch<ReelView>(getRescheduleUrl(brandId,publicationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(schedule)
+  }
+);}
+
+
+
+
+
+export const getRescheduleMutationKey = () => ['reschedule'] as const;
+
+export const getRescheduleMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reschedule>>, TError,RescheduleMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reschedule>>, TError,RescheduleMutationVariables, TContext> => {
+
+const mutationKey = getRescheduleMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reschedule>>, RescheduleMutationVariables> = (props) => {
+          const {brandId,publicationId,data} = props ?? {};
+
+          return  reschedule(brandId,publicationId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RescheduleMutationResult = NonNullable<Awaited<ReturnType<typeof reschedule>>>
+    export type RescheduleMutationBody = Schedule
+    export type RescheduleMutationError = HTTPValidationError
+    export type RescheduleMutationVariables = {brandId: string;publicationId: string;data: Schedule}
+
+    /** @summary Reschedule */
+export const useReschedule = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reschedule>>, TError,RescheduleMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reschedule>>,
+        TError,
+        RescheduleMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRescheduleMutationOptions(options), queryClient);
     }
 
 export const getListSourcesUrl = (brandId: string,) => {

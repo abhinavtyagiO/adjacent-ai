@@ -78,11 +78,12 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
   }
 
   const start = useMutation({
-    mutationFn: () => {
-      const attempt = `${scope}/${revision}/${selected ?? 'first'}`;
+    mutationFn: (commercial: boolean) => {
+      const attempt = `${scope}/${revision}/${selected ?? 'first'}/${commercial}`;
       if (pendingKey.current?.attempt !== attempt) pendingKey.current = {attempt, key: crypto.randomUUID()};
       const request = {expected_revision: revision, request_key: pendingKey.current.key,
-        parent_run_id: selected ?? null, auto_render: true};
+        parent_run_id: commercial ? null : selected ?? null, auto_render: !commercial,
+        ...(commercial ? {intended_use: 'COMMERCIAL' as const, ...(campaign ? {} : {channel: 'Instagram'})} : {})};
       return campaign ? runCampaign(scope, request) : runRecommendations(scope, request);
     },
     onSuccess: run => {
@@ -128,7 +129,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
           {campaign ? 'Set up your brand profile' : 'Confirm your brand profile'}
         </Link> to get started.</p>}
         <div className="workflow-actions">
-          {campaign && <Button type="button" disabled={!allowed || active || query.isPending || !!query.error} onClick={() => start.mutate()}>
+          {campaign && <Button type="button" disabled={!allowed || active || query.isPending || !!query.error} onClick={() => start.mutate(false)}>
             <Sparkles aria-hidden="true" />{start.isPending ? 'Starting…' : generateLabel}
           </Button>}
           {campaign && <>
@@ -137,6 +138,10 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
           </>}
         </div>
       </Panel>}
+      {allowed && <div className="workflow-actions">
+        <Button variant="outline" disabled={active || query.isPending || !!query.error}
+          onClick={() => start.mutate(true)}>Generate for commercial use</Button>
+      </div>}
       <Problem error={start.error instanceof WorkspaceApiError
         && ['CHATGPT_SIGN_IN_REQUIRED', 'CHATGPT_MODEL_REQUIRED'].includes(start.error.code ?? '')
         ? 'Connect the workspace’s AI account before starting generation.' : start.error} reload={reload} />
@@ -146,7 +151,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
         {campaign ? 'Start a run when you’re ready.' : 'Newly confirmed profiles start recommendations automatically.'}
       </EmptyState>}
       {selected && <RunContent key={selected} brand={brand} runId={selected} campaignId={campaign?.id ?? null}
-        retry={{action: () => start.mutate(), disabled: !allowed || active || !!query.error}} />}
+        retry={{action: () => start.mutate(false), disabled: !allowed || active || !!query.error}} />}
       {!campaign && ['ENGINE_ACCOUNT_REQUIRED', 'CHATGPT_ACCOUNT_REQUIRED', 'CHATGPT_MODEL_REQUIRED']
         .some(code => code === recommendationError) &&
         <Problem error="Connect the workspace’s ChatGPT account and select a model before retrying." />}
@@ -154,7 +159,7 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
         && !canTryAnotherDirection(rows[0]?.outcome ?? null) && <details className="workspace-card workflow-details">
         <summary>{needsFootage ? 'Retry options' : 'More recommendation options'}</summary>
         <div className="workflow-stack">
-          <Button type="button" variant="outline" disabled={active || !!query.error} onClick={() => start.mutate()}>
+          <Button type="button" variant="outline" disabled={active || !!query.error} onClick={() => start.mutate(false)}>
             {start.isPending ? 'Starting…' : generateLabel}
           </Button>
         </div>

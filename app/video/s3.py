@@ -49,7 +49,7 @@ class S3Storage:
                 "MEDIA_STORAGE_UNAVAILABLE", "S3 could not complete the request", 503
             ) from exc
 
-    def write(self, key, source, *, digest=None, size=None):
+    def write(self, key, source, *, digest=None, size=None, content_type=None):
         """Write immutable bytes from a seekable input and return the S3 version."""
         if digest is None or size is None:
             offset = source.tell()
@@ -66,6 +66,7 @@ class S3Storage:
             ContentLength=size,
             ChecksumSHA256=b64encode(bytes.fromhex(digest)).decode(),
             IfNoneMatch="*",
+            **({"ContentType": content_type} if content_type else {}),
         ).get("VersionId")
 
     def read(self, key):
