@@ -3,9 +3,7 @@ services:
     volumes:
       - ./tests/reel_smoke_fixture.py:/srv/app/reel_smoke_fixture.py:ro
   reel-smoke-s3:
-    image: docker.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: ["server", "/data"]
-    environment:
-      MINIO_ROOT_USER: reel-smoke
-      MINIO_ROOT_PASSWORD: reel-smoke-local-only
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.reel-s3-smoke
     networks: [media-render]
