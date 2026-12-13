@@ -54,9 +54,17 @@ Do not mix localhost and 127.0.0.1. Both origins must match exactly. Add further
 
 From the repository root, run `docker compose up --build -d api worker`. Compose runs Alembic before the services start. In a direct Python deployment run `alembic upgrade head`, start FastAPI with `uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log` and run `python -m app.worker`. From `frontend` run `npm ci` then `npm run dev` using Node 24. Restart both servers and the worker after changing configuration.
 
+## Live verification results
+
+On December 12–13, 2026, the operator completed Meta Unified Login with an Instagram professional test account in the isolated workspace on port 3017. The consent flow returned to Adjacent AI, discovered the account and showed its profile and recent posts after the operator selected it. The test used no Facebook Page or ad account.
+
+A fresh backend process recovered the same connected row from PostgreSQL. The backend running in the operator’s terminal used the stored grant for a live refresh. The refresh advanced the stored version and sync timestamp. The fresh process in the managed session could read the connection and hit the refresh route, but it could not reach Graph from that network. The operator also confirmed the connection persisted across a backend restart.
+
+The automated suite covers reconnect and disconnect. Verify these actions with live Meta after changing the workspace origin. Perform the live disconnect on a disposable binding so it does not remove the working connection.
+
 ## Live verification checklist
 
-No real Graph result is implied by the automated tests. Record the date, Graph version, account type, granted scope names, result and redacted error code for each check.
+Record the date, Graph version, account type, granted scope names, result and redacted error code for each check.
 
 - [ ] Open the selected brand in the signed-in loopback workspace. Check that other brands still generate content normally.
 - [ ] Cancel login first. Return to Settings and confirm nothing was bound. Retry using the same browser. Select the intended professional account and skip ads. Confirm the dialog returns the original state, and the callback takes you to account selection without exposing a token.
