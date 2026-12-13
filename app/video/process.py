@@ -264,6 +264,34 @@ class MediaProcessor:
         )
         return details, derivative, thumb
 
+    def prepare_reel(self, source: Path, output: Path):
+        """Package the commercial export before it becomes an immutable render artifact."""
+        self.ffmpeg(
+            source,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            "-use_editlist",
+            "0",
+            "-avoid_negative_ts",
+            "disabled",
+            output,
+            code="REEL_EXPORT_FAILED",
+        )
+
     def validate_render(self, path: Path, duration_frames: int, audio: bool) -> dict:
         if not path.is_file() or not 0 < path.stat().st_size <= 256 * 1024 * 1024:
             raise DomainError(

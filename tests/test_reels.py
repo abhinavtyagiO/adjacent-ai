@@ -303,3 +303,50 @@ def test_delivery_checks_bytes_before_writing_s3(reel, monkeypatch):
     with pytest.raises(DomainError, match="bytes changed"):
         stage_reel({**release, "sha256": "a" * 64}, uuid4(), get_settings())
     assert len(staged) == 1
+
+
+def test_reel_export_preserves_exact_frame_rate_and_packages_audio(tmp_path):
+    import shutil
+
+    from app.video.process import MediaProcessor, run_local
+
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("The media-tool smoke test needs FFmpeg and FFprobe")
+    source = tmp_path / "render.mp4"
+    output = tmp_path / "reel.mp4"
+    run_local(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:s=1080x1920:r=30:d=3.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:sample_rate=48000:duration=3.5",
+            "-threads",
+            "2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(source),
+        ],
+        30,
+        "FIXTURE_RENDER_FAILED",
+        "Could not create the original audiovisual test clip",
+    )
+    processor = MediaProcessor(30)
+    processor.prepare_reel(source, output)
+    metadata = processor.validate_render(output, 105, True)
+    payload = output.read_bytes()
+    assert metadata["media"]["frame_rate"] == 30
+    assert payload.index(b"moov") < payload.index(b"mdat")
+    assert b"elst" not in payload

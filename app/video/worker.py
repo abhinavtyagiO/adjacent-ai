@@ -226,29 +226,7 @@ class RenderWorker:
                 self.renderer.render(plan, folder, assets, path)
                 if reel_export:
                     candidate = folder / "reel.mp4"
-                    service.processor.ffmpeg(
-                        path,
-                        "-map",
-                        "0:v:0",
-                        "-map",
-                        "0:a:0?",
-                        "-c:v",
-                        "copy",
-                        "-c:a",
-                        "aac",
-                        "-ar",
-                        "48000",
-                        "-ac",
-                        "2",
-                        "-b:a",
-                        "128k",
-                        "-movflags",
-                        "+faststart",
-                        "-use_editlist",
-                        "0",
-                        candidate,
-                        code="REEL_EXPORT_FAILED",
-                    )
+                    service.processor.prepare_reel(path, candidate)
                     candidate.replace(path)
                 render_seconds = time.monotonic() - render_started
                 stage = "validation"
