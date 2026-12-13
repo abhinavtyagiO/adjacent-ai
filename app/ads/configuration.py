@@ -77,6 +77,12 @@ class AdConfiguration(BaseModel):
         if self.start_at <= now():
             raise DomainError("AD_START_PASSED", "Choose an ad start time in the future.", 422)
 
+    def require_delivery_window(self, *, resume):
+        if not resume:
+            self.require_future_start()
+        elif self.end_at <= now():
+            raise DomainError("AD_FLIGHT_ENDED", "The approved ad flight has ended.", 422)
+
     def campaign_fields(self, name):
         return {
             "name": name,

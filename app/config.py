@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     meta_ads_enabled: bool = False
     meta_ads_delivery_enabled: bool = False
     meta_ads_objectives: list[Literal["AWARENESS", "ENGAGEMENT", "WEBSITE_TRAFFIC"]] = Field(
-        default_factory=lambda: ["AWARENESS"]
+        default_factory=lambda: ["WEBSITE_TRAFFIC"]
     )
     meta_app_id: str = ""
     meta_login_config_id: str = ""

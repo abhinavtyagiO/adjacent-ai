@@ -3,7 +3,7 @@
 import hashlib
 import logging
 import subprocess
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -12,7 +12,7 @@ import httpx
 from sqlalchemy import select
 
 from app.ads.configuration import AdConfiguration
-from app.ads.delivery import verify_delivery
+from app.ads.delivery import APPROVAL_TTL, approval_hash, verify_delivery
 from app.ads.meta import Marketing, unavailable
 from app.ads.models import Advertisement
 from app.ads.routes import grant_for
@@ -147,6 +147,8 @@ class AdWorker:
             if row.pending:
                 row.status = "DELIVERY_REVIEW_REQUIRED" if activation else "REVIEW_REQUIRED"
                 row.error_code = "AD_ACTIVATION_UNCERTAIN" if activation else "AD_WRITE_UNCERTAIN"
+                if activation:
+                    logger.error("meta_ad_delivery_review_required job=%s", row.id)
                 row.next_at = None
                 return True
             row.status = "ACTIVATING" if activation else "PREPARING"
@@ -162,9 +164,11 @@ class AdWorker:
         if not self.settings.meta_ads_delivery_enabled:
             raise DomainError("AD_DELIVERY_DISABLED", "Live ad delivery is disabled.", 403)
         authorization = row.approval["delivery"][-1]
-        if authorization["configuration_hash"] != row.configuration_hash:
+        if authorization["activation_hash"] != approval_hash(row):
             raise DomainError("AD_APPROVAL_CHANGED", "Review the current ad configuration.", 409)
-        ad.require_future_start()
+        if now() > datetime.fromisoformat(authorization["approved_at"]) + APPROVAL_TTL:
+            raise DomainError("AD_APPROVAL_EXPIRED", "Review and authorize delivery again.", 409)
+        ad.require_delivery_window(resume=bool(row.approval.get("first_live_at")))
         owner = Access(row.workspace_id, row.brand_id, authorization["session"])
         grant = grant_for(db, owner, ad.connection_id)
         self.meta.verify_assets(grant, ad)
@@ -209,11 +213,15 @@ class AdWorker:
                     raise DomainError(
                         "AD_ACTIVATION_UNCERTAIN", "Check delivery immediately in Meta.", 502
                     )
+                if not row.approval.get("first_live_at"):
+                    row.approval = {**row.approval, "first_live_at": now().isoformat()}
                 row.status, row.pending, row.next_at, row.error_code = "ACTIVE", None, None, None
         except Exception as exc:
             with self.factory.begin() as db:
                 row = db.get(Advertisement, job, with_for_update=True)
                 if row.status == "ACTIVATING":
+                    if row.pending:
+                        logger.error("meta_ad_delivery_review_required job=%s", row.id)
                     row.status = "DELIVERY_REVIEW_REQUIRED" if row.pending else "PAUSED"
                     row.error_code = (
                         "AD_ACTIVATION_UNCERTAIN"

@@ -17,7 +17,7 @@ type Assets = {
 };
 type Ad = {
   id: string; status: string; error_code: string | null; remote: Record<string, string>;
-  configuration_hash: string;
+  activation_hash: string;
   configuration: {
     ad_account_id: string; primary_text: string; currency: string; budget_minor: number; objective: Objective;
     render_id: string; page_id: string; instagram_id: string | null; countries: string[]; age_min: number;
@@ -25,7 +25,10 @@ type Ad = {
     destination: string | null;
   };
 };
-type Delivery = {configured_status: string; effective_status: string; spend: string | null; currency: string | null};
+type Delivery = {
+  configured_status: string; effective_status: string; spend: string | null; currency: string | null;
+  levels: Record<'campaign' | 'adset' | 'ad', {configured_status: string; effective_status: string}>;
+};
 
 const objectives: Record<Objective, string> = {
   AWARENESS: 'Awareness · reach',
@@ -34,6 +37,21 @@ const objectives: Record<Objective, string> = {
 };
 const steps = ['Account and identity', 'Campaign objective', 'Audience and placements',
   'Budget and duration', 'Copy and preview', 'Review and authorization'];
+const emptyDraft = {
+  connection: '', account: '', page: '', objective: '',
+  countries: '', min: '18', max: '65', facebook: true, instagram: false,
+  budget: '', starts: '', ends: '', text: '', headline: '', cta: 'LEARN_MORE', url: '',
+};
+
+function loadDraft(key: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || '{}') as Partial<typeof emptyDraft>;
+    return {...emptyDraft, ...saved};
+  } catch {
+    return emptyDraft;
+  }
+}
+
 const prefix = (brand: string) => `/v1/brands/${brand}/social/ads`;
 const inputClass = 'w-full rounded-md border bg-background p-2';
 const cents = (currency: string) => new Intl.NumberFormat('en', {style: 'currency', currency})
@@ -61,11 +79,8 @@ function AdWizard({brandId, renderId, playUrl, objectivesEnabled, onClose}: {
 }) {
   const queryClient = useQueryClient();
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState({
-    connection: '', account: '', page: '', objective: '',
-    countries: '', min: '18', max: '65', facebook: true, instagram: false,
-    budget: '', starts: '', ends: '', text: '', headline: '', cta: 'LEARN_MORE', url: '',
-  });
+  const draftKey = `adjacent:meta-ad-draft:${brandId}:${renderId}`;
+  const [form, setForm] = useState(() => loadDraft(draftKey));
   const [approved, setApproved] = useState(false);
   const [standardCategory, setStandardCategory] = useState(false);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -100,6 +115,15 @@ function AdWizard({brandId, renderId, playUrl, objectivesEnabled, onClose}: {
     setStandardCategory(false);
     setRequestId(crypto.randomUUID());
     setError('');
+  }
+
+  function saveDraft() {
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(form));
+      onClose();
+    } catch {
+      setError('This browser could not save the draft.');
+    }
   }
 
   async function advance(event: FormEvent<HTMLFormElement>) {
@@ -141,6 +165,7 @@ function AdWizard({brandId, renderId, playUrl, objectivesEnabled, onClose}: {
         }),
       });
       setResult(saved);
+      try { sessionStorage.removeItem(draftKey); } catch { /* The server already saved the request. */ }
       void queryClient.invalidateQueries({queryKey: ['metaAds', brandId]});
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not prepare the paused ad.');
@@ -234,6 +259,7 @@ function AdWizard({brandId, renderId, playUrl, objectivesEnabled, onClose}: {
         <div className="workflow-actions">
           {step > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => {setApproved(false); setStep(step - 1);}}>Back</Button>}
           <Dialog.Close asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></Dialog.Close>
+          <Button type="button" variant="outline" disabled={busy} onClick={saveDraft}>Save draft</Button>
           <Button type="submit" disabled={busy || (step === 5 && (!approved || !standardCategory || !account || !page))}>
             {step === 5 ? 'Prepare paused ad' : 'Continue'}
           </Button>
@@ -288,7 +314,7 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
     try {
       await gatewayFetch(`${path}/activate`, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({request_id: activationId, configuration_hash: ad.configuration_hash, approved}),
+        body: JSON.stringify({request_id: activationId, activation_hash: ad.activation_hash, approved}),
       });
       setReview(false);
       void query.invalidateQueries({queryKey: ['metaAds', brandId]});
@@ -305,6 +331,9 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
     {ad.status === 'DELIVERY_REVIEW_REQUIRED' && <p role="alert">Activation is unconfirmed. Check Meta Ads Manager for delivery and spend. Pause the campaign if needed.</p>}
     {ad.error_code && <p role="status">Check the saved setup and Meta Ads Manager ({ad.error_code}).</p>}
     {delivery && <p>{delivery.effective_status.replaceAll('_', ' ')} · {delivery.spend !== null ? `${delivery.spend} ${delivery.currency} spent` : 'Spend unavailable'}</p>}
+    {delivery && <p className="text-sm text-muted-foreground">
+      Campaign {delivery.levels.campaign.configured_status || 'unknown'} · Ad set {delivery.levels.adset.configured_status || 'unknown'}
+    </p>}
     {error && <p role="alert">{error}</p>}
     <div className="workflow-actions">
       {ad.remote.ad && <Button variant="outline" type="button" disabled={busy} onClick={() => void check()}>Check delivery</Button>}

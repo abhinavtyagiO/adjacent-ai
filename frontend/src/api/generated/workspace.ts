@@ -937,6 +937,7 @@ export interface AdConfiguration {
 }
 
 export interface AdView {
+  activation_hash: string;
   configuration: AdConfiguration;
   configuration_hash: string;
   created_at: string;
@@ -1016,9 +1017,9 @@ export interface Preparation {
 }
 
 export interface DeliveryAuthorization {
-  approved: true;
   /** @pattern ^[0-9a-f]{64}$ */
-  configuration_hash: string;
+  activation_hash: string;
+  approved: true;
   request_id: string;
 }
 

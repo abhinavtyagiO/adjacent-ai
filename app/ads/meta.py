@@ -42,7 +42,7 @@ class Marketing(Meta):
             for row in self.edge(
                 "me/adaccounts",
                 grant,
-                "id,name,currency,timezone_name,account_status,min_daily_budget",
+                "id,name,currency,timezone_name,account_status",
             ):
                 if re.fullmatch(r"act_[0-9]{1,40}", safe_text(row.get("id"))):
                     result["accounts"].append(
@@ -57,9 +57,16 @@ class Marketing(Meta):
                         }
                     )
         if "pages_show_list" in scopes:
-            for row in self.edge(
-                "me/accounts", grant, "id,name,tasks,instagram_business_account{id,username}"
-            ):
+            fields = "id,name,tasks,instagram_business_account{id,username}"
+            try:
+                pages = self.edge("me/accounts", grant, fields)
+            except DomainError:
+                if not valid_id(grant.get("subject")) or not valid_id(grant.get("business_id")):
+                    raise
+                pages = []
+            if not pages and valid_id(grant.get("subject")) and valid_id(grant.get("business_id")):
+                pages = self.edge(f"{grant['subject']}/assigned_pages", grant, fields)
+            for row in pages:
                 if not valid_id(row.get("id")):
                     continue
                 identity = row.get("instagram_business_account") or {}

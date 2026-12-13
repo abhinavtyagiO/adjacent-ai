@@ -1,7 +1,7 @@
 # Prepare a Meta video ad
 
 Open a commercially approved generated video and select **Launch ad**. Choose the ad account,
-Facebook Page, objective, audience, placements, budget, dates and copy. Review the exact video before
+Facebook Page, objective, audience, placements, budget, dates and copy. **Save draft** keeps the setup in this browser tab without making a Meta write. Review the exact video before
 selecting **Prepare paused ad**. The dedicated worker uploads the existing video, creates one
 campaign, one ad set and one ad, and checks that all three are paused. In **Videos → Advertisements**,
 open Meta Ads Manager to inspect the result or use **Check delivery** to see Meta's delivery and spend
@@ -36,17 +36,17 @@ Restricted territories, time-limited rights and Special Ad Categories require a 
    `python -m app.ads.worker` with the existing database, Meta credential configuration, and access
    to render storage. With Compose, run the worker under the `advertising` profile.
 5. Keep `META_ADS_DELIVERY_ENABLED=false` in the API and worker for the entire paused test.
-   `META_ADS_OBJECTIVES` defaults to `["AWARENESS"]`. Enable the other objective values one at a time
+   `META_ADS_OBJECTIVES` defaults to `["WEBSITE_TRAFFIC"]`. Enable the other objective values one at a time
    for controlled tests after the preceding path passes. Currency comes from the ad account, and the
    API accepts the lifetime budget as a whole number of minor currency units.
 
 ## Verify real paused creation
 
-Use a dedicated account and a new, approved exact render. Prepare a single Awareness ad with a
+Use a dedicated account and a new, approved exact render. Prepare a single Website Traffic ad with link clicks, a CTA, an HTTPS destination, and a
 future start, finite end and lifetime budget. Inspect the campaign objective, ad set optimization,
 audience, Reels placements, budget, dates, identity, thumbnail, video and ad copy in Ads Manager.
 Record all three delivery statuses and confirm spend is zero in Meta. Then repeat the paused check
-for Engagement with ThruPlay and Website Traffic with link clicks, a CTA and an HTTPS destination.
+for Awareness with reach and Engagement with ThruPlay.
 Each combination needs live verification. The option in the wizard is not evidence of acceptance
 by the selected Meta account and placement.
 
@@ -58,15 +58,14 @@ paused objects. The mocked tests exercise request and response handling without 
 ## Separately authorize live delivery
 
 A separate deployment flag enables **Review activation**. The review shows the saved video,
-identity, audience, placements, dates, copy and budget. An approval applies to that exact setup.
+identity, audience, placements, dates, copy and budget. An approval applies to that exact setup and expires after five minutes.
 Activation checks grants, paid rights and the paused Meta configuration, including the budget,
 selected targeting and that the campaign contains only the expected ad set and ad. The worker
 enables the campaign last. If a read returns a different configuration or Meta adds a targeting
 override, the worker stops. Verify the returned configuration shape on the paused test account
 before enabling this flag.
 
-Use **Pause ad** to pause the dedicated campaign. Resume requires a new authorization and a start
-time that is still in the future. If the activation outcome is uncertain, treat delivery as
+Use **Pause ad** to pause the selected ad. Adjacent also pauses its campaign when the campaign still contains only the original ad set and ad. Resume requires a new authorization within the original ad flight. If the activation outcome is uncertain, treat delivery as
 potentially active. Check Ads Manager immediately and pause the campaign as needed. An uncertain
 attempt requires manual review and stays ineligible for another activation in Adjacent. Pausing
 does not change the approved budget or create a replacement campaign.

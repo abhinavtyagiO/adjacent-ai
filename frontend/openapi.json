@@ -326,6 +326,10 @@
       },
       "AdView": {
         "properties": {
+          "activation_hash": {
+            "title": "Activation Hash",
+            "type": "string"
+          },
           "configuration": {
             "$ref": "#/components/schemas/AdConfiguration"
           },
@@ -373,7 +377,8 @@
           "remote",
           "error_code",
           "created_at",
-          "configuration_hash"
+          "configuration_hash",
+          "activation_hash"
         ],
         "title": "AdView",
         "type": "object"
@@ -2851,15 +2856,15 @@
       "DeliveryAuthorization": {
         "additionalProperties": false,
         "properties": {
+          "activation_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Activation Hash",
+            "type": "string"
+          },
           "approved": {
             "const": true,
             "title": "Approved",
             "type": "boolean"
-          },
-          "configuration_hash": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Configuration Hash",
-            "type": "string"
           },
           "request_id": {
             "format": "uuid",
@@ -2869,7 +2874,7 @@
         },
         "required": [
           "request_id",
-          "configuration_hash",
+          "activation_hash",
           "approved"
         ],
         "title": "DeliveryAuthorization",

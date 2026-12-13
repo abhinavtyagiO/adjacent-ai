@@ -166,6 +166,10 @@ class AdGraph(GraphFixture):
             return httpx.Response(200, json={"status": {"video_status": "ready"}})
         if path in self.objects:
             return httpx.Response(200, json=self.objects[path])
+        if path == "707/insights":
+            return httpx.Response(
+                200, json={"data": [{"spend": "0.00", "account_currency": "USD"}]}
+            )
         if path in {"704/adsets", "705/ads"}:
             return httpx.Response(
                 200, json={"data": [{"id": "705" if path == "704/adsets" else "707"}]}
@@ -194,6 +198,7 @@ def ads(factory, client, monkeypatch, tmp_path):
 
     client.app.dependency_overrides[provider] = workspace.graph.provider
     monkeypatch.setenv("META_ADS_ENABLED", "true")
+    monkeypatch.setenv("META_ADS_OBJECTIVES", '["AWARENESS"]')
     get_settings.cache_clear()
     account = workspace.link()
     body = {
@@ -248,7 +253,7 @@ def test_paused_graph_creation_survives_restart_and_is_brand_scoped(ads):
             "ads/" + result["id"] + "/activate",
             {
                 "request_id": str(uuid4()),
-                "configuration_hash": result["configuration_hash"],
+                "activation_hash": result["activation_hash"],
                 "approved": True,
             },
         ).status_code
@@ -302,15 +307,14 @@ def test_activation_requires_distinct_approval_and_never_retries(ads, monkeypatc
     endpoint = f"ads/{result['id']}/activate"
     authorization = {
         "request_id": str(uuid4()),
-        "configuration_hash": result["configuration_hash"],
+        "activation_hash": result["activation_hash"],
         "approved": True,
     }
     monkeypatch.setenv("META_ADS_DELIVERY_ENABLED", "true")
     get_settings.cache_clear()
     assert workspace.call(endpoint, {**authorization, "approved": False}).status_code == 422
     assert (
-        workspace.call(endpoint, {**authorization, "configuration_hash": "0" * 64}).status_code
-        == 409
+        workspace.call(endpoint, {**authorization, "activation_hash": "0" * 64}).status_code == 409
     )
     assert workspace.call(endpoint, authorization, brand=workspace.other).status_code == 404
     assert workspace.call(endpoint, authorization).status_code == 202
@@ -341,10 +345,91 @@ def test_meta_budget_drift_blocks_activation_before_any_write(ads, monkeypatch):
     workspace.graph.objects["705"]["lifetime_budget"] = "9000"
     authorization = {
         "request_id": str(uuid4()),
-        "configuration_hash": result["configuration_hash"],
+        "activation_hash": result["activation_hash"],
         "approved": True,
     }
     assert workspace.call(f"ads/{result['id']}/activate", authorization).status_code == 202
     assert worker(workspace).run_once()
     assert workspace.call("ads").json()[0]["error_code"] == "AD_DELIVERY_CHANGED"
+    assert len(workspace.graph.writes) == 6
+
+
+def test_paused_campaign_can_resume_with_a_new_authorization(ads, monkeypatch):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    result = workspace.call("ads").json()[0]
+    path = f"ads/{result['id']}"
+    monkeypatch.setenv("META_ADS_DELIVERY_ENABLED", "true")
+    get_settings.cache_clear()
+    monkeypatch.setattr("app.ads.routes.Marketing", lambda *_: worker(workspace).meta)
+    authorization = {
+        "request_id": str(uuid4()),
+        "activation_hash": result["activation_hash"],
+        "approved": True,
+    }
+    assert workspace.call(path + "/activate", authorization).status_code == 202
+    assert worker(workspace).run_once()
+    assert workspace.call(path + "/pause", {}).status_code == 200
+    assert workspace.graph.objects["707"]["configured_status"] == "PAUSED"
+    assert workspace.graph.objects["704"]["configured_status"] == "PAUSED"
+    assert workspace.call(path + "/activate", authorization).json()["status"] == "PAUSED"
+    assert not worker(workspace).run_once()
+    assert (
+        workspace.call(
+            path + "/activate",
+            {
+                **authorization,
+                "request_id": str(uuid4()),
+            },
+        ).status_code
+        == 202
+    )
+    assert worker(workspace).run_once()
+    assert workspace.call("ads").json()[0]["status"] == "ACTIVE"
+
+
+def test_expired_activation_does_not_write_to_meta(ads, monkeypatch):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    result = workspace.call("ads").json()[0]
+    monkeypatch.setenv("META_ADS_DELIVERY_ENABLED", "true")
+    get_settings.cache_clear()
+    assert (
+        workspace.call(
+            f"ads/{result['id']}/activate",
+            {
+                "request_id": str(uuid4()),
+                "activation_hash": result["activation_hash"],
+                "approved": True,
+            },
+        ).status_code
+        == 202
+    )
+    with workspace.factory.begin() as db:
+        row = db.scalar(select(Advertisement))
+        authorization = {
+            **row.approval["delivery"][0],
+            "approved_at": (now() - timedelta(minutes=6)).isoformat(),
+        }
+        row.approval = {**row.approval, "delivery": [authorization]}
+    assert worker(workspace).run_once()
+    assert workspace.call("ads").json()[0]["error_code"] == "AD_APPROVAL_EXPIRED"
+    assert len(workspace.graph.writes) == 6
+
+
+def test_status_reports_all_delivery_levels_and_meta_spend(ads, monkeypatch):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    result = workspace.call("ads").json()[0]
+    monkeypatch.setattr("app.ads.routes.Marketing", lambda *_: worker(workspace).meta)
+    status = workspace.call(f"ads/{result['id']}/delivery").json()
+    assert status["spend"] == "0.00"
+    assert status["currency"] == "USD"
+    assert {item["configured_status"] for item in status["levels"].values()} == {"PAUSED"}
     assert len(workspace.graph.writes) == 6

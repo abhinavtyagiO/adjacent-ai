@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.ads.configuration import AdConfiguration
+from app.ads.delivery import approval_hash, isolated_tree
 from app.ads.meta import Marketing
 from app.ads.models import Advertisement
 from app.api.routes import DB, authorize
@@ -47,6 +48,20 @@ class AdView(BaseModel):
     error_code: str | None
     created_at: datetime
     configuration_hash: str
+    activation_hash: str
+
+
+def view(row):
+    return AdView(
+        id=row.id,
+        status=row.status,
+        configuration=row.configuration,
+        remote=row.remote,
+        error_code=row.error_code,
+        created_at=row.created_at,
+        configuration_hash=row.configuration_hash,
+        activation_hash=approval_hash(row),
+    )
 
 
 def require_enabled():
@@ -92,7 +107,7 @@ def delivery_access(owner: Owner):
 def list_ads(owner: Owner, db: DB) -> list[AdView]:
     require_enabled()
     return [
-        AdView.model_validate(row)
+        view(row)
         for row in db.scalars(rows_for(owner).order_by(Advertisement.created_at.desc()).limit(100))
     ]
 
@@ -110,7 +125,7 @@ def prepare_ad(body: Preparation, owner: Owner, db: DB) -> AdView:
             raise DomainError(
                 "AD_REQUEST_CHANGED", "This approval belongs to another configuration.", 409
             )
-        return AdView.model_validate(saved)
+        return view(saved)
     if configuration.objective not in get_settings().meta_ads_objectives:
         raise DomainError(
             "AD_OBJECTIVE_UNAVAILABLE", "This objective is not enabled for verification.", 422
@@ -144,11 +159,11 @@ def prepare_ad(body: Preparation, owner: Owner, db: DB) -> AdView:
         db.rollback()
         saved = db.scalar(rows_for(owner).where(Advertisement.request_id == body.request_id))
         if saved and saved.configuration == payload:
-            return AdView.model_validate(saved)
+            return view(saved)
         raise DomainError(
             "AD_DUPLICATE", "This configuration already has a preparation record.", 409
         ) from None
-    return AdView.model_validate(row)
+    return view(row)
 
 
 def get_ad(owner, db, advertisement_id):
@@ -165,19 +180,32 @@ def delivery(advertisement_id: UUID, owner: Owner, db: DB):
     row, grant = get_ad(owner, db, advertisement_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         meta = Marketing(get_settings(), client)
-        info = meta.read(
-            row.remote["ad"], grant["token"], fields="configured_status,effective_status"
-        )
-        spend = meta.read(
-            f"{row.remote['ad']}/insights",
-            grant["token"],
-            fields="spend,account_currency",
-            date_preset="maximum",
-        ).get("data")
+        states = {}
+        for key in ("campaign", "adset", "ad"):
+            try:
+                data = meta.read(
+                    row.remote[key], grant["token"], fields="configured_status,effective_status"
+                )
+                states[key] = {
+                    name: safe_text(data.get(name), 40)
+                    for name in ("configured_status", "effective_status")
+                }
+            except DomainError:
+                states[key] = {"configured_status": "UNKNOWN", "effective_status": "UNKNOWN"}
+        try:
+            spend = meta.read(
+                f"{row.remote['ad']}/insights",
+                grant["token"],
+                fields="spend,account_currency",
+                date_preset="maximum",
+            ).get("data")
+        except DomainError:
+            spend = None
+
     report = spend[0] if isinstance(spend, list) and spend and isinstance(spend[0], dict) else {}
     return {
-        "configured_status": safe_text(info.get("configured_status"), 40),
-        "effective_status": safe_text(info.get("effective_status"), 40),
+        **states["ad"],
+        "levels": states,
         "spend": safe_text(report.get("spend"), 30) or None,
         "currency": safe_text(report.get("account_currency"), 3) or None,
     }
@@ -193,13 +221,20 @@ def pause_ad(advertisement_id: UUID, owner: Owner, db: DB):
     grant = grant_for(db, owner, configuration.connection_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         meta = Marketing(get_settings(), client)
-        meta.post(row.remote["campaign"], grant, {"status": "PAUSED"})
-        info = meta.read(row.remote["campaign"], grant["token"], fields="configured_status")
+        meta.post(row.remote["ad"], grant, {"status": "PAUSED"})
+        info = meta.read(row.remote["ad"], grant["token"], fields="configured_status")
+        # Only change the campaign gate when it still holds our isolated delivery tree.
+        isolated = isolated_tree(meta, grant, row.remote)
+        if isolated:
+            meta.post(row.remote["campaign"], grant, {"status": "PAUSED"})
     if info.get("configured_status") != "PAUSED":
         raise DomainError(
             "AD_PAUSE_UNCONFIRMED", "Check the current delivery state in Meta Ads Manager.", 502
         )
-    if row.status != "DELIVERY_REVIEW_REQUIRED":
+    if not isolated:
+        row.status, row.error_code = "DELIVERY_REVIEW_REQUIRED", "AD_DELIVERY_CHANGED"
+        row.next_at = None
+    elif row.status != "DELIVERY_REVIEW_REQUIRED":
         row.status, row.pending, row.next_at, row.error_code = "PAUSED", None, None, None
     db.commit()
     return {"status": "PAUSED"}
@@ -208,7 +243,7 @@ def pause_ad(advertisement_id: UUID, owner: Owner, db: DB):
 class DeliveryAuthorization(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    configuration_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    activation_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     approved: Literal[True]
 
 
@@ -222,11 +257,11 @@ def activate_ad(
     row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id).with_for_update())
     if row is None:
         raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
-    if row.configuration_hash != body.configuration_hash:
+    if approval_hash(row) != body.activation_hash:
         raise DomainError("AD_APPROVAL_CHANGED", "Review the current ad configuration.", 409)
     previous = row.approval.get("delivery", [])
     if any(a["request_id"] == str(body.request_id) for a in previous):
-        return AdView.model_validate(row)
+        return view(row)
     if row.status != "PAUSED" or row.pending:
         raise DomainError(
             "AD_DELIVERY_UNAVAILABLE", "Resolve the current delivery state first.", 409
@@ -234,7 +269,7 @@ def activate_ad(
     if not {"campaign", "adset", "ad", "creative", "video", "image"} <= row.remote.keys():
         raise DomainError("AD_DELIVERY_UNAVAILABLE", "Finish preparing the paused ad first.", 409)
     configuration = AdConfiguration.model_validate(row.configuration)
-    configuration.require_future_start()
+    configuration.require_delivery_window(resume=bool(row.approval.get("first_live_at")))
     grant_for(db, owner, configuration.connection_id)
     row.approval = {
         **row.approval,
@@ -242,7 +277,7 @@ def activate_ad(
             *previous,
             {
                 "request_id": str(body.request_id),
-                "configuration_hash": body.configuration_hash,
+                "activation_hash": body.activation_hash,
                 "session": owner.session,
                 "approved_at": now().isoformat(),
             },
@@ -250,4 +285,4 @@ def activate_ad(
     }
     row.status, row.next_at = "ACTIVATION_QUEUED", now()
     db.commit()
-    return AdView.model_validate(row)
+    return view(row)

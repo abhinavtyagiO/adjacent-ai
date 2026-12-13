@@ -1,8 +1,28 @@
 """Check the prepared Meta objects before the separately approved delivery write."""
 
-from datetime import datetime
+import hashlib
+import json
+from datetime import datetime, timedelta
 
 from app.errors import DomainError
+
+APPROVAL_TTL = timedelta(minutes=5)
+
+
+def approval_hash(row):
+    payload = {"configuration": row.configuration, "release": row.release, "remote": row.remote}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def isolated_tree(meta, grant, remote):
+    for parent, edge, expected in (
+        (remote["campaign"], "adsets", remote["adset"]),
+        (remote["adset"], "ads", remote["ad"]),
+    ):
+        children = meta.edge(f"{parent}/{edge}", grant, "id")
+        if [child.get("id") for child in children] != [expected]:
+            return False
+    return True
 
 
 def changed():
@@ -110,11 +130,6 @@ def verify_delivery(meta, grant, ad, remote):
     video = story["video_data"]
     if not ad.destination and video.get("call_to_action"):
         raise changed()
-    for parent, edge, expected in (
-        (remote["campaign"], "adsets", remote["adset"]),
-        (remote["adset"], "ads", remote["ad"]),
-    ):
-        children = meta.edge(f"{parent}/{edge}", grant, "id")
-        if [child.get("id") for child in children] != [expected]:
-            raise changed()
+    if not isolated_tree(meta, grant, remote):
+        raise changed()
     return adset.get("configured_status"), ad_record.get("configured_status")

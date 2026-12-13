@@ -70,7 +70,7 @@ it('requires a separate approval for activation', async () => {
     }
     if (url.endsWith('/delivery-access')) return Response.json({enabled: true});
     return Response.json([{id: 'ad', status: 'PAUSED', error_code: null, remote: {},
-      configuration_hash: 'a'.repeat(64), configuration: {
+      activation_hash: 'a'.repeat(64), configuration: {
         primary_text: 'Final text', ad_account_id: 'act_2', page_id: '3', currency: 'USD',
         budget_minor: 5012, objective: 'AWARENESS', render_id: 'render',
         countries: ['US'], age_min: 18, age_max: 65, placements: ['FACEBOOK_REELS'],
