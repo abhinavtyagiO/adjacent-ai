@@ -39,6 +39,7 @@ export default defineConfig({
         ADJACENT_LOCAL_PASSPHRASE: fixturePassphrase,
         ADJACENT_SESSION_SECRET: 'browser-fixture-session-secret-32-plus',
         ADJACENT_API_TOKEN: fixtureBackendToken,
+        SOCIAL_GATEWAY_SECRET: 'fixture-gateway-proof-key-at-least-32-characters',
         ADJACENT_API_URL: 'http://127.0.0.1:8016',
       },
     },

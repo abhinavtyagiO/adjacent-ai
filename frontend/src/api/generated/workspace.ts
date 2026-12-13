@@ -859,6 +859,91 @@ export interface PageRenderRecord {
   offset: number;
 }
 
+export interface SelectAccount {
+  attempt_id: string;
+  choice: string | null;
+}
+
+export interface Choice {
+  key: string;
+  username: string;
+}
+
+export interface AdAsset {
+  active: boolean;
+  currency: string;
+  id: string;
+  name: string;
+}
+
+export type AccountViewAdStatus = typeof AccountViewAdStatus[keyof typeof AccountViewAdStatus];
+
+
+export const AccountViewAdStatus = {
+  NOT_GRANTED: 'NOT_GRANTED',
+  NOT_SHARED: 'NOT_SHARED',
+  DISCOVERED: 'DISCOVERED',
+  UNAVAILABLE: 'UNAVAILABLE',
+} as const;
+
+export interface AccountCapabilities {
+  activate_ads?: false;
+  discover_ads: boolean;
+  profile: boolean;
+  publish?: false;
+  recent_posts: boolean;
+}
+
+export interface RecentPost {
+  caption: string;
+  id: string;
+  kind: string;
+  permalink: string;
+  timestamp: string;
+}
+
+export type AccountViewStatus = typeof AccountViewStatus[keyof typeof AccountViewStatus];
+
+
+export const AccountViewStatus = {
+  CONNECTED: 'CONNECTED',
+  RECONNECT_REQUIRED: 'RECONNECT_REQUIRED',
+} as const;
+
+export interface AccountView {
+  ad_accounts: AdAsset[];
+  ad_status: AccountViewAdStatus;
+  capabilities: AccountCapabilities;
+  expires_at: string | null;
+  id: string;
+  name: string;
+  posts: RecentPost[] | null;
+  scopes: string[] | null;
+  status: AccountViewStatus;
+  synced_at: string;
+  username: string;
+}
+
+export interface SocialState {
+  attempt_id: string | null;
+  choices: Choice[];
+  connections: AccountView[];
+  ready: boolean;
+}
+
+export interface FinishLogin {
+  /** @pattern ^[a-zA-Z0-9_-]{43}$ */
+  ticket: string;
+}
+
+export interface StartLogin {
+  reconnect_id?: string | null;
+}
+
+export interface LoginLink {
+  url: string;
+}
+
 export interface SourceRecord {
   content_hash: string;
   fetched_at: string;
@@ -4280,6 +4365,478 @@ export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnTy
 
 
 
+
+export const getSelectSocialAccountUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/bindings`
+}
+
+/**
+ * @summary Select Social Account
+ */
+export const selectSocialAccount = async (brandId: string,
+    selectAccount: SelectAccount, options?: Parameters<typeof gatewayFetch>[1]): Promise<SocialState> => {
+
+  return gatewayFetch<SocialState>(getSelectSocialAccountUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(selectAccount)
+  }
+);}
+
+
+
+
+
+export const getSelectSocialAccountMutationKey = () => ['selectSocialAccount'] as const;
+
+export const getSelectSocialAccountMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof selectSocialAccount>>, TError,SelectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof selectSocialAccount>>, TError,SelectSocialAccountMutationVariables, TContext> => {
+
+const mutationKey = getSelectSocialAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof selectSocialAccount>>, SelectSocialAccountMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  selectSocialAccount(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SelectSocialAccountMutationResult = NonNullable<Awaited<ReturnType<typeof selectSocialAccount>>>
+    export type SelectSocialAccountMutationBody = SelectAccount
+    export type SelectSocialAccountMutationError = HTTPValidationError
+    export type SelectSocialAccountMutationVariables = {brandId: string;data: SelectAccount}
+
+    /** @summary Select Social Account */
+export const useSelectSocialAccount = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof selectSocialAccount>>, TError,SelectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof selectSocialAccount>>,
+        TError,
+        SelectSocialAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSelectSocialAccountMutationOptions(options), queryClient);
+    }
+
+export const getSocialAccountsUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/connections`
+}
+
+/**
+ * @summary Social Accounts
+ */
+export const socialAccounts = async (brandId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<SocialState> => {
+
+  return gatewayFetch<SocialState>(getSocialAccountsUrl(brandId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSocialAccountsQueryKey = (brandId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/connections`
+    ] as const;
+    }
+
+
+export const getSocialAccountsQueryOptions = <TData = Awaited<ReturnType<typeof socialAccounts>>, TError = HTTPValidationError>(brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSocialAccountsQueryKey(brandId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof socialAccounts>>> = ({ signal }) => socialAccounts(brandId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SocialAccountsQueryResult = NonNullable<Awaited<ReturnType<typeof socialAccounts>>>
+export type SocialAccountsQueryError = HTTPValidationError
+
+
+/** @summary Social Accounts */
+export function useSocialAccounts<TData = Awaited<ReturnType<typeof socialAccounts>>, TError = HTTPValidationError>(
+ brandId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof socialAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof socialAccounts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Social Accounts */
+export function useSocialAccounts<TData = Awaited<ReturnType<typeof socialAccounts>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof socialAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof socialAccounts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Social Accounts */
+export function useSocialAccounts<TData = Awaited<ReturnType<typeof socialAccounts>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Social Accounts */
+export function useSocialAccounts<TData = Awaited<ReturnType<typeof socialAccounts>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof socialAccounts>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSocialAccountsQueryOptions(brandId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getFinishSocialLoginUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/connections/finish`
+}
+
+/**
+ * @summary Finish Social Login
+ */
+export const finishSocialLogin = async (brandId: string,
+    finishLogin: FinishLogin, options?: Parameters<typeof gatewayFetch>[1]): Promise<SocialState> => {
+
+  return gatewayFetch<SocialState>(getFinishSocialLoginUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(finishLogin)
+  }
+);}
+
+
+
+
+
+export const getFinishSocialLoginMutationKey = () => ['finishSocialLogin'] as const;
+
+export const getFinishSocialLoginMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishSocialLogin>>, TError,FinishSocialLoginMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof finishSocialLogin>>, TError,FinishSocialLoginMutationVariables, TContext> => {
+
+const mutationKey = getFinishSocialLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finishSocialLogin>>, FinishSocialLoginMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  finishSocialLogin(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinishSocialLoginMutationResult = NonNullable<Awaited<ReturnType<typeof finishSocialLogin>>>
+    export type FinishSocialLoginMutationBody = FinishLogin
+    export type FinishSocialLoginMutationError = HTTPValidationError
+    export type FinishSocialLoginMutationVariables = {brandId: string;data: FinishLogin}
+
+    /** @summary Finish Social Login */
+export const useFinishSocialLogin = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishSocialLogin>>, TError,FinishSocialLoginMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finishSocialLogin>>,
+        TError,
+        FinishSocialLoginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinishSocialLoginMutationOptions(options), queryClient);
+    }
+
+export const getStartSocialLoginUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/connections/start`
+}
+
+/**
+ * @summary Start Social Login
+ */
+export const startSocialLogin = async (brandId: string,
+    startLogin: StartLogin, options?: Parameters<typeof gatewayFetch>[1]): Promise<LoginLink> => {
+
+  return gatewayFetch<LoginLink>(getStartSocialLoginUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(startLogin)
+  }
+);}
+
+
+
+
+
+export const getStartSocialLoginMutationKey = () => ['startSocialLogin'] as const;
+
+export const getStartSocialLoginMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startSocialLogin>>, TError,StartSocialLoginMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startSocialLogin>>, TError,StartSocialLoginMutationVariables, TContext> => {
+
+const mutationKey = getStartSocialLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startSocialLogin>>, StartSocialLoginMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  startSocialLogin(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartSocialLoginMutationResult = NonNullable<Awaited<ReturnType<typeof startSocialLogin>>>
+    export type StartSocialLoginMutationBody = StartLogin
+    export type StartSocialLoginMutationError = HTTPValidationError
+    export type StartSocialLoginMutationVariables = {brandId: string;data: StartLogin}
+
+    /** @summary Start Social Login */
+export const useStartSocialLogin = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startSocialLogin>>, TError,StartSocialLoginMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startSocialLogin>>,
+        TError,
+        StartSocialLoginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartSocialLoginMutationOptions(options), queryClient);
+    }
+
+export const getDisconnectSocialAccountUrl = (brandId: string,
+    connectionId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/connections/${connectionId}/disconnect`
+}
+
+/**
+ * Erase just this local binding. Other brands may share the provider integration.
+ * @summary Disconnect Social Account
+ */
+export const disconnectSocialAccount = async (brandId: string,
+    connectionId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<SocialState> => {
+
+  return gatewayFetch<SocialState>(getDisconnectSocialAccountUrl(brandId,connectionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectSocialAccountMutationKey = () => ['disconnectSocialAccount'] as const;
+
+export const getDisconnectSocialAccountMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectSocialAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectSocialAccount>>, DisconnectSocialAccountMutationVariables> = (props) => {
+          const {brandId,connectionId} = props ?? {};
+
+          return  disconnectSocialAccount(brandId,connectionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectSocialAccountMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectSocialAccount>>>
+
+    export type DisconnectSocialAccountMutationError = HTTPValidationError
+    export type DisconnectSocialAccountMutationVariables = {brandId: string;connectionId: string}
+
+    /**
+ * Erase just this local binding. Other brands may share the provider integration.
+ * @summary Disconnect Social Account
+ */
+export const useDisconnectSocialAccount = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectSocialAccount>>, TError,DisconnectSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectSocialAccount>>,
+        TError,
+        DisconnectSocialAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectSocialAccountMutationOptions(options), queryClient);
+    }
+
+export const getRefreshSocialAccountUrl = (brandId: string,
+    connectionId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/connections/${connectionId}/refresh`
+}
+
+/**
+ * @summary Refresh Social Account
+ */
+export const refreshSocialAccount = async (brandId: string,
+    connectionId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<SocialState> => {
+
+  return gatewayFetch<SocialState>(getRefreshSocialAccountUrl(brandId,connectionId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRefreshSocialAccountMutationKey = () => ['refreshSocialAccount'] as const;
+
+export const getRefreshSocialAccountMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshSocialAccount>>, TError,RefreshSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof refreshSocialAccount>>, TError,RefreshSocialAccountMutationVariables, TContext> => {
+
+const mutationKey = getRefreshSocialAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof refreshSocialAccount>>, RefreshSocialAccountMutationVariables> = (props) => {
+          const {brandId,connectionId} = props ?? {};
+
+          return  refreshSocialAccount(brandId,connectionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RefreshSocialAccountMutationResult = NonNullable<Awaited<ReturnType<typeof refreshSocialAccount>>>
+
+    export type RefreshSocialAccountMutationError = HTTPValidationError
+    export type RefreshSocialAccountMutationVariables = {brandId: string;connectionId: string}
+
+    /** @summary Refresh Social Account */
+export const useRefreshSocialAccount = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshSocialAccount>>, TError,RefreshSocialAccountMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof refreshSocialAccount>>,
+        TError,
+        RefreshSocialAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRefreshSocialAccountMutationOptions(options), queryClient);
+    }
 
 export const getListSourcesUrl = (brandId: string,) => {
 

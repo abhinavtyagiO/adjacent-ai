@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import Settings, get_settings
 from app.crawling.website import WebsiteSource
@@ -440,8 +440,11 @@ async def serve():
     logging.getLogger("httpx").setLevel(logging.WARNING)
     factory = session_factory(settings.database_url)
     worker = ExtractionWorker(factory, settings, WebsiteSource(settings), build_provider(settings))
+    next_cleanup = 0.0
+
     from app.creative.engine.worker import RunWorker
     from app.creative.worker import CreativeWorker
+    from app.social.models import LoginAttempt
 
     creative = CreativeWorker(factory, settings, build_provider(settings))
     creative_runs = RunWorker(factory, settings, build_provider(settings))
@@ -462,6 +465,15 @@ async def serve():
             except Exception as error:
                 logger.error("worker_poll_failed type=%s", type(error).__name__)
                 worked = False
+            if settings.social_brand_ids and not stop.is_set() and loop.time() >= next_cleanup:
+                next_cleanup = loop.time() + 60
+                try:
+                    with factory.begin() as session:
+                        session.execute(
+                            delete(LoginAttempt).where(LoginAttempt.expires_at <= now())
+                        )
+                except Exception as error:
+                    logger.error("social_cleanup_failed type=%s", type(error).__name__)
             if not worked:
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=settings.worker_poll_seconds)

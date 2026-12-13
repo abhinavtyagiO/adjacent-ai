@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     creative_evaluator_timeout_seconds: float = Field(60, gt=0)
     # Shared creative engine. Confirmation queues recommendations unless disabled.
     creative_workspace_id: UUID | None = None
+    social_workspace_id: UUID | None = None
+    social_brand_ids: list[UUID] = Field(default_factory=list)
+    social_gateway_secret: SecretStr = SecretStr("")
+    social_encryption_key: SecretStr = SecretStr("")
+    social_workspace_origin: str = "http://127.0.0.1:3000"
+    meta_app_id: str = ""
+    meta_login_config_id: str = ""
+    meta_app_secret: SecretStr = SecretStr("")
+    meta_redirect_uri: str = ""
+    meta_graph_version: str = Field("v27.0", pattern=r"^v[0-9]{1,3}\.[0-9]+$")
     creative_recommendations_enabled: bool = True
     creative_recommendations_auto_render: bool = True
     creative_recommendations_account_id: UUID | None = None

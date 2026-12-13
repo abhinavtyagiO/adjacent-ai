@@ -32,6 +32,8 @@ guide](docs/media-understanding.md) covers timed frame evidence and searchable m
 The [shared media library guide](docs/shared-media-library.md) covers operator imports,
 local and S3 storage, analysis budgets, and internal search.
 
+[Connect Instagram in Settings](docs/instagram-accounts.md) to view a professional account and recent posts. Linking is optional.
+
 ## Quick start with Docker Compose
 
 Requires Docker with Compose v2.24+ (for the optional private environment file).
