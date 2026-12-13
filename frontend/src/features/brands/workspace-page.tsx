@@ -10,6 +10,7 @@ import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback'
 import {PageHead} from '@/components/shared/page-head';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {ScheduledReels} from '@/features/social/reels';
 import {ConnectedAccounts} from '@/features/social/connected-accounts';
 import {SignOut} from '@/features/auth/sign-out';
 import {useWorkspaceBrands} from '@/hooks/use-workspace-brands';
@@ -111,6 +112,7 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   const [status, setStatus] = useState<RenderRecord['status']>();
   const limit = 12;
   const videos = section === 'videos';
+  const [scheduledView, setScheduledView] = useState(false);
   function pagination(more: boolean) {
     if (!offset && !more) return null;
     return <nav aria-label="Result pages" className="pagination">
@@ -130,13 +132,19 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
         {videos ? 'Video recommendations' : 'New campaign'}
       </Link></Button>} />
     <div className="page-content workflow-stack">
-      {videos && <div className="workflow-actions" aria-label="Filter videos">
+      {videos && <div className="workflow-actions" aria-label="Video workspace views">
+        <Button variant={!scheduledView ? 'default' : 'outline'} aria-pressed={!scheduledView}
+          onClick={() => setScheduledView(false)}>My videos</Button>
+        <Button variant={scheduledView ? 'default' : 'outline'} aria-pressed={scheduledView}
+          onClick={() => setScheduledView(true)}>Scheduled</Button>
+      </div>}
+      {videos && !scheduledView && <div className="workflow-actions" aria-label="Filter videos">
         {([[undefined, 'All videos'], ['SUCCEEDED', 'Ready'], ['RUNNING', 'Rendering'], ['PENDING', 'Queued'], ['FAILED', 'Failed']] as const)
           .map(([value, name]) => <button type="button" className="workflow-chip" key={name}
             aria-pressed={status === value} onClick={() => {setStatus(value); setOffset(0);}}>{name}</button>)}
       </div>}
       {videos
-        ? <RenderRecords brandId={brand.id} limit={limit} offset={offset} status={status} onMore={pagination} />
+        ? scheduledView ? <ScheduledReels brandId={brand.id} /> : <RenderRecords brandId={brand.id} limit={limit} offset={offset} status={status} onMore={pagination} />
         : <CampaignRecords brandId={brand.id} limit={limit} offset={offset} onMore={pagination} />}
     </div>
   </>;

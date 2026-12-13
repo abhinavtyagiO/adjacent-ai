@@ -54,7 +54,7 @@ class Workspace:
         path = f"/v1/brands/{brand or self.brand}/social/{action}"
         stamp = stamp or int(time.time())
         hashed = digest(session)
-        msg = f"{method}\n{path}\n{stamp}\n{hashed}"
+        msg = f"{method}\n{urlsplit(path).path}\n{stamp}\n{hashed}"
         signature = hmac.new(GATEWAY_KEY.encode(), msg.encode(), "sha256").hexdigest()
         resp = self.client.request(
             method,

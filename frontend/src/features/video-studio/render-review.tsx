@@ -14,6 +14,7 @@ import {PageHead} from '@/components/shared/page-head';
 import {JobBadge, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {renderStatus, workspaceHref} from '@/features/brands/labels';
+import {ReelActions} from '@/features/social/reels';
 import {dateLabel, isActive, pollJob, prettyStatus} from '@/lib/workflow';
 
 export function RenderPlayback({output, children}: {output?: RenderOutput | null; children?: ReactNode}) {
@@ -81,6 +82,7 @@ export function RenderReview({brand, jobId}: {brand: BrandRecord; jobId: string}
             <p>{isActive(job.status) ? 'The finished video will appear here.' : 'No completed video is available for this job.'}</p>
           </RenderPlayback>
           <div className="workflow-stack">
+            {output && <ReelActions brandId={brand.id} renderId={jobId} playUrl={output.play_url} />}
             <Panel>
               <JobBadge status={job.status} />
               <h3>{media && output?.metadata.validated ? 'Technical validation passed'

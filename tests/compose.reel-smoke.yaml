@@ -1,0 +1,9 @@
+services:
+  render-worker:
+    volumes:
+      - ./tests/reel_smoke_fixture.py:/srv/app/reel_smoke_fixture.py:ro
+  reel-smoke-s3:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile.reel-s3-smoke
+    networks: [media-render]
