@@ -18,7 +18,7 @@ import {PageHead} from '@/components/shared/page-head';
 import {Field, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {renderStatus, workspaceHref} from '@/features/brands/labels';
-import {LaunchAd} from '@/features/social/ads';
+import {CreateAd} from '@/features/social/ads';
 import {ReelActions} from '@/features/social/reels';
 import {dateLabel, isActive} from '@/lib/workflow';
 import {canTryAnotherDirection, initialPlan, planChanges, planKey, runMessage, runPoll} from './engine-state';
@@ -227,7 +227,7 @@ function PlanReview({brand, run, plan, render, renderActive, reload, select, ret
           </div>
           {render?.playback && <div className="workflow-actions" key={render.id}>
             <ReelActions brandId={brand.id} renderId={render.id} playUrl={render.playback.play_url} />
-            <LaunchAd brandId={brand.id} renderId={render.id} playUrl={render.playback.play_url} />
+            <CreateAd brandId={brand.id} renderId={render.id} playUrl={render.playback.play_url} posterUrl={render.playback.preview_url} />
           </div>}
           {render?.playback && plan.recommendation_status && <div className="workflow-stack">
             {plan.recommendation_status === 'DISCARDED' && <p role="status">Recommendation discarded.</p>}

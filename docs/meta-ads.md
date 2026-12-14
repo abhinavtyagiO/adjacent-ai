@@ -1,10 +1,10 @@
 # Prepare a Meta video ad
 
-Open a commercially approved generated video and select **Launch ad**. Choose the ad account,
+Open a commercially approved generated video and select **Create ad**. Choose the ad account,
 Facebook Page, objective, audience, placements, budget, dates and copy. **Save draft** keeps the setup in this browser tab without making a Meta write. Review the exact video before
 selecting **Prepare paused ad**. The dedicated worker uploads the existing video, creates one
 campaign, one ad set and one ad, and checks that all three are paused. In **Videos → Advertisements**,
-open Meta Ads Manager to inspect the result or use **Check delivery** to see Meta's delivery and spend
+open Meta Ads Manager to inspect the result or use **Refresh delivery and spend** to see Meta's delivery and spend
 data. Meta may return no insights for a new or paused ad.
 
 A paid release requires a written source license covering Meta advertising. Add the `meta_ads`
