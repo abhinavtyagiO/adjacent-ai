@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 WAIT = timedelta(seconds=30)
 LEASE = timedelta(minutes=10)
 STAGES = ("video", "image", "campaign", "adset", "creative", "ad")
-PAUSED_STAGES = {"campaign", "adset", "ad"}
 
 
 def stage_file(release, path, settings):
@@ -160,20 +159,21 @@ class AdWorker:
             self.advance(job)
         return True
 
-    def activation_grant(self, db, row, ad):
+    def activation_grant(self, db, row, ad, *, verify_assets=True):
         if not self.settings.meta_ads_delivery_enabled:
             raise DomainError("AD_DELIVERY_DISABLED", "Live ad delivery is disabled.", 403)
         authorization = row.approval["delivery"][-1]
         if authorization["activation_hash"] != approval_hash(row):
             raise DomainError("AD_APPROVAL_CHANGED", "Review the current ad configuration.", 409)
+        owner = Access(row.workspace_id, row.brand_id, authorization["session"])
+        grant = grant_for(db, owner, ad.connection_id)
+        if verify_assets:
+            self.meta.verify_assets(grant, ad)
+        if resolve_release(db, row.brand_id, ad.render_id, lock=True, paid=True)[0] != row.release:
+            raise DomainError("AD_VIDEO_CHANGED", "The approved video changed.", 409)
         if now() > datetime.fromisoformat(authorization["approved_at"]) + APPROVAL_TTL:
             raise DomainError("AD_APPROVAL_EXPIRED", "Review and authorize delivery again.", 409)
         ad.require_delivery_window(resume=bool(row.approval.get("first_live_at")))
-        owner = Access(row.workspace_id, row.brand_id, authorization["session"])
-        grant = grant_for(db, owner, ad.connection_id)
-        self.meta.verify_assets(grant, ad)
-        if resolve_release(db, row.brand_id, ad.render_id, lock=True, paid=True)[0] != row.release:
-            raise DomainError("AD_VIDEO_CHANGED", "The approved video changed.", 409)
         return grant
 
     def activate(self, job):
@@ -205,6 +205,7 @@ class AdWorker:
                         "AD_DELIVERY_CHANGED", "Verify the paused objects in Meta.", 409
                     )
                 # The campaign is the delivery gate. This is the only call that can begin delivery.
+                grant = self.activation_grant(db, row, ad, verify_assets=False)
                 self.meta.post(row.remote["campaign"], grant, {"status": "ACTIVE"})
                 info = self.meta.read(
                     row.remote["campaign"], grant["token"], fields="configured_status"
@@ -250,14 +251,10 @@ class AdWorker:
                 remote = dict(row.remote)
                 stage = next((s for s in STAGES if s not in remote), None)
                 if stage is None:
-                    for key in PAUSED_STAGES:
-                        info = self.meta.read(
-                            remote[key], grant["token"], fields="configured_status"
+                    if verify_delivery(self.meta, grant, ad, remote) != ("PAUSED", "PAUSED"):
+                        raise DomainError(
+                            "AD_NOT_PAUSED", "Verify delivery state in Meta Ads Manager.", 409
                         )
-                        if info.get("configured_status") != "PAUSED":
-                            raise DomainError(
-                                "AD_NOT_PAUSED", "Verify delivery state in Meta Ads Manager.", 409
-                            )
                     row.status, row.error_code, row.next_at = "PAUSED", None, None
                     return
                 if stage == "image":

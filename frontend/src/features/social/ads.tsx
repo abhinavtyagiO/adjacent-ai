@@ -4,7 +4,7 @@ import {useEffect, useState, type FormEvent} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Dialog} from 'radix-ui';
 import {Film} from 'lucide-react';
-import {gatewayFetch, privateMediaUrl} from '@/api/client';
+import {gatewayFetch, privateMediaUrl, WorkspaceApiError} from '@/api/client';
 import {socialAccounts} from '@/api/generated/workspace';
 import {Button} from '@/components/ui/button';
 import {BudgetSummary, ReelsPreview, ReviewDetails, currencyDigits, formatMoney} from '@/features/social/ad-preview';
@@ -76,7 +76,20 @@ export function CreateAd({brandId, renderId, playUrl, posterUrl}: {brandId: stri
     queryFn: ({signal}) => gatewayFetch<Eligibility>(`${prefix(brandId)}/eligibility/${renderId}`, {signal}),
   });
   const [open, setOpen] = useState(false);
-  if (!eligibility.data?.ready) return null;
+  if (!eligibility.data?.ready) {
+    const error = eligibility.error;
+    const reason = error instanceof WorkspaceApiError && error.code === 'ADS_DISABLED'
+      ? 'Ad creation is disabled for this workspace. Contact your workspace operator to enable it.'
+      : error instanceof WorkspaceApiError && error.code === 'REEL_INELIGIBLE'
+        ? `${error.message} Choose an approved render with paid Meta advertising rights for every source.`
+        : error ? 'Could not check ad eligibility.' : 'Checking whether this video can be used in ads…';
+    return <div className="grid gap-2">
+      <Button type="button" variant="outline" disabled>Create ad</Button>
+      <p className="text-sm text-muted-foreground" role="status">{reason}</p>
+      {error && !(error instanceof WorkspaceApiError && ['ADS_DISABLED', 'REEL_INELIGIBLE'].includes(error.code ?? '')) &&
+        <Button type="button" variant="ghost" onClick={() => void eligibility.refetch()}>Retry eligibility check</Button>}
+    </div>;
+  }
   return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Trigger asChild><Button type="button" variant="outline">Create ad</Button></Dialog.Trigger>
     {open && <AdWizard brandId={brandId} renderId={renderId} playUrl={playUrl} posterUrl={posterUrl} objectivesEnabled={eligibility.data.objectives}
@@ -369,15 +382,13 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
     setBusy(true);
     setError('');
     try {
-      if (pause) {
-        await gatewayFetch(`${path}/pause`, {method: 'POST'});
-        void query.invalidateQueries({queryKey: ['metaAds', brandId]});
-      }
+      if (pause) await gatewayFetch(`${path}/pause`, {method: 'POST'});
       setDelivery(await gatewayFetch<Delivery>(`${path}/delivery`));
     } catch (failure) {
       setDelivery(undefined);
       setError(failure instanceof Error ? failure.message : 'Meta delivery state is unavailable.');
     } finally {
+      if (pause) void query.invalidateQueries({queryKey: ['metaAds', brandId]});
       setBusy(false);
     }
   }
@@ -415,7 +426,13 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
       <p>{knownSpend ? formatMoney(spend, configuration.currency) : 'Spend unavailable'} / {formatMoney(budget, configuration.currency)} {configuration.currency}</p>
       {knownSpend && budget > 0 && <progress className="mt-2 w-full accent-primary" aria-label="Lifetime budget used" value={Math.min(spend, budget)} max={budget} />}
     </div>
-    {ad.status === 'DELIVERY_REVIEW_REQUIRED' && <p role="alert">Activation is unconfirmed. Check Meta Ads Manager for delivery and spend. Pause the campaign if needed.</p>}
+    {ad.status === 'DELIVERY_REVIEW_REQUIRED' && <p role="alert">{
+      ad.error_code === 'AD_PAUSE_UNCONFIRMED'
+        ? 'Meta did not confirm both pauses. Refresh delivery, retry Pause ad, or check both switches and spend in Meta Ads Manager.'
+        : ad.error_code === 'AD_CAMPAIGN_NOT_ISOLATED'
+          ? 'The ad is paused. Adjacent left the shared campaign unchanged. Check its delivery in Meta Ads Manager.'
+          : 'Delivery requires review. Check both switches and spend in Meta Ads Manager. Pause the ad if needed.'
+    }</p>}
     {ad.error_code && <p role="status">Check the saved setup and Meta Ads Manager ({ad.error_code}).</p>}
     {delivery && <p className="text-sm text-muted-foreground">
       Campaign {delivery.levels.campaign.configured_status || 'unknown'} · Ad set {delivery.levels.adset.configured_status || 'unknown'}
@@ -431,7 +448,7 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
     </div>
     {review && <section className="grid gap-3 rounded-lg border p-4" aria-label="Authorize ad delivery">
       <h4 className="font-semibold">Authorize ad delivery</h4>
-      <p className="text-sm text-muted-foreground">Meta can begin paid delivery after activation. Review the saved ad and its spending limit below.</p>
+      <p className="text-sm text-muted-foreground">Meta can begin paid delivery after activation. Your lifetime budget is {formatMoney(budget, configuration.currency)} {configuration.currency}.</p>
       <ReelsPreview playUrl={`${mediaBase}/video`} posterUrl={`${mediaBase}/preview`} identity={identity}
         primaryText={configuration.primary_text} headline={configuration.headline}
         cta={configuration.cta ? ctaLabels[configuration.cta] : undefined} />
@@ -440,6 +457,7 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
         ['Advertising account', account ? `${account.name} (${account.id})` : configuration.ad_account_id],
         ['Facebook Page', page ? `${page.name} (${page.id})` : configuration.page_id],
         ['Instagram identity', instagram ?? '—'],
+        ['Ad account timezone', account?.timezone ?? 'Unavailable'],
         ['Objective', objectives[configuration.objective]],
         ['Audience', `${configuration.countries.join(', ')} · Ages ${configuration.age_min}–${configuration.age_max}`],
         ['Placements', configuration.placements.map(placementLabel).join(', ')],
@@ -448,7 +466,7 @@ function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
         ...(configuration.destination ? [['Headline', configuration.headline], ['CTA', ctaLabels[configuration.cta ?? '']], ['Website URL', configuration.destination]] as [string, string][] : []),
         ['Meta Special Ad Categories', 'None'],
       ]} />
-      <label><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> I authorize Meta to deliver this exact ad within its listed lifetime budget and dates.</label>
+      <label><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> I authorize Meta to deliver this exact ad within the listed dates and the {formatMoney(budget, configuration.currency)} {configuration.currency} lifetime budget.</label>
       <div className="workflow-actions">
         <Button type="button" variant="outline" disabled={busy} onClick={() => setReviewedHash(undefined)}>Cancel</Button>
         <Button type="button" disabled={busy || !approved} onClick={() => void activate()}>Authorize activation</Button>

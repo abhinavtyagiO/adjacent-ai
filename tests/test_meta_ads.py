@@ -14,6 +14,7 @@ from app.ads.meta import Marketing
 from app.ads.models import Advertisement
 from app.ads.worker import AdWorker
 from app.config import get_settings
+from app.errors import DomainError
 from app.models import now
 from app.social.reels import PUBLISH_SCOPE
 from tests.social_fixture import TEST_TOKEN, GraphFixture
@@ -433,3 +434,130 @@ def test_status_reports_all_delivery_levels_and_meta_spend(ads, monkeypatch):
     assert status["currency"] == "USD"
     assert {item["configured_status"] for item in status["levels"].values()} == {"PAUSED"}
     assert len(workspace.graph.writes) == 6
+
+
+@pytest.mark.parametrize("failed_readback", [None, "704", "707"])
+def test_pause_and_status_remain_available_with_flags_disabled(ads, monkeypatch, failed_readback):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    path = f"ads/{workspace.call('ads').json()[0]['id']}"
+    monkeypatch.setenv("META_ADS_ENABLED", "false")
+    monkeypatch.setenv("META_ADS_DELIVERY_ENABLED", "false")
+    get_settings.cache_clear()
+    meta = worker(workspace).meta
+    read = meta.read
+
+    def unavailable_readback(object_id, *args, **kwargs):
+        if object_id == failed_readback:
+            raise DomainError("META_AD_UNAVAILABLE", "Readback unavailable.", 502)
+        return read(object_id, *args, **kwargs)
+
+    monkeypatch.setattr(meta, "read", unavailable_readback)
+    monkeypatch.setattr("app.ads.routes.Marketing", lambda *_: meta)
+    assert workspace.call("ads", body).status_code == 503
+    assert workspace.call("ads/delivery-access").json() == {"enabled": False}
+    assert workspace.call(path + "/pause", {}).status_code == 200
+    assert workspace.graph.writes[-2:] == ["707", "704"]
+    result = workspace.call("ads").json()[0]
+    observation = workspace.call(path + "/delivery").json()["pause"]
+    assert observation["ad"] == ("UNKNOWN" if failed_readback == "707" else "PAUSED")
+    assert observation["campaign"] == ("UNKNOWN" if failed_readback == "704" else "PAUSED")
+    assert result["error_code"] == ("AD_PAUSE_UNCONFIRMED" if failed_readback else None)
+    assert workspace.call(path + "/pause", {}, brand=workspace.other).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("lifetime_budget", "9000"),
+        ("targeting", {"publisher_platforms": ["facebook"]}),
+        ("end_time", "2099-01-01T00:00:00Z"),
+    ],
+)
+def test_paused_acceptance_rejects_provider_configuration_drift(ads, field, value):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(6):
+        assert worker(workspace).run_once()
+    workspace.graph.objects["705"][field] = value
+    assert worker(workspace).run_once()
+    result = workspace.call("ads").json()[0]
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["error_code"] == "AD_DELIVERY_CHANGED"
+
+
+@pytest.mark.parametrize("guard", ["expiry", "window", "rights"])
+def test_campaign_activation_rechecks_guard_after_child_writes(ads, monkeypatch, guard):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    result = workspace.call("ads").json()[0]
+    monkeypatch.setenv("META_ADS_DELIVERY_ENABLED", "true")
+    get_settings.cache_clear()
+    assert (
+        workspace.call(
+            f"ads/{result['id']}/activate",
+            {
+                "request_id": str(uuid4()),
+                "activation_hash": result["activation_hash"],
+                "approved": True,
+            },
+        ).status_code
+        == 202
+    )
+    from app.ads import worker as module
+
+    if guard == "rights":
+        resolve = module.resolve_release
+
+        def revoke_after_children(*args, **kwargs):
+            if len(workspace.graph.writes) > 6:
+                raise DomainError("REEL_INELIGIBLE", "Rights were revoked.", 422)
+            return resolve(*args, **kwargs)
+
+        monkeypatch.setattr(module, "resolve_release", revoke_after_children)
+    elif guard == "window":
+        check = AdConfiguration.require_delivery_window
+
+        def close_after_children(ad, **kwargs):
+            if len(workspace.graph.writes) > 6:
+                raise DomainError("AD_FLIGHT_ENDED", "The approved ad flight has ended.", 422)
+            return check(ad, **kwargs)
+
+        monkeypatch.setattr(AdConfiguration, "require_delivery_window", close_after_children)
+    else:
+        monkeypatch.setattr(
+            module,
+            "now",
+            lambda: (
+                now() + (timedelta(minutes=6) if len(workspace.graph.writes) > 6 else timedelta())
+            ),
+        )
+    assert worker(workspace).run_once()
+    assert workspace.graph.writes[-2:] == ["705", "707"]
+    assert workspace.graph.objects["704"]["configured_status"] == "PAUSED"
+    assert workspace.call("ads").json()[0]["status"] == "DELIVERY_REVIEW_REQUIRED"
+
+
+def test_emergency_pause_leaves_a_shared_campaign_untouched(ads, monkeypatch):
+    workspace, body = ads
+    assert workspace.call("ads", body).status_code == 202
+    for _ in range(7):
+        assert worker(workspace).run_once()
+    path = f"ads/{workspace.call('ads').json()[0]['id']}"
+    meta = worker(workspace).meta
+    edge = meta.edge
+
+    def extra_ad_set(url, *args, **kwargs):
+        return [{"id": "705"}, {"id": "900"}] if url == "704/adsets" else edge(url, *args, **kwargs)
+
+    monkeypatch.setattr(meta, "edge", extra_ad_set)
+    monkeypatch.setattr("app.ads.routes.Marketing", lambda *_: meta)
+    workspace.graph.objects["704"]["configured_status"] = "ACTIVE"
+    workspace.graph.objects["707"]["configured_status"] = "ACTIVE"
+    assert workspace.call(path + "/pause", {}).status_code == 200
+    assert workspace.graph.writes[6:] == ["707"]
+    assert workspace.call("ads").json()[0]["error_code"] == "AD_CAMPAIGN_NOT_ISOLATED"

@@ -3,7 +3,7 @@
 Open a commercially approved generated video and select **Create ad**. Choose the ad account,
 Facebook Page, objective, audience, placements, budget, dates and copy. **Save draft** keeps the setup in this browser tab without making a Meta write. Review the exact video before
 selecting **Prepare paused ad**. The dedicated worker uploads the existing video, creates one
-campaign, one ad set and one ad, and checks that all three are paused. In **Videos → Advertisements**,
+campaign, one ad set and one ad. It compares the saved configuration with Meta and checks that all three are paused. In **Videos → Advertisements**,
 open Meta Ads Manager to inspect the result or use **Refresh delivery and spend** to see Meta's delivery and spend
 data. Meta may return no insights for a new or paused ad.
 
@@ -47,7 +47,7 @@ future start, finite end and lifetime budget. Inspect the campaign objective, ad
 audience, Reels placements, budget, dates, identity, thumbnail, video and ad copy in Ads Manager.
 Record all three delivery statuses and confirm spend is zero in Meta. Then repeat the paused check
 for Awareness with reach and Engagement with ThruPlay.
-Each combination needs live verification. The option in the wizard is not evidence of acceptance
+Before accepting a paused ad, Adjacent verifies the account currency, lifetime budget, targeting and placements, dates, creative and identities, and that no other ad sets or ads share the campaign. Each combination needs live verification. The option in the wizard is not evidence of acceptance
 by the selected Meta account and placement.
 
 An unanswered creation request moves the ad to **Review required**. Search Ads Manager for the
@@ -61,11 +61,16 @@ A separate deployment flag enables **Review activation**. The review shows the s
 identity, audience, placements, dates, copy and budget. An approval applies to that exact setup and expires after five minutes.
 Activation checks grants, paid rights and the paused Meta configuration, including the budget,
 selected targeting and that the campaign contains only the expected ad set and ad. The worker
-enables the campaign last. If a read returns a different configuration or Meta adds a targeting
+rechecks the approval expiry, flight window and paid rights immediately before enabling the campaign last. If a read returns a different configuration or Meta adds a targeting
 override, the worker stops. Verify the returned configuration shape on the paused test account
 before enabling this flag.
 
-Use **Pause ad** to pause the selected ad. Adjacent also pauses its campaign when the campaign still contains only the original ad set and ad. Resume requires a new authorization within the original ad flight. If the activation outcome is uncertain, treat delivery as
+Use **Pause ad** to pause the selected ad. Adjacent also pauses its campaign when the campaign still
+contains only the original ad set and ad. Delivery inspection and emergency pause stay available
+with ad creation and activation disabled. Adjacent reads both statuses back from Meta. If either
+pause is unconfirmed, the ad stays on hold. Refresh delivery, retry **Pause ad**, or check both
+switches and spend in Ads Manager. If the campaign contains other ads, Adjacent pauses only the
+selected ad and asks you to review the campaign separately. Resume requires a new authorization within the original ad flight. If the activation outcome is uncertain, treat delivery as
 potentially active. Check Ads Manager immediately and pause the campaign as needed. An uncertain
 attempt requires manual review and stays ineligible for another activation in Adjacent. Pausing
 does not change the approved budget or create a replacement campaign.

@@ -26,7 +26,8 @@ it('reviews the exact render and requires fresh authorization after editing the 
     return Response.json({id: 'prepared'});
   }));
   mount(<CreateAd brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
-  fireEvent.click(await screen.findByRole('button', {name: 'Create ad'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Create ad'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', {name: 'Create ad'}));
   const select = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
   const next = () => fireEvent.click(screen.getByRole('button', {name: 'Continue'}));
   await screen.findByRole('option', {name: '@testbrand'});
@@ -129,4 +130,14 @@ it('shows the render thumbnail, delivery state, and reported spend against budge
   fireEvent.click(screen.getByRole('button', {name: 'Pause ad'}));
   expect(await screen.findByText('paused', {exact: true})).toBeVisible();
   expect(writes).toEqual(['/api/backend/v1/brands/brand/social/ads/ad/pause']);
+});
+
+
+it('explains paid eligibility when the render cannot be used', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    error: {code: 'REEL_INELIGIBLE', message: 'Paid rights are missing.'},
+  }, {status: 422})));
+  mount(<CreateAd brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
+  expect(await screen.findByText(/Paid rights are missing.+paid Meta advertising rights/)).toBeVisible();
+  expect(screen.getByRole('button', {name: 'Create ad'})).toBeDisabled();
 });

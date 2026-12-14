@@ -62,15 +62,18 @@ def verify_delivery(meta, grant, ad, remote):
     adset = meta.read(
         remote["adset"],
         token,
-        fields="id,campaign_id,configured_status,lifetime_budget,daily_budget,start_time,end_time,"
+        fields="id,account_id,campaign_id,configured_status,lifetime_budget,daily_budget,start_time,end_time,"
         "targeting,optimization_goal,billing_event,bid_strategy",
     )
     ad_record = meta.read(
         remote["ad"],
         token,
-        fields="id,adset_id,configured_status,creative{id}",
+        fields="id,account_id,adset_id,configured_status,creative{id}",
     )
-    creative = meta.read(remote["creative"], token, fields="id,object_story_spec")
+    creative = meta.read(
+        remote["creative"], token, fields="id,account_id,object_story_spec,asset_feed_spec"
+    )
+    account_id = ad.ad_account_id.removeprefix("act_")
     expected_campaign = ad.campaign_fields("")
     expected_set = ad.adset_fields("", remote["campaign"])
     expected_story = ad.creative_fields("", remote["video"], remote["image"])["object_story_spec"]
@@ -83,7 +86,7 @@ def verify_delivery(meta, grant, ad, remote):
         campaign,
         {
             "id": remote["campaign"],
-            "account_id": ad.ad_account_id.removeprefix("act_"),
+            "account_id": account_id,
             "objective": expected_campaign["objective"],
             "configured_status": "PAUSED",
             "special_ad_categories": [],
@@ -98,6 +101,7 @@ def verify_delivery(meta, grant, ad, remote):
         adset,
         {
             "id": remote["adset"],
+            "account_id": account_id,
             **{
                 k: expected_set[k]
                 for k in (
@@ -119,16 +123,24 @@ def verify_delivery(meta, grant, ad, remote):
         ad_record,
         {
             "id": remote["ad"],
+            "account_id": account_id,
             "adset_id": remote["adset"],
             "creative": {"id": remote["creative"]},
         },
-    ) or not subset(creative, {"id": remote["creative"], "object_story_spec": expected_story}):
+    ) or not subset(
+        creative,
+        {"id": remote["creative"], "account_id": account_id, "object_story_spec": expected_story},
+    ):
         raise changed()
     story = creative["object_story_spec"]
-    if story.get("instagram_user_id") != ad.instagram_id:
+    if (
+        story.get("instagram_user_id") != ad.instagram_id
+        or creative.get("asset_feed_spec")
+        or any(story.get(key) for key in ("link_data", "photo_data", "text_data", "template_data"))
+    ):
         raise changed()
     video = story["video_data"]
-    if not ad.destination and video.get("call_to_action"):
+    if video.get("call_to_action") != expected_story["video_data"].get("call_to_action"):
         raise changed()
     if not isolated_tree(meta, grant, remote):
         raise changed()

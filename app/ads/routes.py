@@ -84,7 +84,6 @@ def rows_for(owner):
 
 @router.get("/assets")
 def ad_assets(connection_id: UUID, owner: Owner, db: DB):
-    require_enabled()
     grant = grant_for(db, owner, connection_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         return Marketing(get_settings(), client).assets(grant)
@@ -99,13 +98,12 @@ def ad_eligibility(render_id: UUID, owner: Owner, db: DB):
 
 @router.get("/delivery-access")
 def delivery_access(owner: Owner):
-    require_enabled()
-    return {"enabled": get_settings().meta_ads_delivery_enabled}
+    settings = get_settings()
+    return {"enabled": settings.meta_ads_enabled and settings.meta_ads_delivery_enabled}
 
 
 @router.get("")
 def list_ads(owner: Owner, db: DB) -> list[AdView]:
-    require_enabled()
     return [
         view(row)
         for row in db.scalars(rows_for(owner).order_by(Advertisement.created_at.desc()).limit(100))
@@ -168,7 +166,7 @@ def prepare_ad(body: Preparation, owner: Owner, db: DB) -> AdView:
 
 def get_ad(owner, db, advertisement_id):
     row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id))
-    if row is None or "ad" not in row.remote:
+    if row is None or not {"campaign", "adset", "ad"}.intersection(row.remote):
         raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
     configuration = AdConfiguration.model_validate(row.configuration)
     return row, grant_for(db, owner, configuration.connection_id)
@@ -176,13 +174,18 @@ def get_ad(owner, db, advertisement_id):
 
 @router.get("/{advertisement_id}/delivery")
 def delivery(advertisement_id: UUID, owner: Owner, db: DB):
-    require_enabled()
     row, grant = get_ad(owner, db, advertisement_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         meta = Marketing(get_settings(), client)
         states = {}
         for key in ("campaign", "adset", "ad"):
             try:
+                if key not in row.remote:
+                    states[key] = {
+                        "configured_status": "NOT_CREATED",
+                        "effective_status": "NOT_CREATED",
+                    }
+                    continue
                 data = meta.read(
                     row.remote[key], grant["token"], fields="configured_status,effective_status"
                 )
@@ -192,20 +195,23 @@ def delivery(advertisement_id: UUID, owner: Owner, db: DB):
                 }
             except DomainError:
                 states[key] = {"configured_status": "UNKNOWN", "effective_status": "UNKNOWN"}
-        try:
-            spend = meta.read(
-                f"{row.remote['ad']}/insights",
-                grant["token"],
-                fields="spend,account_currency",
-                date_preset="maximum",
-            ).get("data")
-        except DomainError:
-            spend = None
+        spend = None
+        if "ad" in row.remote:
+            try:
+                spend = meta.read(
+                    f"{row.remote['ad']}/insights",
+                    grant["token"],
+                    fields="spend,account_currency",
+                    date_preset="maximum",
+                ).get("data")
+            except DomainError:
+                pass
 
     report = spend[0] if isinstance(spend, list) and spend and isinstance(spend[0], dict) else {}
     return {
         **states["ad"],
         "levels": states,
+        "pause": row.approval.get("pause"),
         "spend": safe_text(report.get("spend"), 30) or None,
         "currency": safe_text(report.get("account_currency"), 3) or None,
     }
@@ -213,31 +219,70 @@ def delivery(advertisement_id: UUID, owner: Owner, db: DB):
 
 @router.post("/{advertisement_id}/pause")
 def pause_ad(advertisement_id: UUID, owner: Owner, db: DB):
-    require_enabled()
-    row = db.scalar(rows_for(owner).where(Advertisement.id == advertisement_id).with_for_update())
+    lookup = rows_for(owner).where(Advertisement.id == advertisement_id).with_for_update()
+    row = db.scalar(lookup)
     if row is None or "ad" not in row.remote:
         raise DomainError("AD_NOT_FOUND", "The Meta advertisement is unavailable.", 404)
+    prior = (
+        row.approval.get("pause")
+        if row.error_code
+        in {
+            "AD_PAUSE_UNCONFIRMED",
+            "AD_CAMPAIGN_NOT_ISOLATED",
+        }
+        else None
+    )
+    # Commit the hold before making any provider writes. A crash cannot leave activation queued.
+    pause = {
+        "requested_at": now().isoformat(),
+        "previous_status": prior["previous_status"] if prior else row.status,
+        "previous_error": prior["previous_error"] if prior else row.error_code,
+        "ad": "UNKNOWN",
+        "campaign": "UNKNOWN",
+        "isolated": None,
+    }
+    row.approval = {**row.approval, "pause": pause}
+    row.status, row.pending, row.next_at = "DELIVERY_REVIEW_REQUIRED", "pause", None
+    row.error_code = "AD_PAUSE_UNCONFIRMED"
+    db.commit()
+
+    row = db.scalar(lookup.execution_options(populate_existing=True))
+    if row.pending != "pause" or row.approval["pause"] != pause:
+        return view(row)
     configuration = AdConfiguration.model_validate(row.configuration)
     grant = grant_for(db, owner, configuration.connection_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         meta = Marketing(get_settings(), client)
-        meta.post(row.remote["ad"], grant, {"status": "PAUSED"})
-        info = meta.read(row.remote["ad"], grant["token"], fields="configured_status")
-        # Only change the campaign gate when it still holds our isolated delivery tree.
-        isolated = isolated_tree(meta, grant, row.remote)
-        if isolated:
-            meta.post(row.remote["campaign"], grant, {"status": "PAUSED"})
-    if info.get("configured_status") != "PAUSED":
-        raise DomainError(
-            "AD_PAUSE_UNCONFIRMED", "Check the current delivery state in Meta Ads Manager.", 502
-        )
-    if not isolated:
-        row.status, row.error_code = "DELIVERY_REVIEW_REQUIRED", "AD_DELIVERY_CHANGED"
-        row.next_at = None
-    elif row.status != "DELIVERY_REVIEW_REQUIRED":
-        row.status, row.pending, row.next_at, row.error_code = "PAUSED", None, None, None
+        try:
+            meta.post(row.remote["ad"], grant, {"status": "PAUSED"})
+        except DomainError:
+            # A lost response can still mean Meta applied the pause.
+            pass
+        if {"campaign", "adset"} <= row.remote.keys():
+            try:
+                pause["isolated"] = isolated_tree(meta, grant, row.remote)
+                if pause["isolated"]:
+                    meta.post(row.remote["campaign"], grant, {"status": "PAUSED"})
+            except DomainError:
+                pass
+        for key in ("ad", "campaign"):
+            if key in row.remote:
+                try:
+                    result = meta.read(row.remote[key], grant["token"], fields="configured_status")
+                    pause[key] = safe_text(result.get("configured_status"), 40) or "UNKNOWN"
+                except DomainError:
+                    pass
+    row.approval = {**row.approval, "pause": pause}
+    row.pending = None
+    if pause["ad"] == pause["campaign"] == "PAUSED" and pause["isolated"]:
+        if pause["previous_status"] in {"PAUSED", "ACTIVE", "ACTIVATION_QUEUED", "ACTIVATING"}:
+            row.status, row.error_code = "PAUSED", None
+        else:
+            row.error_code = pause["previous_error"] or "AD_DELIVERY_CHANGED"
+    elif pause["ad"] == "PAUSED" and pause["isolated"] is False:
+        row.error_code = "AD_CAMPAIGN_NOT_ISOLATED"
     db.commit()
-    return {"status": "PAUSED"}
+    return view(row)
 
 
 class DeliveryAuthorization(BaseModel):
