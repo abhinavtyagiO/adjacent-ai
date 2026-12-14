@@ -78,15 +78,18 @@ export function CreateAd({brandId, renderId, playUrl, posterUrl}: {brandId: stri
   const [open, setOpen] = useState(false);
   if (!eligibility.data?.ready) {
     const error = eligibility.error;
-    const reason = error instanceof WorkspaceApiError && error.code === 'ADS_DISABLED'
-      ? 'Ad creation is disabled for this workspace. Contact your workspace operator to enable it.'
-      : error instanceof WorkspaceApiError && error.code === 'REEL_INELIGIBLE'
-        ? `${error.message} Choose an approved render with paid Meta advertising rights for every source.`
-        : error ? 'Could not check ad eligibility.' : 'Checking whether this video can be used in ads…';
+    const code = error instanceof WorkspaceApiError ? error.code : undefined;
+    const guidance: Record<string, string> = {
+      ADS_DISABLED: 'Ad creation is disabled for this workspace. Contact your workspace operator to enable it.',
+      REEL_INELIGIBLE: `${error?.message ?? ''} Choose an approved render with paid Meta advertising rights for every source.`,
+      ENGINE_APPROVAL_REQUIRED: 'Approve this exact creative revision for commercial use, then check eligibility again.',
+      ENGINE_MEDIA_CHANGED: 'A media source or its rights changed. Review the current sources and render a new approved version.',
+    };
+    const reason = (code && guidance[code]) || error?.message || 'Checking whether this video can be used in ads…';
     return <div className="grid gap-2">
       <Button type="button" variant="outline" disabled>Create ad</Button>
       <p className="text-sm text-muted-foreground" role="status">{reason}</p>
-      {error && !(error instanceof WorkspaceApiError && ['ADS_DISABLED', 'REEL_INELIGIBLE'].includes(error.code ?? '')) &&
+      {error && !['ADS_DISABLED', 'REEL_INELIGIBLE'].includes(code ?? '') &&
         <Button type="button" variant="ghost" onClick={() => void eligibility.refetch()}>Retry eligibility check</Button>}
     </div>;
   }

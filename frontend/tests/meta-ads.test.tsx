@@ -133,11 +133,15 @@ it('shows the render thumbnail, delivery state, and reported spend against budge
 });
 
 
-it('explains paid eligibility when the render cannot be used', async () => {
+it.each([
+  ['REEL_INELIGIBLE', /paid Meta advertising rights/],
+  ['ENGINE_APPROVAL_REQUIRED', /Approve this exact creative revision/],
+  ['ENGINE_MEDIA_CHANGED', /render a new approved version/],
+])('explains ad eligibility for %s', async (code, guidance) => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({
-    error: {code: 'REEL_INELIGIBLE', message: 'Paid rights are missing.'},
+    error: {code, message: 'The exact render is ineligible.'},
   }, {status: 422})));
   mount(<CreateAd brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
-  expect(await screen.findByText(/Paid rights are missing.+paid Meta advertising rights/)).toBeVisible();
+  expect(await screen.findByText(guidance)).toBeVisible();
   expect(screen.getByRole('button', {name: 'Create ad'})).toBeDisabled();
 });
