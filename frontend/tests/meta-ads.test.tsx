@@ -14,6 +14,7 @@ function mount(node: React.ReactNode) {
 it('reviews the exact render and requires fresh authorization after editing the paused setup', async () => {
   const writes: Record<string, unknown>[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/delivery-access')) return Response.json({enabled: false, preparation_enabled: true});
     if (url.includes('/eligibility/')) return Response.json({ready: true, objectives: ['AWARENESS']});
     if (url.endsWith('/connections')) return Response.json({connections: [
       {id: 'organic', username: 'testbrand', status: 'CONNECTED'},
@@ -138,10 +139,20 @@ it.each([
   ['ENGINE_APPROVAL_REQUIRED', /Approve this exact creative revision/],
   ['ENGINE_MEDIA_CHANGED', /render a new approved version/],
 ])('explains ad eligibility for %s', async (code, guidance) => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/delivery-access')
+    ? Response.json({enabled: false, preparation_enabled: true}) : Response.json({
     error: {code, message: 'The exact render is ineligible.'},
   }, {status: 422})));
   mount(<CreateAd brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
   expect(await screen.findByText(guidance)).toBeVisible();
   expect(screen.getByRole('button', {name: 'Create ad'})).toBeDisabled();
+});
+
+it('keeps ad creation hidden and skips eligibility when preparation is disabled', async () => {
+  const fetcher = vi.fn(async () => Response.json({enabled: false, preparation_enabled: false}));
+  vi.stubGlobal('fetch', fetcher);
+  mount(<CreateAd brandId="brand" renderId="render" playUrl="/v1/renders/render/video" />);
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(fetcher.mock.calls[0]).toEqual(expect.arrayContaining([expect.stringContaining('/delivery-access')]));
+  expect(screen.queryByRole('button', {name: 'Create ad'})).toBeNull();
 });

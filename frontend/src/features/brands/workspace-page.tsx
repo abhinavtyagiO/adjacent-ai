@@ -12,7 +12,7 @@ import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback'
 import {PageHead} from '@/components/shared/page-head';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {AdvertisementHistory} from '@/features/social/ads';
+import {AdvertisementHistory, useAdAccess} from '@/features/social/ads';
 import {ScheduledReels} from '@/features/social/reels';
 import {ConnectedAccounts} from '@/features/social/connected-accounts';
 import {SignOut} from '@/features/auth/sign-out';
@@ -116,6 +116,7 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   const limit = 12;
   const videos = section === 'videos';
   const [videoView, setVideoView] = useState<'videos' | 'scheduled' | 'ads'>('videos');
+  const adAccess = useAdAccess(brand.id, videos);
   const ads = useQuery({
     queryKey: ['metaAds', brand.id], enabled: videos, retry: false,
     queryFn: ({signal}) => gatewayFetch<unknown[]>(`/v1/brands/${brand.id}/social/ads`, {signal}),
@@ -144,7 +145,7 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
           onClick={() => setVideoView('videos')}>My videos</Button>
         <Button variant={videoView === 'scheduled' ? 'default' : 'outline'} aria-pressed={videoView === 'scheduled'}
           onClick={() => setVideoView('scheduled')}>Scheduled</Button>
-        {(ads.data || videoView === 'ads') && <Button variant={videoView === 'ads' ? 'default' : 'outline'}
+        {(adAccess.data?.preparation_enabled || !!ads.data?.length || videoView === 'ads') && <Button variant={videoView === 'ads' ? 'default' : 'outline'}
           aria-pressed={videoView === 'ads'} onClick={() => setVideoView('ads')}>Advertisements</Button>}
       </div>}
       {videos && videoView === 'videos' && <div className="workflow-actions" aria-label="Filter videos">

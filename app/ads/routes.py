@@ -84,6 +84,7 @@ def rows_for(owner):
 
 @router.get("/assets")
 def ad_assets(connection_id: UUID, owner: Owner, db: DB):
+    require_enabled()
     grant = grant_for(db, owner, connection_id)
     with httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False) as client:
         return Marketing(get_settings(), client).assets(grant)
@@ -99,7 +100,10 @@ def ad_eligibility(render_id: UUID, owner: Owner, db: DB):
 @router.get("/delivery-access")
 def delivery_access(owner: Owner):
     settings = get_settings()
-    return {"enabled": settings.meta_ads_enabled and settings.meta_ads_delivery_enabled}
+    return {
+        "preparation_enabled": settings.meta_ads_enabled,
+        "enabled": settings.meta_ads_enabled and settings.meta_ads_delivery_enabled,
+    }
 
 
 @router.get("")

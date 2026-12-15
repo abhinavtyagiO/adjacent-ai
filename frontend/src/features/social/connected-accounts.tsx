@@ -4,6 +4,7 @@ import {useEffect, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {WorkspaceApiError} from '@/api/client';
+import {useAdAccess} from './ads';
 import {
   disconnectSocialAccount, refreshSocialAccount, selectSocialAccount,
   socialAccounts, startSocialLogin, type AccountView, type SocialState,
@@ -22,7 +23,7 @@ function date(value: string) {
     {dateStyle: 'medium', timeStyle: 'short'}) : '';
 }
 
-function Profile({account}: {account: AccountView}) {
+function Profile({account, adsEnabled}: {account: AccountView; adsEnabled: boolean}) {
   const connected = account.status === 'CONNECTED';
   return <>
     <div className="flex flex-wrap items-center gap-3">
@@ -34,15 +35,15 @@ function Profile({account}: {account: AccountView}) {
     <p className="text-sm text-muted-foreground">{account.name} · Last synced {date(account.synced_at)}</p>
     {!connected && <p role="status">Instagram access ended. Reconnect to refresh this saved profile.</p>}
     {connected && <>
-      <p className="text-sm">Meta Ads (optional) · {adLabels[account.ad_status]}</p>
-      {account.ad_accounts.map(ad => <p key={ad.id} className="text-sm">
+      {adsEnabled && <p className="text-sm">Meta Ads (optional) · {adLabels[account.ad_status]}</p>}
+      {adsEnabled && account.ad_accounts.map(ad => <p key={ad.id} className="text-sm">
         {ad.name || ad.id} · {ad.currency} · {ad.active ? 'Active account' : 'Unavailable'}
       </p>)}
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">Account access</summary>
         <p className="mt-2 break-words">{account.scopes?.join(', ') || 'Permission details unavailable'}</p>
         {account.expires_at && <p>Access expires {date(account.expires_at)}</p>}
-        <p>Adjacent can read this profile. Publishing and ad spending are off.</p>
+        <p>Adjacent can read this profile.</p>
       </details>
     </>}
   </>;
@@ -66,6 +67,7 @@ function Posts({posts}: {posts: AccountView['posts']}) {
 }
 
 export function ConnectedAccounts({brandId, name}: {brandId: string; name: string}) {
+  const adsEnabled = useAdAccess(brandId).data?.preparation_enabled === true;
   const [data, setData] = useState<SocialState>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -140,7 +142,7 @@ export function ConnectedAccounts({brandId, name}: {brandId: string; name: strin
         <Button disabled={busy} onClick={() => connect()}>Connect Instagram</Button>
       </div>)}
       {data?.connections.map(account => <section key={account.id} className="grid min-w-0 gap-3 border-t pt-4">
-        <Profile account={account} />
+        <Profile account={account} adsEnabled={adsEnabled} />
         {confirm === account.id ? <>
           <p>Disconnect @{account.username} from {name}? This removes its saved access and posts here. Your Instagram posts stay online. Manage the broader grant in Meta settings.</p>
           <div className="workflow-actions">

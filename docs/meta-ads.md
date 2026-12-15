@@ -1,5 +1,54 @@
 # Prepare a Meta video ad
 
+## Release status
+
+Meta Ads is deferred. Keep `META_ADS_ENABLED=false` and `META_ADS_DELIVERY_ENABLED=false`
+in the main environment. Ads setup is hidden with preparation disabled, and existing ads
+remain available for delivery inspection and emergency pause. Organic Instagram publishing
+uses its own flag and saved authorization.
+
+### Live authorization blocker
+
+Meta issued a valid Unified Login `SYSTEM_USER` token for the correct app and business
+portfolio. It granted `instagram_content_publish` and `pages_manage_ads`, and Meta verified
+the Page's `ADVERTISE` and `MANAGE` tasks. Meta's token inspection showed neither
+`ads_read` nor `ads_management` in scopes or granular scopes. Direct reads of both
+`/me/adaccounts` and the exact test ad account returned HTTP 403 with Meta code 200.
+
+The separate Graph API Explorer token belonged to a different `USER` principal in the
+same app. Meta granted `ads_read` and both ad-account reads succeeded. That token lacked
+`ads_management`. Reconnecting after adding the Page expanded the business integration
+for the Page, and ad-account scopes were still absent. The consent screen requested both
+Ads scopes and displayed the shared account. The app's permission parsing passed mocked
+responses carrying those scopes.
+
+The dashboard showed Limited Marketing API access and both Ads permissions Ready for
+testing. It listed the saved configuration under Facebook Login for Business, but the
+Instagram Unified Login setup reported no compatible configuration and generated no login
+URL. Adjacent's request and code exchange matched the documented flow. The test used the
+app-owning portfolio as the client portfolio, while Meta documents separate portfolios
+for this business integration system-user flow. The provider's reason for omitting the
+scopes remains unconfirmed. Live paused creation, activation, delivery and spend remain
+unverified. No ads were created in the authorization diagnostics.
+
+### When Ads testing resumes
+
+1. Create a fresh Instagram Login Compatible configuration from Meta's Unified Login
+   setup in the existing app. Confirm it generates a login URL. Use a separate test
+   client portfolio with test assets and inspect the grant before binding it. Keep the
+   existing organic connection and its grants in place.
+2. If needed, compare against a short-lived, read-only `ads_read` token for a regular
+   system user assigned only the test ad account's Analyze task. This checks ordinary
+   system-user read access independently of Unified Login. It does not verify creation.
+3. After discovery succeeds with the intended grant, verify the paid source rights for
+   the exact render and run the paused acceptance below in isolation.
+
+[Meta Unified Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+· [Facebook Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business)
+· [Marketing API authorization](https://developers.facebook.com/documentation/ads-commerce/marketing-api/get-started/authorization)
+
+## Workflow for isolated verification
+
 Open a commercially approved generated video and select **Create ad**. Choose the ad account,
 Facebook Page, objective, audience, placements, budget, dates and copy. **Save draft** keeps the setup in this browser tab without making a Meta write. Review the exact video before
 selecting **Prepare paused ad**. The dedicated worker uploads the existing video, creates one
@@ -27,9 +76,9 @@ Restricted territories, time-limited rights and Special Ad Categories require a 
    but does not authorize creation. If the portfolio setup needs Business Management API calls,
    check `business_management` separately. For customer-owned assets, confirm the applicable
    Advanced Access, App Review and business-verification requirements with Meta first.
-3. Reconnect the existing Instagram account from Settings and select the same account. If Meta's
-   new authorization drops an existing organic permission, Adjacent keeps the old grant. Missing
-   Page or ad-account access doesn't block organic linking or publishing.
+3. Link the isolated test Instagram account from Settings. If a reconnect drops an existing
+   organic permission, Adjacent keeps the old grant. Organic linking and publishing work without
+   Page or ad-account access.
 4. Run `alembic upgrade head` on the designated environment. Set `META_ADS_ENABLED=true` for the
    API and ad worker. Set it for the isolated render worker to package new commercial exports
    as vertical MP4s. The render worker only needs the flag and existing render inputs. Start

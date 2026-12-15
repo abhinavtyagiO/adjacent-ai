@@ -457,7 +457,10 @@ def test_pause_and_status_remain_available_with_flags_disabled(ads, monkeypatch,
     monkeypatch.setattr(meta, "read", unavailable_readback)
     monkeypatch.setattr("app.ads.routes.Marketing", lambda *_: meta)
     assert workspace.call("ads", body).status_code == 503
-    assert workspace.call("ads/delivery-access").json() == {"enabled": False}
+    assert workspace.call("ads/delivery-access").json() == {
+        "enabled": False,
+        "preparation_enabled": False,
+    }
     assert workspace.call(path + "/pause", {}).status_code == 200
     assert workspace.graph.writes[-2:] == ["707", "704"]
     result = workspace.call("ads").json()[0]

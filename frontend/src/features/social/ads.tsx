@@ -70,17 +70,26 @@ function displayDate(value: string, timeZone: string) {
   return new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short', timeZone}).format(new Date(value));
 }
 
+export function useAdAccess(brandId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['adDeliveryAccess', brandId], enabled, retry: false,
+    queryFn: ({signal}) => gatewayFetch<{enabled: boolean; preparation_enabled: boolean}>(`${prefix(brandId)}/delivery-access`, {signal}),
+  });
+}
+
 export function CreateAd({brandId, renderId, playUrl, posterUrl}: {brandId: string; renderId: string; playUrl: string; posterUrl?: string}) {
+  const preparationEnabled = useAdAccess(brandId).data?.preparation_enabled === true;
   const eligibility = useQuery({
-    queryKey: ['adEligibility', brandId, renderId], retry: false,
+    queryKey: ['adEligibility', brandId, renderId], enabled: preparationEnabled, retry: false,
     queryFn: ({signal}) => gatewayFetch<Eligibility>(`${prefix(brandId)}/eligibility/${renderId}`, {signal}),
   });
   const [open, setOpen] = useState(false);
+  if (!preparationEnabled) return null;
   if (!eligibility.data?.ready) {
     const error = eligibility.error;
     const code = error instanceof WorkspaceApiError ? error.code : undefined;
+    if (code === 'ADS_DISABLED') return null;
     const guidance: Record<string, string> = {
-      ADS_DISABLED: 'Ad creation is disabled for this workspace. Contact your workspace operator to enable it.',
       REEL_INELIGIBLE: `${error?.message ?? ''} Choose an approved render with paid Meta advertising rights for every source.`,
       ENGINE_APPROVAL_REQUIRED: 'Approve this exact creative revision for commercial use, then check eligibility again.',
       ENGINE_MEDIA_CHANGED: 'A media source or its rights changed. Review the current sources and render a new approved version.',
@@ -89,7 +98,7 @@ export function CreateAd({brandId, renderId, playUrl, posterUrl}: {brandId: stri
     return <div className="grid gap-2">
       <Button type="button" variant="outline" disabled>Create ad</Button>
       <p className="text-sm text-muted-foreground" role="status">{reason}</p>
-      {error && !['ADS_DISABLED', 'REEL_INELIGIBLE'].includes(code ?? '') &&
+      {error && code !== 'REEL_INELIGIBLE' &&
         <Button type="button" variant="ghost" onClick={() => void eligibility.refetch()}>Retry eligibility check</Button>}
     </div>;
   }
@@ -348,10 +357,7 @@ export function AdvertisementHistory({brandId}: {brandId: string}) {
 
 function AdRecord({ad, brandId}: {ad: Ad; brandId: string}) {
   const query = useQueryClient();
-  const enable = useQuery({
-    queryKey: ['adDeliveryAccess', brandId], retry: false,
-    queryFn: ({signal}) => gatewayFetch<{enabled: boolean}>(`${prefix(brandId)}/delivery-access`, {signal}),
-  });
+  const enable = useAdAccess(brandId);
   const configuration = ad.configuration;
   const [delivery, setDelivery] = useState<Delivery>();
   const [reviewedHash, setReviewedHash] = useState<string>();
