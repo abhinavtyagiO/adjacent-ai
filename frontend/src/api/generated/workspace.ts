@@ -859,6 +859,170 @@ export interface PageRenderRecord {
   offset: number;
 }
 
+export type AdViewRemote = {[key: string]: string};
+
+export type AdConfigurationCta = typeof AdConfigurationCta[keyof typeof AdConfigurationCta] | null;
+
+
+export const AdConfigurationCta = {
+  LEARN_MORE: 'LEARN_MORE',
+  SHOP_NOW: 'SHOP_NOW',
+  SIGN_UP: 'SIGN_UP',
+} as const;
+
+export type Objective = typeof Objective[keyof typeof Objective];
+
+
+export const Objective = {
+  AWARENESS: 'AWARENESS',
+  ENGAGEMENT: 'ENGAGEMENT',
+  WEBSITE_TRAFFIC: 'WEBSITE_TRAFFIC',
+} as const;
+
+export type AdConfigurationPlacementsItem = typeof AdConfigurationPlacementsItem[keyof typeof AdConfigurationPlacementsItem];
+
+
+export const AdConfigurationPlacementsItem = {
+  FACEBOOK_REELS: 'FACEBOOK_REELS',
+  INSTAGRAM_REELS: 'INSTAGRAM_REELS',
+} as const;
+
+export interface AdConfiguration {
+  /** @pattern ^act_[0-9]{1,40}$ */
+  ad_account_id: string;
+  /**
+     * @minimum 18
+     * @maximum 65
+     */
+  age_max?: number;
+  /**
+     * @minimum 18
+     * @maximum 65
+     */
+  age_min?: number;
+  /**
+     * @maximum 2000000000
+     * @exclusiveMinimum 0
+     */
+  budget_minor: number;
+  connection_id: string;
+  /**
+     * @minItems 1
+     * @maxItems 15
+     */
+  countries: string[];
+  cta?: AdConfigurationCta;
+  /** @pattern ^[A-Z]{3}$ */
+  currency: string;
+  destination?: string | null;
+  end_at: string;
+  /** @maxLength 100 */
+  headline?: string;
+  instagram_id?: string | null;
+  objective: Objective;
+  /** @pattern ^[0-9]{1,40}$ */
+  page_id: string;
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
+  placements: AdConfigurationPlacementsItem[];
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  primary_text: string;
+  render_id: string;
+  start_at: string;
+}
+
+export interface AdView {
+  activation_hash: string;
+  configuration: AdConfiguration;
+  configuration_hash: string;
+  created_at: string;
+  error_code: string | null;
+  id: string;
+  remote: AdViewRemote;
+  status: string;
+}
+
+export type PreparationCta = typeof PreparationCta[keyof typeof PreparationCta] | null;
+
+
+export const PreparationCta = {
+  LEARN_MORE: 'LEARN_MORE',
+  SHOP_NOW: 'SHOP_NOW',
+  SIGN_UP: 'SIGN_UP',
+} as const;
+
+export type PreparationPlacementsItem = typeof PreparationPlacementsItem[keyof typeof PreparationPlacementsItem];
+
+
+export const PreparationPlacementsItem = {
+  FACEBOOK_REELS: 'FACEBOOK_REELS',
+  INSTAGRAM_REELS: 'INSTAGRAM_REELS',
+} as const;
+
+export interface Preparation {
+  /** @pattern ^act_[0-9]{1,40}$ */
+  ad_account_id: string;
+  /**
+     * @minimum 18
+     * @maximum 65
+     */
+  age_max?: number;
+  /**
+     * @minimum 18
+     * @maximum 65
+     */
+  age_min?: number;
+  approved: true;
+  /**
+     * @maximum 2000000000
+     * @exclusiveMinimum 0
+     */
+  budget_minor: number;
+  connection_id: string;
+  /**
+     * @minItems 1
+     * @maxItems 15
+     */
+  countries: string[];
+  cta?: PreparationCta;
+  /** @pattern ^[A-Z]{3}$ */
+  currency: string;
+  destination?: string | null;
+  end_at: string;
+  /** @maxLength 100 */
+  headline?: string;
+  instagram_id?: string | null;
+  objective: Objective;
+  /** @pattern ^[0-9]{1,40}$ */
+  page_id: string;
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
+  placements: PreparationPlacementsItem[];
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  primary_text: string;
+  render_id: string;
+  request_id: string;
+  standard_category_confirmed: true;
+  start_at: string;
+}
+
+export interface DeliveryAuthorization {
+  /** @pattern ^[0-9a-f]{64}$ */
+  activation_hash: string;
+  approved: true;
+  request_id: string;
+}
+
 export interface SelectAccount {
   attempt_id: string;
   choice: string | null;
@@ -2238,6 +2402,10 @@ export const ListRendersV1BrandsBrandIdRendersGetStatus = {
   SUCCEEDED: 'SUCCEEDED',
   FAILED: 'FAILED',
 } as const;
+
+export type AdAssetsParams = {
+  connection_id: string;
+};
 
 export type ListReelsParams = {
   render_id?: string | null;
@@ -4411,6 +4579,764 @@ export function useListRendersV1BrandsBrandIdRendersGet<TData = Awaited<ReturnTy
 
 
 
+
+export const getListAdsUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads`
+}
+
+/**
+ * @summary List Ads
+ */
+export const listAds = async (brandId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<AdView[]> => {
+
+  return gatewayFetch<AdView[]>(getListAdsUrl(brandId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdsQueryKey = (brandId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/ads`
+    ] as const;
+    }
+
+
+export const getListAdsQueryOptions = <TData = Awaited<ReturnType<typeof listAds>>, TError = HTTPValidationError>(brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdsQueryKey(brandId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAds>>> = ({ signal }) => listAds(brandId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdsQueryResult = NonNullable<Awaited<ReturnType<typeof listAds>>>
+export type ListAdsQueryError = HTTPValidationError
+
+
+/** @summary List Ads */
+export function useListAds<TData = Awaited<ReturnType<typeof listAds>>, TError = HTTPValidationError>(
+ brandId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAds>>,
+          TError,
+          Awaited<ReturnType<typeof listAds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Ads */
+export function useListAds<TData = Awaited<ReturnType<typeof listAds>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAds>>,
+          TError,
+          Awaited<ReturnType<typeof listAds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Ads */
+export function useListAds<TData = Awaited<ReturnType<typeof listAds>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List Ads */
+export function useListAds<TData = Awaited<ReturnType<typeof listAds>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAds>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdsQueryOptions(brandId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPrepareAdUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads`
+}
+
+/**
+ * @summary Prepare Ad
+ */
+export const prepareAd = async (brandId: string,
+    preparation: Preparation, options?: Parameters<typeof gatewayFetch>[1]): Promise<AdView> => {
+
+  return gatewayFetch<AdView>(getPrepareAdUrl(brandId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(preparation)
+  }
+);}
+
+
+
+
+
+export const getPrepareAdMutationKey = () => ['prepareAd'] as const;
+
+export const getPrepareAdMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareAd>>, TError,PrepareAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof prepareAd>>, TError,PrepareAdMutationVariables, TContext> => {
+
+const mutationKey = getPrepareAdMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof prepareAd>>, PrepareAdMutationVariables> = (props) => {
+          const {brandId,data} = props ?? {};
+
+          return  prepareAd(brandId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrepareAdMutationResult = NonNullable<Awaited<ReturnType<typeof prepareAd>>>
+    export type PrepareAdMutationBody = Preparation
+    export type PrepareAdMutationError = HTTPValidationError
+    export type PrepareAdMutationVariables = {brandId: string;data: Preparation}
+
+    /** @summary Prepare Ad */
+export const usePrepareAd = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareAd>>, TError,PrepareAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof prepareAd>>,
+        TError,
+        PrepareAdMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPrepareAdMutationOptions(options), queryClient);
+    }
+
+export const getAdAssetsUrl = (brandId: string,
+    params: AdAssetsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/brands/${brandId}/social/ads/assets?${stringifiedParams}` : `/v1/brands/${brandId}/social/ads/assets`
+}
+
+/**
+ * @summary Ad Assets
+ */
+export const adAssets = async (brandId: string,
+    params: AdAssetsParams, options?: Parameters<typeof gatewayFetch>[1]): Promise<unknown> => {
+
+  return gatewayFetch<unknown>(getAdAssetsUrl(brandId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdAssetsQueryKey = (brandId: string,
+    params?: AdAssetsParams,) => {
+    return [
+    `/v1/brands/${brandId}/social/ads/assets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdAssetsQueryOptions = <TData = Awaited<ReturnType<typeof adAssets>>, TError = HTTPValidationError>(brandId: string,
+    params: AdAssetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdAssetsQueryKey(brandId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adAssets>>> = ({ signal }) => adAssets(brandId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdAssetsQueryResult = NonNullable<Awaited<ReturnType<typeof adAssets>>>
+export type AdAssetsQueryError = HTTPValidationError
+
+
+/** @summary Ad Assets */
+export function useAdAssets<TData = Awaited<ReturnType<typeof adAssets>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: AdAssetsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adAssets>>,
+          TError,
+          Awaited<ReturnType<typeof adAssets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Assets */
+export function useAdAssets<TData = Awaited<ReturnType<typeof adAssets>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: AdAssetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adAssets>>,
+          TError,
+          Awaited<ReturnType<typeof adAssets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Assets */
+export function useAdAssets<TData = Awaited<ReturnType<typeof adAssets>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: AdAssetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Assets */
+export function useAdAssets<TData = Awaited<ReturnType<typeof adAssets>>, TError = HTTPValidationError>(
+ brandId: string,
+    params: AdAssetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adAssets>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdAssetsQueryOptions(brandId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeliveryAccessUrl = (brandId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads/delivery-access`
+}
+
+/**
+ * @summary Delivery Access
+ */
+export const deliveryAccess = async (brandId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<unknown> => {
+
+  return gatewayFetch<unknown>(getDeliveryAccessUrl(brandId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeliveryAccessQueryKey = (brandId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/ads/delivery-access`
+    ] as const;
+    }
+
+
+export const getDeliveryAccessQueryOptions = <TData = Awaited<ReturnType<typeof deliveryAccess>>, TError = HTTPValidationError>(brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDeliveryAccessQueryKey(brandId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof deliveryAccess>>> = ({ signal }) => deliveryAccess(brandId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DeliveryAccessQueryResult = NonNullable<Awaited<ReturnType<typeof deliveryAccess>>>
+export type DeliveryAccessQueryError = HTTPValidationError
+
+
+/** @summary Delivery Access */
+export function useDeliveryAccess<TData = Awaited<ReturnType<typeof deliveryAccess>>, TError = HTTPValidationError>(
+ brandId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deliveryAccess>>,
+          TError,
+          Awaited<ReturnType<typeof deliveryAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery Access */
+export function useDeliveryAccess<TData = Awaited<ReturnType<typeof deliveryAccess>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deliveryAccess>>,
+          TError,
+          Awaited<ReturnType<typeof deliveryAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery Access */
+export function useDeliveryAccess<TData = Awaited<ReturnType<typeof deliveryAccess>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery Access */
+export function useDeliveryAccess<TData = Awaited<ReturnType<typeof deliveryAccess>>, TError = HTTPValidationError>(
+ brandId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deliveryAccess>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDeliveryAccessQueryOptions(brandId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAdEligibilityUrl = (brandId: string,
+    renderId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads/eligibility/${renderId}`
+}
+
+/**
+ * @summary Ad Eligibility
+ */
+export const adEligibility = async (brandId: string,
+    renderId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<unknown> => {
+
+  return gatewayFetch<unknown>(getAdEligibilityUrl(brandId,renderId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdEligibilityQueryKey = (brandId: string,
+    renderId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/ads/eligibility/${renderId}`
+    ] as const;
+    }
+
+
+export const getAdEligibilityQueryOptions = <TData = Awaited<ReturnType<typeof adEligibility>>, TError = HTTPValidationError>(brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdEligibilityQueryKey(brandId,renderId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adEligibility>>> = ({ signal }) => adEligibility(brandId,renderId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined && renderId !== null && renderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AdEligibilityQueryResult = NonNullable<Awaited<ReturnType<typeof adEligibility>>>
+export type AdEligibilityQueryError = HTTPValidationError
+
+
+/** @summary Ad Eligibility */
+export function useAdEligibility<TData = Awaited<ReturnType<typeof adEligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adEligibility>>,
+          TError,
+          Awaited<ReturnType<typeof adEligibility>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Eligibility */
+export function useAdEligibility<TData = Awaited<ReturnType<typeof adEligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adEligibility>>,
+          TError,
+          Awaited<ReturnType<typeof adEligibility>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Eligibility */
+export function useAdEligibility<TData = Awaited<ReturnType<typeof adEligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Ad Eligibility */
+export function useAdEligibility<TData = Awaited<ReturnType<typeof adEligibility>>, TError = HTTPValidationError>(
+ brandId: string,
+    renderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adEligibility>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getAdEligibilityQueryOptions(brandId,renderId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getActivateAdUrl = (brandId: string,
+    advertisementId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads/${advertisementId}/activate`
+}
+
+/**
+ * @summary Activate Ad
+ */
+export const activateAd = async (brandId: string,
+    advertisementId: string,
+    deliveryAuthorization: DeliveryAuthorization, options?: Parameters<typeof gatewayFetch>[1]): Promise<AdView> => {
+
+  return gatewayFetch<AdView>(getActivateAdUrl(brandId,advertisementId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deliveryAuthorization)
+  }
+);}
+
+
+
+
+
+export const getActivateAdMutationKey = () => ['activateAd'] as const;
+
+export const getActivateAdMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateAd>>, TError,ActivateAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof activateAd>>, TError,ActivateAdMutationVariables, TContext> => {
+
+const mutationKey = getActivateAdMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof activateAd>>, ActivateAdMutationVariables> = (props) => {
+          const {brandId,advertisementId,data} = props ?? {};
+
+          return  activateAd(brandId,advertisementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ActivateAdMutationResult = NonNullable<Awaited<ReturnType<typeof activateAd>>>
+    export type ActivateAdMutationBody = DeliveryAuthorization
+    export type ActivateAdMutationError = HTTPValidationError
+    export type ActivateAdMutationVariables = {brandId: string;advertisementId: string;data: DeliveryAuthorization}
+
+    /** @summary Activate Ad */
+export const useActivateAd = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof activateAd>>, TError,ActivateAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof activateAd>>,
+        TError,
+        ActivateAdMutationVariables,
+        TContext
+      > => {
+      return useMutation(getActivateAdMutationOptions(options), queryClient);
+    }
+
+export const getDeliveryUrl = (brandId: string,
+    advertisementId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads/${advertisementId}/delivery`
+}
+
+/**
+ * @summary Delivery
+ */
+export const delivery = async (brandId: string,
+    advertisementId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<unknown> => {
+
+  return gatewayFetch<unknown>(getDeliveryUrl(brandId,advertisementId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeliveryQueryKey = (brandId: string,
+    advertisementId: string,) => {
+    return [
+    `/v1/brands/${brandId}/social/ads/${advertisementId}/delivery`
+    ] as const;
+    }
+
+
+export const getDeliveryQueryOptions = <TData = Awaited<ReturnType<typeof delivery>>, TError = HTTPValidationError>(brandId: string,
+    advertisementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDeliveryQueryKey(brandId,advertisementId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof delivery>>> = ({ signal }) => delivery(brandId,advertisementId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: brandId !== null && brandId !== undefined && advertisementId !== null && advertisementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DeliveryQueryResult = NonNullable<Awaited<ReturnType<typeof delivery>>>
+export type DeliveryQueryError = HTTPValidationError
+
+
+/** @summary Delivery */
+export function useDelivery<TData = Awaited<ReturnType<typeof delivery>>, TError = HTTPValidationError>(
+ brandId: string,
+    advertisementId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof delivery>>,
+          TError,
+          Awaited<ReturnType<typeof delivery>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery */
+export function useDelivery<TData = Awaited<ReturnType<typeof delivery>>, TError = HTTPValidationError>(
+ brandId: string,
+    advertisementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof delivery>>,
+          TError,
+          Awaited<ReturnType<typeof delivery>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery */
+export function useDelivery<TData = Awaited<ReturnType<typeof delivery>>, TError = HTTPValidationError>(
+ brandId: string,
+    advertisementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Delivery */
+export function useDelivery<TData = Awaited<ReturnType<typeof delivery>>, TError = HTTPValidationError>(
+ brandId: string,
+    advertisementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof delivery>>, TError, TData>>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDeliveryQueryOptions(brandId,advertisementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPauseAdUrl = (brandId: string,
+    advertisementId: string,) => {
+
+
+
+
+  return `/v1/brands/${brandId}/social/ads/${advertisementId}/pause`
+}
+
+/**
+ * @summary Pause Ad
+ */
+export const pauseAd = async (brandId: string,
+    advertisementId: string, options?: Parameters<typeof gatewayFetch>[1]): Promise<unknown> => {
+
+  return gatewayFetch<unknown>(getPauseAdUrl(brandId,advertisementId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPauseAdMutationKey = () => ['pauseAd'] as const;
+
+export const getPauseAdMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseAd>>, TError,PauseAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pauseAd>>, TError,PauseAdMutationVariables, TContext> => {
+
+const mutationKey = getPauseAdMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pauseAd>>, PauseAdMutationVariables> = (props) => {
+          const {brandId,advertisementId} = props ?? {};
+
+          return  pauseAd(brandId,advertisementId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PauseAdMutationResult = NonNullable<Awaited<ReturnType<typeof pauseAd>>>
+
+    export type PauseAdMutationError = HTTPValidationError
+    export type PauseAdMutationVariables = {brandId: string;advertisementId: string}
+
+    /** @summary Pause Ad */
+export const usePauseAd = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseAd>>, TError,PauseAdMutationVariables, TContext>, request?: SecondParameter<typeof gatewayFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof pauseAd>>,
+        TError,
+        PauseAdMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPauseAdMutationOptions(options), queryClient);
+    }
 
 export const getSelectSocialAccountUrl = (brandId: string,) => {
 

@@ -1,5 +1,7 @@
 'use client';
 
+import {useQuery} from '@tanstack/react-query';
+import {gatewayFetch} from '@/api/client';
 import {ArrowLeft, ArrowRight} from 'lucide-react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -10,6 +12,7 @@ import {EmptyState, LoadingCards, LoadError} from '@/components/shared/feedback'
 import {PageHead} from '@/components/shared/page-head';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {AdvertisementHistory, useAdAccess} from '@/features/social/ads';
 import {ScheduledReels} from '@/features/social/reels';
 import {ConnectedAccounts} from '@/features/social/connected-accounts';
 import {SignOut} from '@/features/auth/sign-out';
@@ -112,7 +115,12 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   const [status, setStatus] = useState<RenderRecord['status']>();
   const limit = 12;
   const videos = section === 'videos';
-  const [scheduledView, setScheduledView] = useState(false);
+  const [videoView, setVideoView] = useState<'videos' | 'scheduled' | 'ads'>('videos');
+  const adAccess = useAdAccess(brand.id, videos);
+  const ads = useQuery({
+    queryKey: ['metaAds', brand.id], enabled: videos, retry: false,
+    queryFn: ({signal}) => gatewayFetch<unknown[]>(`/v1/brands/${brand.id}/social/ads`, {signal}),
+  });
   function pagination(more: boolean) {
     if (!offset && !more) return null;
     return <nav aria-label="Result pages" className="pagination">
@@ -133,18 +141,21 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
       </Link></Button>} />
     <div className="page-content workflow-stack">
       {videos && <div className="workflow-actions" aria-label="Video workspace views">
-        <Button variant={!scheduledView ? 'default' : 'outline'} aria-pressed={!scheduledView}
-          onClick={() => setScheduledView(false)}>My videos</Button>
-        <Button variant={scheduledView ? 'default' : 'outline'} aria-pressed={scheduledView}
-          onClick={() => setScheduledView(true)}>Scheduled</Button>
+        <Button variant={videoView === 'videos' ? 'default' : 'outline'} aria-pressed={videoView === 'videos'}
+          onClick={() => setVideoView('videos')}>My videos</Button>
+        <Button variant={videoView === 'scheduled' ? 'default' : 'outline'} aria-pressed={videoView === 'scheduled'}
+          onClick={() => setVideoView('scheduled')}>Scheduled</Button>
+        {(adAccess.data?.preparation_enabled || !!ads.data?.length || videoView === 'ads') && <Button variant={videoView === 'ads' ? 'default' : 'outline'}
+          aria-pressed={videoView === 'ads'} onClick={() => setVideoView('ads')}>Advertisements</Button>}
       </div>}
-      {videos && !scheduledView && <div className="workflow-actions" aria-label="Filter videos">
+      {videos && videoView === 'videos' && <div className="workflow-actions" aria-label="Filter videos">
         {([[undefined, 'All videos'], ['SUCCEEDED', 'Ready'], ['RUNNING', 'Rendering'], ['PENDING', 'Queued'], ['FAILED', 'Failed']] as const)
           .map(([value, name]) => <button type="button" className="workflow-chip" key={name}
             aria-pressed={status === value} onClick={() => {setStatus(value); setOffset(0);}}>{name}</button>)}
       </div>}
       {videos
-        ? scheduledView ? <ScheduledReels brandId={brand.id} /> : <RenderRecords brandId={brand.id} limit={limit} offset={offset} status={status} onMore={pagination} />
+        ? videoView === 'ads' ? <AdvertisementHistory brandId={brand.id} />
+          : videoView === 'scheduled' ? <ScheduledReels brandId={brand.id} /> : <RenderRecords brandId={brand.id} limit={limit} offset={offset} status={status} onMore={pagination} />
         : <CampaignRecords brandId={brand.id} limit={limit} offset={offset} onMore={pagination} />}
     </div>
   </>;

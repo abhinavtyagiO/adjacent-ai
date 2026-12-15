@@ -19,7 +19,7 @@ def blocked(message):
     return DomainError("REEL_INELIGIBLE", message, 422)
 
 
-def resolve_release(db, brand, render_id, *, lock=False):
+def resolve_release(db, brand, render_id, *, lock=False, paid=False):
     s = get_settings()
     job = db.get(RenderJob, render_id)
     spec = db.get(VideoSpec, job.spec_id) if job else None
@@ -81,6 +81,12 @@ def resolve_release(db, brand, render_id, *, lock=False):
         channels = {
             x.casefold().replace("-", "_").replace(" ", "_") for x in grants.get("channels", [])
         }
+        if paid:
+            if "meta_ads" not in channels or grants.get("territories") or grants.get("valid_until"):
+                raise blocked(
+                    "A source license does not explicitly cover unrestricted Meta advertising."
+                )
+            continue
         if (
             grants.get("territories")
             or grants.get("valid_until")

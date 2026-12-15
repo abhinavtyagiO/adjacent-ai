@@ -103,9 +103,12 @@ def factory(database_url, monkeypatch):
     get_settings.cache_clear()
     factory = session_factory(database_url)
     with factory.begin() as session:
+        # Truncating the full test schema can take longer on shared CI runners.
+        session.execute(text("SET LOCAL statement_timeout = '60s'"))
         session.execute(
             text(
-                "TRUNCATE reel_publications, social_login_attempts, social_connections, "
+                "TRUNCATE meta_advertisements, reel_publications, "
+                "social_login_attempts, social_connections, "
                 "creative_plan_media, creative_plan_revisions, "
                 "creative_run_calls, creative_runs, "
                 "media_import_items, media_import_batches, media_moment_versions, "

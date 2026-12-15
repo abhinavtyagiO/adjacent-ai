@@ -21,7 +21,7 @@ test('link Instagram without a Page, reload, reconnect and locally disconnect', 
   await button('Connect Instagram').click();
   await button('Use @orbit_demo').click();
   await expect(page.getByText('New weekly planner')).toBeVisible();
-  await expect(page.getByText(/Ad access not granted/)).toBeVisible();
+  await expect(page.getByText(/Meta Ads/)).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('@orbit_demo', {exact: true})).toBeVisible();
   await button('Refresh').click();
