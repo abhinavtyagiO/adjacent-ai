@@ -96,11 +96,17 @@ def options(db, config, brand_id, campaign_id=None, commercial=False):
             uses[UUID(i["asset_id"])],
         )
     )
+    segments = profile.sections.get("customer_personas_and_audience_segments", {}).get(
+        "segments", []
+    )
     for i in items:
         if i["kind"] != "footage":
             continue
         i["recommended"] = application
         m = i["moment"]
+        audience = brief.get("audience")
+        if not audience and segments:
+            audience = max(segments, key=lambda segment: len(terms(segment) & terms(m))).get("name")
         i["hooks"] = {}
         for d in [None, *[x for x in items if x["kind"] == "demo" and x["preview"]]]:
             if (
@@ -123,7 +129,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False):
                 brand.name,
                 feature,
                 demo.get("problem") or m.get("problem"),
-                brief.get("audience"),
+                audience,
                 m,
                 brief,
                 history,
@@ -199,18 +205,44 @@ def build(run, clip, demo, music, hook, pattern, index):
         ),
         reverse=True,
     )
-    payoff = (demo or clip)["moment"]["activity"]
+    moment = (demo or clip)["moment"]
+    payoff = moment["activity"]
+    audience = brief.get("audience")
+    origin = "BRIEF" if audience else "HYPOTHESIS"
+    proofs = evidence[:5]
+    if not audience:
+        segments = [
+            i
+            for i in evidence
+            if i["path"].startswith("/customer_personas_and_audience_segments/")
+            and i["path"].endswith("/name")
+            and 0 < len(i["text"]) <= 180
+        ]
+        if segments:
+            segment = max(
+                segments,
+                key=lambda i: len(terms(i["text"]) & terms([moment, clip["moment"], hook])),
+            )
+            audience = segment["text"]
+            origin = "BIP"
+            if segment not in proofs:
+                proofs.append(segment)
+    if not audience:
+        audience = "People interested in " + (
+            moment.get("feature") or clip["moment"].get("feature") or "this activity"
+        )
+
     plan = Plan.model_validate(
         dict(
             key=f"silent-{index}",
             starting_point="MEDIA",
             purpose="Show " + payoff,
             objective=brief.get("objective") or "Awareness",
-            audience=brief.get("audience") or "People interested in " + payoff,
-            audience_origin="BRIEF" if brief.get("audience") else "HYPOTHESIS",
+            audience=audience,
+            audience_origin=origin,
             audience_response="Recognize the problem",
             offering_key=brief["offering_key"],
-            evidence_ids=[i["id"] for i in evidence[:5]],
+            evidence_ids=[i["id"] for i in proofs],
             format="SILENT_UGC",
             duration_ms=total,
             mechanism=pattern,

@@ -39,6 +39,12 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   await page.getByRole('button', { name: /Kai/ }).click();
   await page.getByLabel('Opening hook').fill('Wait, Opal can block distracting apps?');
   await page.getByLabel('Seconds', { exact: true }).fill('6');
+  for (const label of ['Activity preview', 'Recording preview']) {
+    const scene = page.getByLabel(label);
+    await expect.poll(() => scene.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThan(1);
+    await scene.evaluate((el: HTMLVideoElement) => {el.currentTime = 1.2});
+    await expect.poll(() => scene.evaluate((el: HTMLVideoElement) => el.seeking)).toBe(false);
+  }
   await capture('editor');
   await page.getByRole('button', { name: 'Create private draft' }).click();
   const video = page.getByLabel('Rendered video').first();
