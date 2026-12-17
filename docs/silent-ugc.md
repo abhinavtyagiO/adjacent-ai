@@ -75,7 +75,7 @@ Migration 0018 adds four tables. It leaves old media, campaigns, grants and rend
 | ugc_hooks | Source and structure digest, editorial metadata and latest observation |
 | ugc_observations | Source and time keyed metrics with a foreign key to the exact creative plan revision |
 
-The API uses the existing trusted single-workspace deployment. Set distinct credentials and a workspace UUID per deployment. This does not provide public multi-user tenant authentication. Demos live in brand libraries, carry the workspace scope and are excluded from legacy browsing and shared retrieval. Previews use the authenticated same-origin streaming gateway. Raw storage keys stay server-side in this editor.
+The API uses the existing trusted single-workspace deployment. Set distinct credentials and a workspace UUID per deployment. This does not provide public multi-user tenant authentication. Demos live in brand libraries, carry the workspace scope and are excluded from legacy browsing and shared retrieval. Video previews use silent MP4 derivatives restricted to the annotated interval through the authenticated same-origin streaming gateway. Raw storage keys stay server-side in this editor.
 
 The existing intake hashes and validates originals. The local frame sampler measures motion and saves timestamped evidence. Operator and owner labels supply the semantics. Cards preserve the distinction between absent audio and a missing transcript. There is no new speech inference. Existing authorized audiovisual workflows remain independent.
 

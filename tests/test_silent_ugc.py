@@ -128,6 +128,27 @@ def test_render(client, factory, tmp_path, monkeypatch, fitness):
     assert len(client.get(base).json()) == 2
     feature = "workout timer" if fitness else "app blocking"
     problem = "losing count" if fitness else "endless scrolling"
+    source = FILES / ("fitness.mp4" if fitness else "demo.mp4")
+    recording = tmp_path / "recording.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            str(source),
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=6",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            str(recording),
+        ],
+        check=True,
+    )
     res = client.post(
         base + "/demo",
         params=dict(
@@ -136,11 +157,21 @@ def test_render(client, factory, tmp_path, monkeypatch, fitness):
             activity="Start phone " + feature,
             benefit="Focus",
             owned=True,
+            start_ms=1000,
+            end_ms=5000,
         ),
-        content=(FILES / ("fitness.mp4" if fitness else "demo.mp4")).read_bytes(),
+        content=recording.read_bytes(),
     )
     assert res.status_code == 200, res.text
     demo = res.json()["id"]
+    preview = tmp_path / "preview.mp4"
+    preview.write_bytes(client.get(base + "/media/" + demo).content)
+    from app.video.process import MediaProcessor
+
+    processor = MediaProcessor(20)
+    details = processor.describe(processor.probe(preview), preview.stat().st_size)
+    assert details["audio_streams"] == 0
+    assert details["duration_seconds"] == pytest.approx(4, abs=0.08)
     rows = client.get(base).json()
     clip = next(i for i in rows if i["kind"] == "footage")
     draft = dict(

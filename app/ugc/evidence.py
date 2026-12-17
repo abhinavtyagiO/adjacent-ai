@@ -46,6 +46,42 @@ def index(db, config, asset, annotation, duration):
             intake.storage.stage(f"{prefix}/{sample.frame.id}.jpg", sample.path)
             for sample in sampled
         ]
+        preview = None
+        if asset.permissions.get("customer_preview") and asset.purpose in (
+            "UGC_FOOTAGE",
+            "UGC_DEMO",
+        ):
+            output = folder / "preview.mp4"
+            intake.processor.ffmpeg(
+                source,
+                "-ss",
+                annotation.start_ms / 1000,
+                "-t",
+                (end - annotation.start_ms) / 1000,
+                "-map",
+                "0:v:0",
+                "-map_metadata",
+                "-1",
+                "-map_chapters",
+                "-1",
+                "-an",
+                "-vf",
+                "scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+                "-c:v",
+                "libx264",
+                "-threads",
+                "2",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                output,
+                code="UGC_PREVIEW_FAILED",
+            )
+            preview = intake.storage.stage(f"{prefix}/preview.mp4", output)
+            keys.append(preview)
     intake.storage.publish(db, keys)
     db.add(
         VisualEvidence(
@@ -79,7 +115,7 @@ def index(db, config, asset, annotation, duration):
         moment_revision=1,
         audio_state=state,
         finished_at=now(),
-        diagnostics={"ugc": annotation.model_dump()},
+        diagnostics={"ugc": annotation.model_dump(), "preview_key": preview},
     )
     db.add(job)
     db.flush()

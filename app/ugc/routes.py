@@ -13,6 +13,7 @@ from app.models import Brand
 from app.video.models import MediaAsset
 from app.video.routes import object_response, private_media
 
+from .evidence import analysis
 from .library import Asset, Moment, ingest
 from .planner import Draft, check, create, options
 
@@ -59,11 +60,10 @@ def preview(
             row = require(session, MediaAsset, uid)
             if row.media_type == "IMAGE":
                 return object_response(row.thumbnail_key, "image/jpeg")
-            return object_response(
-                row.original_key,
-                "video/webm" if row.details["extension"] == "webm" else "video/mp4",
-                request.headers.get("range"),
-            )
+            evidence = analysis(session, row)
+            key = evidence.diagnostics.get("preview_key") if evidence else None
+            if key:
+                return object_response(key, "video/mp4", request.headers.get("range"))
     raise DomainError("NOT_FOUND", "Preview unavailable", 404)
 
 
