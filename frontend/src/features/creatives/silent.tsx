@@ -54,7 +54,7 @@ const formats = [
     'Awareness · 4–12s',
     'TEXT_OVER_BACKGROUND',
   ],
-];
+] as const;
 type Recipe = {
   hook: string;
   seconds: number;
@@ -71,7 +71,7 @@ type Props = {
   campaign?: string;
   fixed?: number;
   busy: boolean;
-  existing: (format: string) => void;
+  existing: (format: Exclude<(typeof formats)[number][4], 'SILENT_UGC'>) => void;
   done: (id: string) => void;
 };
 
@@ -237,7 +237,7 @@ export function SilentStudio(props: Props) {
                   variant={id === 'silent' ? 'default' : 'outline'}
                   disabled={props.busy || (id === 'silent' && !clips.length)}
                   onClick={() => {
-                    if (id === 'silent') {
+                    if (format === 'SILENT_UGC') {
                       setOpen(true);
                       setParent(undefined);
                       edit('');

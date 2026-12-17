@@ -8,7 +8,7 @@ import {useRef, useState} from 'react';
 import {
   getCampaignRunsQueryKey, getGetCampaignQueryKey, getRecommendationsQueryKey,
   runCampaign, runRecommendations, useCampaignRuns, useGetCampaign, useRecommendations,
-  type BrandRecord, type CampaignRecord, type RunSummary,
+  type RunRequestPreferredFormat, type BrandRecord, type CampaignRecord, type RunSummary,
 } from '@/api/generated/workspace';
 import {WorkspaceApiError} from '@/api/client';
 import {EmptyState, LoadingCards} from '@/components/shared/feedback';
@@ -79,12 +79,12 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
   }
 
   const start = useMutation({
-    mutationFn: (choice: boolean|string) => {
-      const commercial=choice===true;
-      const preferred_format=typeof choice==='string'?choice:undefined;
+    mutationFn: (choice: boolean | NonNullable<RunRequestPreferredFormat>) => {
+      const commercial = choice === true;
+      const preferred_format = typeof choice === 'string' ? choice : undefined;
       const attempt = `${scope}/${revision}/${selected ?? 'first'}/${choice}`;
       if (pendingKey.current?.attempt !== attempt) pendingKey.current = {attempt, key: crypto.randomUUID()};
-      const request = {preferred_format,expected_revision: revision, request_key: pendingKey.current.key,
+      const request = {preferred_format, expected_revision: revision, request_key: pendingKey.current.key,
         parent_run_id: commercial ? null : selected ?? null, auto_render: !commercial,
         ...(commercial ? {intended_use: 'COMMERCIAL' as const, ...(campaign ? {} : {channel: 'Instagram'})} : {})};
       return campaign ? runCampaign(scope, request) : runRecommendations(scope, request);

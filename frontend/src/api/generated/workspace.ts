@@ -797,6 +797,15 @@ export const RunRequestIntendedUse = {
   COMMERCIAL: 'COMMERCIAL',
 } as const;
 
+export type RunRequestPreferredFormat = typeof RunRequestPreferredFormat[keyof typeof RunRequestPreferredFormat] | null;
+
+
+export const RunRequestPreferredFormat = {
+  FULL_FRAME_REACTION: 'FULL_FRAME_REACTION',
+  TEXT_OVER_BACKGROUND: 'TEXT_OVER_BACKGROUND',
+  KEYED_REACTION: 'KEYED_REACTION',
+} as const;
+
 export type RunRequestThirdCall = typeof RunRequestThirdCall[keyof typeof RunRequestThirdCall];
 
 
@@ -823,6 +832,7 @@ export interface RunRequest {
   intended_use?: RunRequestIntendedUse;
   marketing_model?: string | null;
   parent_run_id?: string | null;
+  preferred_format?: RunRequestPreferredFormat;
   region?: string | null;
   /** @pattern ^[a-zA-Z0-9._-]{1,100}$ */
   request_key: string;
