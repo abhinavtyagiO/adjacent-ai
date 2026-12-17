@@ -1,0 +1,53 @@
+import { test, expect } from '@playwright/test';
+import { fixturePassphrase } from '../playwright.config';
+
+test('assemble a private reaction and a customer recording', async ({ page }) => {
+  test.skip(!process.env.UGC_BROWSER, 'Use an empty UGC browser database');
+  test.setTimeout(155000);
+  const capture = async (name: string) => {
+    if (process.env.UGC_SHOTS)
+      await page.screenshot({ path: process.env.UGC_SHOTS + '/' + name + '.png', fullPage: true });
+  };
+  await page.goto('/sign-in');
+  await page.getByLabel('Workspace passphrase').fill(fixturePassphrase);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Switch brand').waitFor();
+  const id = await page.locator('option').filter({ hasText: 'Opal' }).first().getAttribute('value');
+  await page.goto('/workspace/' + id + '/recommendations');
+  const use = page.getByRole('button', { name: 'Use Silent UGC' });
+  await expect(use).toBeEnabled();
+  await capture('gallery');
+  await use.click();
+  await page.getByRole('button', { name: /Kai/ }).click();
+  await page.getByText('Add an application recording').click();
+  await page.locator('input[type=file]').setInputFiles('public/formats/demo.mp4');
+  for (const [key, value] of Object.entries({
+    feature: 'app blocking',
+    activity: 'Start phone app blocking',
+    problem: 'endless scrolling',
+    benefit: 'Focus',
+  }))
+    await page.locator('input[name=' + key + ']').fill(value);
+  await page.getByLabel(/I own this recording/).check();
+  await page.getByRole('button', { name: 'Save recording' }).click();
+  await expect(page.getByLabel('Recording preview')).toBeVisible();
+  await page.getByText('Add an application recording').click();
+  await page.getByRole('button', { name: /Kai/ }).click();
+  await page.getByLabel('Opening hook').fill('Wait, Opal can block distracting apps?');
+  await page.getByLabel('Seconds', { exact: true }).fill('6');
+  await capture('editor');
+  await page.getByRole('button', { name: 'Create private draft' }).click();
+  const video = page.getByLabel('Rendered video').first();
+  await expect(video).toBeVisible({ timeout: 95000 });
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThan(0);
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download MP4' }).first().click();
+  expect(await (await download).failure()).toBeNull();
+  await capture('draft');
+  await page
+    .getByRole('button', { name: /Edit scenes/ })
+    .first()
+    .click();
+  await expect(page.getByLabel('Opening hook')).toHaveValue('Wait, Opal can block distracting apps?');
+  await expect(page.getByLabel('Recording preview')).toBeVisible();
+});

@@ -21,6 +21,10 @@ function allow(path: string, methods: Method[], query: string[] = [], options?: 
 }
 
 const policies = [
+  allow(`${brand}/ugc`, ['GET','POST'], ['campaign','commercial']),
+  allow(`${brand}/ugc/drafts/${uuid}`, ['GET']),
+  allow(`${brand}/ugc/media/${uuid}`, ['GET'], ['campaign','commercial'], {media:true}),
+  allow(`${brand}/ugc/demo`, ['POST'], ['owned','commercial','feature','activity','problem','benefit','start_ms','end_ms'], {upload:true}),
   allow(`${brand}/social/connections`, ['GET']),
   allow(`${brand}/social/ads`, ['GET', 'POST']),
   allow(`${brand}/social/ads/delivery-access`, ['GET']),

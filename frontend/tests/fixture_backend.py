@@ -425,6 +425,10 @@ def offline_app(database, stock):
 
     settings = get_settings()
     factory = session_factory(database)
+    if os.getenv("UGC_BROWSER"):
+        from tests.test_silent_ugc import setup_library
+
+        setup_library(factory, settings, stock.parent)
     extraction = ExtractionWorker(factory, settings, FixtureWebsite(), FixtureOnboarding())
     creative = CreativeWorker(
         factory, settings, MockCreativeTransport(settings, on_generate=specify_visual_direction)

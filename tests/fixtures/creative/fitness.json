@@ -1,0 +1,10 @@
+{
+  "fixture_origin": "Fictional workout app for local rendering only",
+  "brief": {"objective":"Awareness","audience":"Runners","promotion_scope":"BRAND","target_platform":"Instagram Reels","duration_seconds":6},
+  "profile": {
+    "brand_identity":{"name":"Stride Lab","website_url":"https://stride.example/","description":"Stride Lab is a fitness app with a workout timer for interval training."},
+    "business_positioning":{"category":"Fitness app","industry":"Fitness"}
+  },
+  "provenance":[{"path":"/brand_identity/description","origin":"USER","citations":[]}],
+  "documents":[{"url":"https://stride.example/","title":"Interval training","text":"Stride Lab is a fitness app with a workout timer for interval training.","source_type":"website","metadata":{}}]
+}
