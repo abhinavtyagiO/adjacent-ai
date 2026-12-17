@@ -696,6 +696,7 @@ summary { cursor: pointer; font-weight: 540; font-size: 14px; }
 .ugc-preview video {width:100%;aspect-ratio:9/16;display:block;}
 .ugc-preview strong {position:absolute;left:50%;transform:translate(-50%,-50%);pointer-events:none;background:white;padding:4px 7px;border-radius:7px;font-size:clamp(12px,1.2vw,18px);text-align:center;width:max-content;max-width:80%;overflow-wrap:anywhere;}
 .ugc-fields {display:grid;gap:12px;align-content:start;min-width:0;grid-template-columns:minmax(0,1fr);}
+.ugc-search {width:min(100%, 32rem);}
 .ugc-fields label {font-size:13px;font-weight:550;min-width:0;}
 .ugc-fields :is(select,textarea,input:not([type=checkbox])) {display:block;width:100%;border:1px solid var(--border);border-radius:9px;padding:9px;margin-top:5px;font-size:14px;font-weight:400;background:var(--surface);}
 .ugc-people {display:flex;gap:10px;overflow:auto;}

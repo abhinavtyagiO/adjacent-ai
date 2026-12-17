@@ -383,6 +383,74 @@
         "title": "AdView",
         "type": "object"
       },
+      "Adapt": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_inference": {
+            "title": "Allow Inference",
+            "type": "boolean"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "commercial": {
+            "default": false,
+            "title": "Commercial",
+            "type": "boolean"
+          },
+          "demo": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo"
+          },
+          "footage": {
+            "format": "uuid",
+            "title": "Footage",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[a-zA-Z0-9._-]{1,100}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "seconds": {
+            "maximum": 60.0,
+            "minimum": 3.0,
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "footage",
+          "seconds",
+          "allow_inference"
+        ],
+        "title": "Adapt",
+        "type": "object"
+      },
       "AnalysisRecord": {
         "additionalProperties": false,
         "description": "Status and provenance without dialogue text, storage paths or lease credentials.",
@@ -2954,6 +3022,18 @@
             "minLength": 1,
             "title": "Hook",
             "type": "string"
+          },
+          "hook_run": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hook Run"
           },
           "key": {
             "pattern": "^[a-zA-Z0-9._-]{1,100}$",
@@ -13965,6 +14045,134 @@
           }
         },
         "summary": "Draft Sources"
+      }
+    },
+    "/v1/brands/{brand_id}/ugc/hooks": {
+      "post": {
+        "operationId": "submit_hooks_v1_brands__brand_id__ugc_hooks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Adapt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Hooks"
+      }
+    },
+    "/v1/brands/{brand_id}/ugc/hooks/{uid}": {
+      "get": {
+        "operationId": "hook_status_v1_brands__brand_id__ugc_hooks__uid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hook Status"
       }
     },
     "/v1/brands/{brand_id}/ugc/media/{uid}": {

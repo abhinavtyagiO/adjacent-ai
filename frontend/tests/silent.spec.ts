@@ -16,12 +16,23 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   await page.goto('/workspace/' + id + '/recommendations');
   const use = page.getByRole('button', { name: 'Use Silent UGC' });
   await expect(use).toBeEnabled();
-  const previews=page.locator('.ugc-formats video');
+  const previews = page.locator('.ugc-formats video');
   await expect(previews).toHaveCount(4);
-  await expect.poll(()=>previews.evaluateAll(els=>els.every(el=>(el as HTMLVideoElement).readyState>=2))).toBe(true);
-  expect(await previews.evaluateAll(els=>new Set(els.map(el=>el.getBoundingClientRect().left)).size)).toBeGreaterThan(1);
+  await expect
+    .poll(() => previews.evaluateAll((els) => els.every((el) => (el as HTMLVideoElement).readyState >= 2)))
+    .toBe(true);
+  expect(
+    await previews.evaluateAll((els) => new Set(els.map((el) => el.getBoundingClientRect().left)).size),
+  ).toBeGreaterThan(1);
   await capture('gallery');
   await use.click();
+  const search = page.getByRole('searchbox', { name: /Find a creator/ });
+  await search.fill('Kai SURPRISED desk');
+  await expect(page.getByLabel(/Activity · Expression/)).toContainText('surprised');
+  await search.fill('nobody');
+  await expect(page.getByText(/No matching approved/)).toBeVisible();
+  await search.fill('');
+  if (!process.env.UGC_BROWSER_AI) await expect(page.getByText('Request AI suggestions')).toHaveCount(0);
   await page.getByRole('button', { name: /Kai/ }).click();
   await page.getByText('Add an application recording').click();
   await page.locator('input[type=file]').setInputFiles('public/formats/demo.mp4');
@@ -37,12 +48,30 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   await expect(page.getByLabel('Recording preview')).toBeVisible();
   await page.getByText('Add an application recording').click();
   await page.getByRole('button', { name: /Kai/ }).click();
-  await page.getByLabel('Opening hook').fill('Wait, Opal can block distracting apps?');
+  await page.getByLabel('Opening hook').fill('POV: The reading gets hard. Your thumb opens Instagram.');
   await page.getByLabel('Seconds', { exact: true }).fill('6');
+  if (process.env.UGC_BROWSER_AI) {
+    await expect(page.getByText(/may incur charges/)).toBeVisible();
+    await page.getByRole('button', { name: 'Request AI suggestions' }).click();
+    const suggestion = page.getByText('POV: Your thumb opens Instagram before the textbook.', {
+      exact: true,
+    });
+    await expect(suggestion).toBeVisible({ timeout: 15000 });
+    await expect(page.getByLabel('Opening hook')).toHaveValue(
+      'POV: The reading gets hard. Your thumb opens Instagram.',
+    );
+    await suggestion.click();
+    await expect(page.getByLabel('Opening hook')).toHaveValue(
+      'POV: Your thumb opens Instagram before the textbook.',
+    );
+    await page.getByLabel('Opening hook').fill('POV: The reading gets hard. Your thumb opens Instagram.');
+  }
   for (const label of ['Activity preview', 'Recording preview']) {
     const scene = page.getByLabel(label);
     await expect.poll(() => scene.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThan(1);
-    await scene.evaluate((el: HTMLVideoElement) => {el.currentTime = 1.2});
+    await scene.evaluate((el: HTMLVideoElement) => {
+      el.currentTime = 1.2;
+    });
     await expect.poll(() => scene.evaluate((el: HTMLVideoElement) => el.seeking)).toBe(false);
   }
   await capture('editor');
@@ -58,6 +87,8 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
     .getByRole('button', { name: /Edit scenes/ })
     .first()
     .click();
-  await expect(page.getByLabel('Opening hook')).toHaveValue('Wait, Opal can block distracting apps?');
+  await expect(page.getByLabel('Opening hook')).toHaveValue(
+    'POV: The reading gets hard. Your thumb opens Instagram.',
+  );
   await expect(page.getByLabel('Recording preview')).toBeVisible();
 });

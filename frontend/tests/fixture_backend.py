@@ -18,7 +18,7 @@ from sqlalchemy.engine import make_url
 
 from alembic import command
 from app.config import get_settings
-from app.creative.engine.schemas import EvaluationResult
+from app.creative.engine.schemas import EvaluationResult, HookBatch
 from app.creative.engine.service import queue_on_confirmation
 from app.creative.engine.worker import RunWorker
 from app.creative.models import Campaign, CreativeConcept, CreativeJob, ResearchSnapshot
@@ -298,6 +298,15 @@ class FixtureEngine:
         self.settings = settings
 
     async def request_structured(self, payload, schema, _prompt, _stage, _model, _effort, _tokens):
+        if schema is HookBatch:
+            return {
+                "hooks": [
+                    dict(
+                        pattern_id="seed.discovery",
+                        text="POV: Your thumb opens Instagram before the textbook.",
+                    )
+                ]
+            }
         if schema is EvaluationResult:
             return {
                 "assessments": [
@@ -458,6 +467,7 @@ def offline_app(database, stock):
         stop = asyncio.Event()
         with (
             patch("app.api.routes.extraction_binding", return_value={}),
+            patch("app.ugc.adapt.extraction_binding", return_value={}),
             patch("app.creative.routes.extraction_binding", return_value={}),
             patch("app.creative.engine.routes.extraction_binding", return_value={}),
             patch("app.creative.engine.service.queue_on_confirmation", queue_selected_profile),
@@ -503,6 +513,7 @@ def main():
                 "DATABASE_URL": database,
                 "MEDIA_STORAGE_PATH": media,
                 "LLM_PROVIDER": "openai_chatgpt",
+                "UGC_HOOK_INFERENCE_ENABLED": "true" if os.getenv("UGC_BROWSER_AI") else "false",
                 "EXTRACTION_MODE": "draft_first",
                 "LLM_MAX_ATTEMPTS": "1",
                 "JOB_MAX_ATTEMPTS": "1",
