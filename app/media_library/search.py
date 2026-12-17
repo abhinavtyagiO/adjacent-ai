@@ -46,6 +46,7 @@ class MomentRetriever:
                 MediaAsset.library_id.in_(access.library_ids),
                 True if asset_ids is None else MediaAsset.id.in_(asset_ids),
                 MediaAsset.status == "READY",
+                MediaAsset.purpose != "UGC_DEMO",
                 MediaAsset.content_hash == UnderstandingJob.source_hash,
                 MediaAsset.details["usage_permission"].astext.in_(
                     ("CAMPAIGN_RENDER", "PRIVATE_REFERENCE")
