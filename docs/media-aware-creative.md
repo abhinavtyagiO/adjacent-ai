@@ -256,3 +256,7 @@ footage make the brand connection memorable.
   useful choice.
 - Use saved and discarded recommendations to personalize future ranking after enough feedback
   has been collected.
+
+## Silent creator footage
+
+[Import creators, review footage and trace Silent UGC renders](silent-ugc.md).

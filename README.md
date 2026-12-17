@@ -1,5 +1,7 @@
 # Brand Intelligence Backend — Phase 1C P0
 
+[Create Silent UGC and import approved creators](docs/silent-ugc.md)
+
 A FastAPI backend for registering a company URL, crawling public pages, extracting an
 draft-first Brand Intelligence Profile (BIP), reviewing/correcting it and confirming it.
 PostgreSQL is the only supported database in development, tests and deployment.
