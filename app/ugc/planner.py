@@ -22,6 +22,7 @@ from app.video.layered import enqueue_v2
 
 from .hooks import observed_categories, structures, suggestions, terms
 from .library import catalogue
+from .matching import assess, context_for, domains
 
 
 class Draft(Record):
@@ -29,6 +30,7 @@ class Draft(Record):
     revision: int = Field(ge=1)
     campaign: UUID | None = None
     parent: UUID | None = None
+    hook_run: UUID | None = None
     footage: UUID
     demo: UUID | None = None
     music: UUID | None = None
@@ -45,13 +47,14 @@ def check(ok, message):
         raise DomainError("UGC_SELECTION", message, 422)
 
 
-def options(db, config, brand_id, campaign_id=None, commercial=False):
+def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=None):
     brand = require(db, Brand, brand_id)
     profile = db.get(Profile, brand_id)
     check(profile, "Save a brand profile")
     campaign = require(db, Campaign, campaign_id) if campaign_id else None
     check(not campaign or campaign.brand_id == brand_id, "Campaign unavailable")
-    brief = campaign.brief if campaign else {}
+    defaults = profile.sections.get("marketing_defaults") or {}
+    brief = campaign.brief if campaign else {"cta": defaults.get("preferred_cta")}
     workspace = str(config.creative_workspace_id) if config.creative_workspace_id else None
     inputs = dict(
         workspace_id=workspace,
@@ -76,68 +79,50 @@ def options(db, config, brand_id, campaign_id=None, commercial=False):
         )
     )
     pool = structures(db)
-    history = observed_categories(db, brand_id, workspace)
-    context = terms([profile.sections, brief])
-    application = (
-        bool(
-            terms(
-                [
-                    profile.sections.get("brand_identity"),
-                    profile.sections.get("business_positioning"),
-                ]
-            )
-            & {"software", "mobile", "application", "fitness", "digital", "android", "ios"}
-        )
-        or " app " in str(profile.sections.get("brand_identity")).lower()
-    )
-    items.sort(
-        key=lambda i: (
-            -len(context & terms(i["moment"].get("contexts"))),
-            uses[UUID(i["asset_id"])],
-        )
-    )
-    segments = profile.sections.get("customer_personas_and_audience_segments", {}).get(
-        "segments", []
-    )
+    context = context_for(profile, brief, brand)
+    history = observed_categories(db, brand_id, workspace, context)
     for i in items:
         if i["kind"] != "footage":
             continue
-        i["recommended"] = application
-        m = i["moment"]
-        audience = brief.get("audience")
-        if not audience and segments:
-            audience = max(segments, key=lambda segment: len(terms(segment) & terms(m))).get("name")
-        i["hooks"] = {}
+        i.update(hooks={}, matches={}, recommended=bool(context["areas"]))
         for d in [None, *[x for x in items if x["kind"] == "demo" and x["preview"]]]:
-            if (
-                campaign
-                and i["available"] + (d["available"] if d else 0) < brief["duration_seconds"] * 1000
-            ):
-                continue
-            demo = d["moment"] if d else {}
-            if d and m.get("feature") and not terms(m["feature"]) & terms(demo["feature"]):
-                continue
-            if d and not terms([m["activity"], m["contexts"], m["feature"]]) & terms(
-                [demo["activity"], demo["feature"], demo["problem"], demo["angles"]]
-            ):
-                continue
-            feature = demo.get("feature") or m.get("feature")
-            if feature and not terms(feature) & context:
-                continue
-            hooks = suggestions(
-                db,
-                brand.name,
-                feature,
-                demo.get("problem") or m.get("problem"),
-                audience,
-                m,
-                brief,
-                history,
-                pool,
+            duration = (
+                brief.get("duration_seconds")
+                or seconds
+                or min(8 if d else 6, (i["available"] + (d["available"] if d else 0)) // 1000)
             )
-            if hooks:
-                i["hooks"][d["asset_id"] if d else ""] = hooks
-    return items
+            match = assess(i, d, context, uses[UUID(i["asset_id"])], duration, brief.get("cta"))
+            if not match:
+                continue
+            key = d["asset_id"] if d else ""
+            hooks, patterns = suggestions(
+                db, context, match, i["moment"], d["moment"] if d else {}, history, pool
+            )
+            i["hooks"][key] = hooks
+            i["matches"][key] = dict(match, patterns=patterns)
+        i["context"] = context
+    return sorted(
+        items,
+        key=lambda item: max((m["total"] for m in item.get("matches", {}).values()), default=-100),
+        reverse=True,
+    )
+
+
+def selection(db, config, brand_id, draft):
+    items = options(db, config, brand_id, draft.campaign, draft.commercial, draft.seconds)
+
+    def get(uid, kind):
+        item = next((i for i in items if i["asset_id"] == str(uid) and i["kind"] == kind), None)
+        check(item, "Select available " + kind)
+        return item
+
+    clip = get(draft.footage, "footage")
+    demo = get(draft.demo, "demo") if draft.demo else None
+    key = str(draft.demo or "")
+    check(clip["preview"] and (not demo or demo["preview"]), "Preview permission required")
+    check(key in clip["matches"], "Choose a compatible activity, recording and duration")
+    music = get(draft.music, "music") if getattr(draft, "music", None) else None
+    return items, clip, demo, music, key
 
 
 def interval(start, end):
@@ -161,7 +146,7 @@ def build(run, clip, demo, music, hook, pattern, index):
 
     def add(role, ref, item, start, end):
         check(end - start <= item["available"], "Selected source is too short")
-        selected[ref] = item
+        selected[ref] = {k: v for k, v in item.items() if k not in ("matches", "hooks", "context")}
         slots.append(
             dict(
                 role=role,
@@ -288,7 +273,9 @@ def create(db, config, brand_id, draft):
         intended_use="COMMERCIAL" if draft.commercial else "PRIVATE_DRAFT",
     )
     run = RunService(db, config).submit(request, {}, brand_id=brand_id, campaign_id=draft.campaign)
-    fingerprint = digest_json(draft.model_dump(mode="json"))
+    fingerprint = digest_json(
+        draft.model_dump(mode="json", exclude={"hook_run"} if not draft.hook_run else set())
+    )
     if run.status == "FINISHED":
         check(
             run.inputs.get("ugc") == fingerprint,
@@ -299,35 +286,24 @@ def create(db, config, brand_id, draft):
         run.research["brief"]["duration_seconds"] == draft.seconds,
         "Use the saved campaign duration",
     )
-    items = options(db, config, brand_id, draft.campaign, draft.commercial)
+    items, clip, demo, music, key = selection(db, config, brand_id, draft)
+    hooks = clip["hooks"][key].copy()
+    if draft.hook_run:
+        from .adapt import verified_hooks
 
-    def get(uid, kind):
-        item = next((i for i in items if i["asset_id"] == str(uid) and i["kind"] == kind), None)
-        check(item, "Select available " + kind)
-        return item
-
-    clip = get(draft.footage, "footage")
-    demo = get(draft.demo, "demo") if draft.demo else None
-    music = get(draft.music, "music") if draft.music else None
-    key = str(draft.demo or "")
-    check(clip["preview"] and (not demo or demo["preview"]), "Preview permission required")
-    check(key in clip["hooks"], "Choose footage matching this feature")
-    hooks = clip["hooks"][key]
-    check(
-        terms(draft.hook)
-        & terms(
-            [
-                require(db, Brand, brand_id).name,
-                *clip["moment"].values(),
-                *(demo or clip)["moment"].values(),
-            ]
-        ),
-        "Mention the feature or situation in the hook",
-    )
+        hooks = {**verified_hooks(db, run, draft), **hooks}
+    if draft.hook not in hooks:
+        subject = domains(draft.hook)
+        check(
+            not subject
+            or not clip["context"]["areas"]
+            or subject.intersection(clip["context"]["areas"]),
+            "Check the hook against the selected product",
+        )
     run.inputs = dict(
         run.inputs,
         ugc=fingerprint,
-        planner="silent-v1",
+        planner="silent-v2",
         require_reaction_audio=False,
         provider="manual",
         model=None,
@@ -346,11 +322,16 @@ def create(db, config, brand_id, draft):
         ):
             continue
         chosen = candidates[count % len(candidates)]
-        if hook not in chosen["hooks"][key] or not chosen["preview"]:
+        if (
+            hook not in chosen["hooks"][key]
+            or not chosen["preview"]
+            or hooks.get(hook, {}).get("method") == "llm"
+        ):
             chosen = clip
+        lineage = hooks.get(hook, dict(pattern=None, category="custom", method="user"))
         try:
             plan, selected, flags = build(
-                run, chosen, demo, music, hook, hooks.get(hook, "custom"), count
+                run, chosen, demo, music, hook, lineage["category"], count
             )
         except DomainError:
             if not count:
@@ -361,10 +342,18 @@ def create(db, config, brand_id, draft):
             caption_y=chosen["moment"]["caption_y"],
             payoff_y=(demo or chosen)["moment"]["caption_y"],
             variation_group=str(run.id),
-            planner="silent-v1",
+            planner="silent-v2",
         )
-        payload["hook_pattern"] = plan.mechanism
+        payload.update(
+            hook_pattern=lineage["pattern"],
+            hook_category=lineage["category"],
+            hook_generation=lineage,
+        )
+        match = chosen["matches"][key]
+        payload["compatibility"] = {k: v for k, v in match.items() if k != "patterns"}
         payload["angle"] = ((demo or chosen)["moment"].get("angles") or [plan.payoff])[0]
+        if lineage["method"] != "user":
+            payload["angle"] = lineage["category"]
         row = CreativePlanRevision(
             run_id=run.id,
             candidate_key=plan.key,

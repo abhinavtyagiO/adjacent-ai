@@ -225,3 +225,12 @@ class Regenerate(Schema):
         if len({entry.beat_index for entry in self.caption_edits}) != len(self.caption_edits):
             raise ValueError("Edit each beat once")
         return self
+
+
+class HookCandidate(Schema):
+    pattern_id: Short
+    text: Copy
+
+
+class HookBatch(Schema):
+    hooks: list[HookCandidate] = Field(min_length=1, max_length=7)

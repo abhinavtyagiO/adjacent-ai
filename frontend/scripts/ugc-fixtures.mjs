@@ -81,9 +81,47 @@ function scene(kind, t) {
     art +=
       box(28, 87, 304, 66, cream) +
       label(44, 127, alt ? 'Another notification?' : 'Wait, I can block apps?', ink, 23);
+  const screens = {
+    budget: ['This month', 'Spending by category', 'Coffee', '$ 84', 'Dining', '$ 132', 'Transit', '$ 58'],
+    travel: [
+      'London to Rome',
+      'Compare flight dates',
+      'Monday',
+      '£ 165',
+      'Tuesday',
+      '£ 116',
+      'Friday',
+      '£ 192',
+    ],
+    strength: [
+      'Training log',
+      'Squats · 40 kg',
+      'Last week',
+      '8 reps',
+      'Today',
+      '9 reps',
+      'Next session',
+      'Friday',
+    ],
+  };
+  if (screens[kind]) {
+    const [title, sub, ...rows] = screens[kind];
+    art = box(0, 0, 360, 640, ink, 0) + label(26, 115, title, cream, 32) + label(26, 160, sub, '#c9c2ff', 20);
+    for (let i = 0; i < 3; i++) {
+      const y = 211 + 90 * i;
+      const selected = t > 0.55 && i === (kind === 'budget' ? 0 : 1);
+      art +=
+        box(22, y, 316, 74, selected ? '#a2f4ca' : '#393457', 16) +
+        label(39, y + 44, rows[2 * i], selected ? ink : cream, 20) +
+        label(235, y + 44, rows[2 * i + 1], selected ? ink : cream, 20);
+    }
+    art += label(26, 540, 'Example data', '#b5aedb', 16);
+  }
   return Buffer.from(`<svg width="360" height="640" xmlns="http://www.w3.org/2000/svg">${art}</svg>`);
 }
-for (const kind of ['creator', 'alternate', 'demo', 'fitness', 'reaction', 'keyed', 'text', 'silent']) {
+for (const kind of process.argv[3]
+  ? process.argv.slice(3)
+  : ['creator', 'alternate', 'demo', 'fitness', 'reaction', 'keyed', 'text', 'silent']) {
   const ff = spawn(
     'ffmpeg',
     [

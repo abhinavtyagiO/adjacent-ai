@@ -29,6 +29,8 @@ class Moment(Record):
     framing: str = ""
     lighting: str = ""
     styling: str = ""
+    props: list[str] = []
+    quality: str = ""
     patterns: list[str] = []
     contexts: list[str] = []
     start_ms: int = Field(default=0, ge=0)
@@ -259,8 +261,27 @@ def catalogue(db, brand, inputs):
             evidence = analysis(db, row)
             if not evidence:
                 continue
+            from app.media_understanding.models import MomentVersion
+
+            saved = db.get(MomentVersion, (evidence.id, evidence.moment_revision, "m1"))
+            if not saved:
+                continue
+            item["card"] = {
+                k: saved.payload.get(k)
+                for k in (
+                    "action",
+                    "expression",
+                    "interpretations",
+                    "creative_uses",
+                    "storytelling_mechanisms",
+                    "composition",
+                )
+            }
             item.update(
-                analysis_id=str(evidence.id), moment_key="m1", moment_revision=1, range=[start, end]
+                analysis_id=str(evidence.id),
+                moment_key="m1",
+                moment_revision=evidence.moment_revision,
+                range=[start, end],
             )
         if card["kind"] == "music" and not row.details.get("audio_streams"):
             continue

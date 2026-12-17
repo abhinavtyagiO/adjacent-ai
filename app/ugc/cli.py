@@ -84,6 +84,7 @@ def execute(db, config, cmd):
             Observation(
                 key=digest_json(
                     [cmd["source"], cmd["plan_id"], cmd["revision"], cmd["kind"], cmd["at"]]
+                    + ([cmd["published_id"]] if cmd.get("published_id") else [])
                 ),
                 plan_id=plan.plan_id,
                 revision=plan.revision,

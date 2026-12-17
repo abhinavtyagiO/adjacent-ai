@@ -24,8 +24,6 @@ FILES = Path("frontend/public/formats")
 
 def setup_library(factory, config, folder, fitness=False):
     brand, _ = seed(factory, "fitness" if fitness else "opal")
-    feature = "workout timer" if fitness else "app blocking"
-    problem = "losing count" if fitness else "endless scrolling"
     with factory.begin() as db:
         profile = db.get(Profile, brand)
         profile.status = "CONFIRMED"
@@ -81,10 +79,10 @@ def setup_library(factory, config, folder, fitness=False):
             activity="Checking a phone",
             expression="surprised" if not i else "curious",
             environment="Study desk",
-            patterns=["discovery", "curiosity", "frustration", "regret", "comparison"],
-            contexts=["phone", feature],
-            feature=feature,
-            problem=problem,
+            props=["phone"],
+            quality="high",
+            movement="raises phone",
+            framing="medium",
         )
         ref = asset("reference", path, moment=moment)
         req = dict(

@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     creative_evaluator_timeout_seconds: float = Field(60, gt=0)
     # Shared creative engine. Confirmation queues recommendations unless disabled.
     creative_workspace_id: UUID | None = None
+    ugc_hook_inference_enabled: bool = False
     ugc_mock_enabled: bool = False
     ugc_max_cents: int = Field(0, ge=0)
     social_workspace_id: UUID | None = None

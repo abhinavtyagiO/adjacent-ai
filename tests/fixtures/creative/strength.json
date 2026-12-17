@@ -1,0 +1,49 @@
+{
+  "fixture_origin": "Fictional application for offline creative evaluation",
+  "brief": {
+    "objective": "Awareness",
+    "audience": "Lifters planning their next session",
+    "promotion_scope": "BRAND",
+    "target_platform": "Instagram Reels",
+    "duration_seconds": 6
+  },
+  "profile": {
+    "brand_identity": {
+      "name": "Rep Calendar",
+      "website_url": "https://strength.example/",
+      "description": "A fitness app for planning workouts and tracking progress in sets, weights and reps."
+    },
+    "business_positioning": {
+      "category": "Fitness",
+      "industry": "Fitness"
+    },
+    "customer_personas_and_audience_segments": {
+      "segments": [
+        {
+          "name": "Lifters planning their next session",
+          "description": "Lifters planning their next session",
+          "needs": [
+            "A fitness app for planning workouts and tracking progress in sets, weights and reps."
+          ],
+          "geography": []
+        }
+      ]
+    }
+  },
+  "provenance": [
+    {
+      "path": "/brand_identity/description",
+      "origin": "USER",
+      "citations": []
+    }
+  ],
+  "documents": [
+    {
+      "url": "https://strength.example/",
+      "title": "Rep Calendar",
+      "text": "A fitness app for planning workouts and tracking progress in sets, weights and reps.",
+      "source_type": "website",
+      "metadata": {}
+    }
+  ]
+}

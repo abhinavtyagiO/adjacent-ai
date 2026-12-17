@@ -13,6 +13,7 @@ from app.models import Brand
 from app.video.models import MediaAsset
 from app.video.routes import object_response, private_media
 
+from .adapt import Adapt, enabled, queue, status
 from .evidence import analysis
 from .library import Asset, Moment, ingest
 from .planner import Draft, check, create, options
@@ -20,6 +21,22 @@ from .planner import Draft, check, create, options
 router = APIRouter(
     prefix="/v1/brands/{brand_id}/ugc", dependencies=[Depends(private_media), Depends(authorize)]
 )
+
+
+@router.post("/hooks")
+def submit_hooks(brand_id: UUID, body: Adapt, session: DB):
+    return queue(session, get_settings(), brand_id, body)
+
+
+@router.get("/hooks/{uid}")
+def hook_status(brand_id: UUID, uid: UUID, session: DB):
+    from app.creative.engine.models import CreativeRun
+    from app.creative.engine.routes import require_workspace
+
+    run = require(session, CreativeRun, uid)
+    require_workspace(run, get_settings())
+    check(run.brand_id == brand_id, "Hook batch unavailable")
+    return status(session, run)
 
 
 @router.get("")
@@ -42,6 +59,7 @@ def gallery(brand_id: UUID, session: DB, campaign: UUID | None = None, commercia
                 "recommended",
             )
         }
+        | {"adapt_enabled": bool(enabled(get_settings()))}
         for item in options(session, get_settings(), brand_id, campaign, commercial)
     ]
 

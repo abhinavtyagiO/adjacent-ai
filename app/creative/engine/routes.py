@@ -132,7 +132,11 @@ def run_list(session, filters, limit, offset):
     rows = list(
         session.scalars(
             select(CreativeRun)
-            .where(*filters, column.is_(None) if workspace is None else column == workspace)
+            .where(
+                *filters,
+                CreativeRun.inputs["hook_selection"].astext.is_(None),
+                column.is_(None) if workspace is None else column == workspace,
+            )
             .order_by(CreativeRun.created_at.desc(), CreativeRun.id)
             .offset(offset)
             .limit(limit)

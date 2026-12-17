@@ -103,6 +103,7 @@ class RunService:
                 CreativeRun.brand_revision == brand.revision,
                 CreativeRun.brief_revision == (campaign.revision if campaign else None),
                 CreativeRun.status.in_(("PENDING", "RUNNING")),
+                CreativeRun.inputs["hook_selection"].astext.is_(None),
                 workspace_column == workspace if workspace else workspace_column.is_(None),
             )
             .limit(1)
@@ -434,6 +435,17 @@ class RunService:
             if content_changed
             else {**latest.decision, "edited_from": latest.revision},
         )
+        if run.inputs.get("ugc") and plan.hook != latest.payload["plan"]["hook"]:
+            original = latest.payload.get("hook_generation", {})
+            row.payload.update(
+                hook_category="custom",
+                hook_generation=dict(
+                    method="user",
+                    derived_from=original.get("pattern") or latest.payload.get("hook_pattern"),
+                    source_revision=latest.revision,
+                ),
+                hook_pattern=None,
+            )
         if latest.approval and not content_changed:
             row.approval = approval(run, row, latest.approval["authority"])
         self.session.add(row)
