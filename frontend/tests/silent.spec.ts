@@ -16,6 +16,10 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   await page.goto('/workspace/' + id + '/recommendations');
   const use = page.getByRole('button', { name: 'Use Silent UGC' });
   await expect(use).toBeEnabled();
+  const previews=page.locator('.ugc-formats video');
+  await expect(previews).toHaveCount(4);
+  await expect.poll(()=>previews.evaluateAll(els=>els.every(el=>(el as HTMLVideoElement).readyState>=2))).toBe(true);
+  expect(await previews.evaluateAll(els=>new Set(els.map(el=>el.getBoundingClientRect().left)).size)).toBeGreaterThan(1);
   await capture('gallery');
   await use.click();
   await page.getByRole('button', { name: /Kai/ }).click();
