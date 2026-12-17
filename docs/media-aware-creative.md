@@ -260,3 +260,28 @@ footage make the brand connection memorable.
 ## Silent creator footage
 
 [Import creators, review footage and trace Silent UGC renders](silent-ugc.md).
+
+### Silent UGC planning and hook lineage
+
+The media catalogue checks the current creator version, approval, grants, workspace, brand, original and analysis. A preview and a technically usable interval are required for editor selection. A generic reaction can stand alone. A recording needs evidence of product fit from the profile or campaign. A clearly contradictory activity or unrelated demonstration can be declined. The planner never writes brand context onto shared assets.
+
+The planner reads the pinned moment card, existing opportunity terms and operator labels. English concept groups relate distraction to focus, exercise to recovery, purchases to budgeting and fares to travel. An expression supplies preferred angles such as surprise for a discovery or annoyance for a familiar frustration. A visible device supports a reveal across categories. Additional preferences cover action, story role, intended audience, setting, product payoff, usable time, quality and past use. A different setting reduces fit without excluding the clip. Explicit eligible selections take priority. The saved revision includes the score components and the available opening window. These numbers describe suitability only. The current rules cannot recognize every niche, verify an annotation from pixels or judge humor reliably.
+
+The library ranks patterns by audience, format, platform, topic, expression and action. Local writing uses situations and reviewed structures. For example, a focus session can open with “POV: The reading gets hard. Your thumb opens Instagram.” A compatible recording shows the blocking control. The limited English situation library can repeat across similar products. Editors can add new structures through the operator CLI.
+
+On explicit consent the existing worker runs one HOOKS stage with up to seven candidates and at most 850 output tokens within the configured budget. It uses the same provider binding, strict structured response, lease, timeout, reservation and receipt recovery as generation. The extra request is optional because assembling imported footage has no other model stage. The planner filters unknown patterns, duplicate angles, repeated phrasing, disallowed terms, claim and testimonial cues, unrelated topics and lines exceeding the caption reading window. The editor makes the final decision. Heuristics cannot guarantee claim safety. The normal creative planner still receives pattern suggestions inside its existing request.
+
+### Observations and recommendation limits
+
+| Information | Existing record |
+| --- | --- |
+| Workspace, brand and revision, campaign, brief, platform | Creative run and frozen inputs |
+| Objective, audience, format, angle, final copy, pattern, method, variation and group | Plan revision, candidate key and variation group. Model suggestions link to their hook run and receipt. Caption edits retain the prior revision. |
+| Identity version, activity, footage and demo | Plan media selection with acquisition, moment version and generation job |
+| Publication ID and timestamp | Reel publication media_id and published_at via render and versioned video spec |
+| Observation time and engagement | UGC observation at the exact plan revision with source, optional published_id and numeric metrics. Examples include views, reach, impressions, watch_seconds, completion_rate, likes, comments, shares, saves and clicks. |
+| Credited installs and conversions | Separate attributed observation with attribution_method and metrics |
+
+No schema change beyond 0018 is required. Use fractional completion rates and cumulative views. Within the latest 500 observed samples for the workspace and brand, only Silent UGC for the same objective and platform contributes. Keep the latest valid snapshot per published ID, falling back to plan and revision when unavailable. Custom copy, invalid rates and attributed conversions do not train a hook category. Weight each publication by up to 100 views, using one for missing views. Center rates on 0.5, divide the weighted sum of deviations by total weight plus 100 and multiply by the publication count divided by four, capped at one. This neutral prior is a ranking convention. Missing history contributes zero. A single publication contributes at most 0.0625 and aggregate influence stays within half a relevance point. Raw observations remain intact.
+
+Backlog work includes recency weighting, finer contextual performance ranking by audience and placement, exploration versus exploitation, conversion optimization with validated attribution, automated creative experiments, and organic winner identification with paid promotion recommendations. There is no historical platform sync or automated promotion in this release.

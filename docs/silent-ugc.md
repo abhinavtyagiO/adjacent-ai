@@ -38,10 +38,10 @@ Use an authenticated operator shell with the application database and storage cr
 {"action":"submit","provider":"manual","key":"take-47-8","data":{"creator":"internal-47","version":1,"images":["PORTRAIT_UUID"],"reference":"REFERENCE_UUID","mode":"reference_guided","model":"actual-model-name","prompt":"Look up from the phone","seconds":6,"aspect":"9:16","resolution":"1080x1920","audio":"off","settings":{}}}
 ```
 
-5. Import the finished file. Describe what actually happened. Select an unobstructed caption center using `caption_y` between 0.18 and 0.65. Use feature and problem labels that match the intended brand or demo. Omit `actual_cents` when unknown. The private example below cannot be published.
+5. Import the finished file. Describe what actually happened. Select an unobstructed caption center using `caption_y` between 0.18 and 0.65. Describe visible actions, emotion, props, framing and environment. Optional quality labels are high, good or poor. Keep customer features and problems on the private demo. Older shared annotations still contribute a small preference. Omit `actual_cents` when unknown. The private example below cannot be published.
 
 ```json
-{"action":"asset","data":{"kind":"footage","job":"take-47-8","path":"/secure/output.mp4","source":"Manual export 47-8","rights":{"license_reference":"Output grant 47-8","private_draft":true,"customer_preview":true,"analyze_visual":true},"moment":{"activity":"Checking a phone","expression":"surprised","environment":"study desk","styling":"blue sweater","contexts":["student","focus"],"patterns":["discovery","curiosity","regret"],"feature":"app blocking","problem":"endless scrolling","caption_y":0.22}}}
+{"action":"asset","data":{"kind":"footage","job":"take-47-8","path":"/secure/output.mp4","source":"Manual export 47-8","rights":{"license_reference":"Output grant 47-8","private_draft":true,"customer_preview":true,"analyze_visual":true},"moment":{"activity":"Checking a phone","expression":"surprised","environment":"study desk","styling":"blue sweater","props":["phone"],"framing":"medium","quality":"high","caption_y":0.22}}}
 ```
 
 6. Check identity consistency, hands and motion, artifacts, safe text space, rights and the usable trim. Approve only after review. Submit `false` to reject or withdraw the clip. Playback rechecks eligibility.
@@ -52,12 +52,20 @@ Use an authenticated operator shell with the application database and storage cr
 
 For optional music import a licensed video container with an audio stream as `kind: music`. Grant private picture and audio use (`private_draft`, `private_audio`) or commercial picture and audio use as appropriate. The compiler uses only the music track. The operator must verify the track contains no dialogue. Audio-only files are outside this intake.
 
+## Hook suggestions and costs
+
+All default suggestions, scene changes, revisions and renders use zero new model calls. Filtering matches all typed words within the same available activity before grouping by creator. Clear the search to see every approved activity again.
+
+The optional **Request AI suggestions** button needs a confirmed profile, the usual application worker, a configured marketing account or explicitly enabled provider, and `UGC_HOOK_INFERENCE_ENABLED=true` on API and worker. Keep it off for a zero-inference deployment. It permits one structured text request per explicit click, subject to the creative engine request and token ceilings. Usage may incur provider charges or consume plan quota, including when the answer is unusable. The model receives brand research, selected scene descriptions and patterns. It gets no video or portrait bytes. Review the metadata for sensitive text before enabling the option.
+
+Clients POST to `/v1/brands/{brand_id}/ugc/hooks` with `allow_inference: true`, a unique key, revision, footage UUID, seconds and optional demo, campaign and commercial settings. Poll GET on the same path plus `/{run_id}`. Retry a lost POST with the original key and identical selection. Do not automatically resubmit on timeout. Check the creative run and its HOOKS receipt for pending, failed or uncertain dispatch. A new click authorizes another request. The UI keeps the current text while waiting. Choose a returned line to use it, or edit it. Preserve the batch ID as `hook_run` on the matching draft. Local copy remains available on failure, rejection or budget exhaustion.
+
 ## Hooks and outcomes
 
-Use `{"action":"list","kind":"job"}` or `{"action":"get","kind":"creator","key":"internal-47"}`. The available kinds are `job`, `creator` and `hook`. The planner includes 15 original structures. Add an authored pattern with a supported placeholder such as `{feature}` or `{problem}`.
+Use `{"action":"list","kind":"job"}` or `{"action":"get","kind":"creator","key":"internal-47"}`. The available kinds are `job`, `creator` and `hook`. The planner includes 17 original structures. Add an authored pattern with a supported placeholder such as `{feature}` or `{problem}`.
 
 ```json
-{"action":"hook","data":{"category":"curiosity","structure":"Why did I skip past {feature}?","provenance":"Editorial team","format":"SILENT_UGC","expressions":["surprised"]}}
+{"action":"hook","data":{"category":"curiosity","structure":"What makes {problem} so hard to spot?","provenance":"Editorial team","format":"SILENT_UGC","expressions":["surprised"]}}
 ```
 
 For an external observation add `source` (URL), `observed` (ISO date), and any available `platform`, `published`, `industry`, `audience`, `activities`, `metrics` and `relative`. Store original copy only with `permission`. Reimport the same source and structure to update the latest reading. Older dates are rejected. No external hook site is called.
@@ -79,7 +87,7 @@ The API uses the existing trusted single-workspace deployment. Set distinct cred
 
 The existing intake hashes and validates originals. The local frame sampler measures motion and saves timestamped evidence. Operator and owner labels supply the semantics. Cards preserve the distinction between absent audio and a missing transcript. There is no new speech inference. Existing authorized audiovisual workflows remain independent.
 
-The deterministic planner uses the saved research, hook templates, approved footage, reuse counts and matching demo labels. It runs the normal plan validator, then enqueues the existing VideoSpec v2 render in the same transaction. FFmpeg concatenates visuals and Remotion draws timed text. The normal planner receives hook structures within its existing request. No additional evaluator call is made. Review labels and claims manually. Semantic matching uses English terms and metadata, and caption placement depends on human review.
+The [planner](media-aware-creative.md#silent-creator-footage) ranks eligible footage using saved research, moment evidence, prior use and the recording’s intended payoff. It runs the normal plan validator, then enqueues the existing VideoSpec v2 render in the same transaction. FFmpeg concatenates visuals and Remotion draws timed text. The normal planner receives hook structures within its existing request. No additional evaluator call is made. Review labels and claims manually. Semantic matching uses English terms and metadata, and caption placement depends on human review.
 
 Trace a publication from `reel_publications.render_id` through `render_jobs.spec_id` and `video_specs.(plan_id, plan_revision)`. The plan and run preserve copy, angle, timing, audience, campaign, brand revision, planner and variation group. Selected media pin the moment revision, creator version and job key. Count costs once per generation key, even across edits. Artifact creation records render time.
 
@@ -88,7 +96,7 @@ Trace a publication from `reel_publications.render_id` through `render_jobs.spec
 - Check `{"action":"capabilities"}`. Manual import is always available. `UGC_MOCK_ENABLED=true` enables fixture tickets. `UGC_MAX_CENTS` defaults to zero. All positive dispatch estimates are blocked even if this limit increases.
 - Manual jobs wait at `AWAITING_IMPORT`. Repeat an interrupted import with the same file and metadata. Intake can commit the acquisition before evidence or review. Incomplete footage stays unavailable. For a different completed result use a new key.
 - For mock jobs use `{"action":"poll","key":"job-key"}`. Polling advances status. Use `retry` after failure or `cancel` while running. Mock attempts expire after ten minutes and stop after three tries. `settings.fail_first` exercises retry. Mock results are identifiers only. No provider is contacted.
-- If a choice disappears, check grants, creator version, approval, matching feature labels, range length and campaign timing. Shorten the hook or select longer footage. No generation is dispatched on a miss.
+- If a choice disappears, check grants, creator version, approval, the recording’s relevance to the saved profile, range length and campaign timing. Shorten the hook or select longer footage. No generation is dispatched on a miss.
 - Before enabling a real provider, benchmark each supported mode, verify transfer and derivative permissions, implement provider-side idempotency and reconciliation of ambiguous responses, reserve budget before dispatch, and verify costs against receipts. Do not reuse mock retry semantics for a billable network operation.
 
 ## Offline verification
@@ -97,7 +105,9 @@ Use disposable databases. Backend tests truncate data. Browser tests need a fres
 
 ```sh
 export TEST_DATABASE_URL=postgresql+psycopg://localhost/adjacent_test
-python -m pytest -q
+RUN_REAL_RENDER=1 python -m pytest -q
+mkdir -p /tmp/ugc-stories
+UGC_SHOWCASE=/tmp/ugc-stories python -m pytest -q tests/test_ugc_refinement.py
 UGC_RENDER=1 UGC_SAMPLE=/tmp/opal.mp4 python -m pytest -q tests/test_silent_ugc.py
 npm --prefix frontend test
 npm --prefix frontend run build
@@ -105,7 +115,10 @@ export TEST_DATABASE_URL=postgresql+psycopg://localhost/adjacent_frontend_test
 export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$RENDER_BROWSER_EXECUTABLE"
 export PYTHON="$(command -v python)"
 cd frontend
-UGC_BROWSER=1 UGC_SHOTS=/tmp npx playwright test silent.spec.ts
+UGC_BROWSER=1 UGC_BROWSER_AI=1 UGC_SHOTS=/tmp npx playwright test silent.spec.ts
 ```
 
 The render test writes Opal and Stride Lab examples as `opal.mp4` and `fitness.mp4` in the selected directory. The browser test uses real PostgreSQL, FastAPI, the local gateway, Chrome and the render worker. Rebuild the illustrations from the frontend directory with `node scripts/ugc-fixtures.mjs`. No generated human quality, production credentials, actual posting or paid provider behavior is verified by these tests.
+
+
+The showcase writes four seven-second videos and the saved plan metadata, including all local hook alternatives. It uses one generic illustrated phone reaction and original demo fixtures. Rebuild the additional recordings from the frontend directory with `node scripts/ugc-fixtures.mjs ../tests/fixtures/ugc budget travel strength`. The optional browser flag `UGC_BROWSER_AI` exercises the fixture provider only. Omit it to test the default disabled state. Use a fresh disposable database ending in `_frontend_test` per browser run. Run render-heavy suites sequentially on resource-constrained machines.
