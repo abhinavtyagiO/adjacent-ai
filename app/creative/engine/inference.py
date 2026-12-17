@@ -332,6 +332,8 @@ def planner_payload(run, catalogue, settings):
         },
         "media": media,
     }
+    if run.inputs.get("hook_patterns"):
+        payload["optional_structures_only_never_copy"] = run.inputs["hook_patterns"]
     if previous := run.inputs.get("previous_direction"):
         payload["previous_direction"] = previous
     aliases = [key for key, row in catalogue.items() if not row.get("recovery_only")]

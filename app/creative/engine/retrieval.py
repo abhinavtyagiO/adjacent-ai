@@ -339,6 +339,8 @@ def catalog(session, run, settings):
     for asset in session.scalars(
         select(MediaAsset).where(MediaAsset.library_id.in_(libraries)).order_by(MediaAsset.id)
     ):
+        if asset.details.get("ugc"):
+            continue
         modes = permitted_modes(asset, run.brand_id, inputs)
         if not modes:
             rejected_permissions += 1
@@ -547,6 +549,11 @@ def check_live(session, run, selected, *, transfer=False, lock=False):
     if asset is None:
         raise DomainError("ENGINE_MEDIA_MISSING", "Selected media is unavailable", 409)
     modes = permitted_modes(asset, run.brand_id, run.inputs)
+    if asset.details.get("ugc"):
+        from app.ugc.library import eligible
+
+        if not eligible(session, asset, run.brand_id, run.inputs):
+            raise DomainError("UGC_REVIEW_CHANGED", "Review the creator and usage permissions", 409)
     digest = digest_json(asset.permissions)
     sound_grant = asset.details.get("private_foreground_sound_grant") or {}
     picture_grant_unchanged = (

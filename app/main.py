@@ -34,6 +34,9 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="Brand onboarding, intelligence profiles and campaign creative strategy.",
     )
+    from app.ugc.routes import router as ugc_router
+
+    app.include_router(ugc_router)
     app.include_router(router)
     app.include_router(social_router)
     app.include_router(reels_router)

@@ -62,6 +62,8 @@ class RunService:
             f"auto.{request.request_key}" if automatic else f"manual.{request.request_key}"
         )
         request_data = request.model_dump(mode="json")
+        if not request.preferred_format:
+            request_data.pop("preferred_format")
         if request.third_call == "RECOVERY":
             request_data.pop("third_call")  # Preserve existing idempotency fingerprints.
         fingerprint = digest_json([str(campaign_id), str(parent_id), request_data])
@@ -283,6 +285,15 @@ class RunService:
                 research["duration_policy"] = duration_policy
             except DomainError as exc:
                 error = {"code": exc.code, "message": exc.message}
+        if research:
+            research = {k: v for k, v in research.items() if k != "required_format"}
+            if request.preferred_format:
+                research["required_format"] = request.preferred_format
+        from app.ugc.hooks import retrieve
+
+        if request.preferred_format:
+            inputs["preferred_format"] = request.preferred_format
+        inputs["hook_patterns"] = retrieve(self.session, [inputs["target"], brand.name])[:5]
         run = CreativeRun(
             brand_id=brand.id,
             campaign_id=campaign_id,
@@ -413,6 +424,7 @@ class RunService:
             run_id=run.id,
             candidate_key=latest.candidate_key,
             payload={
+                **latest.payload,
                 "plan": changes,
                 "caption_y": request.caption_y
                 if request.caption_y is not None

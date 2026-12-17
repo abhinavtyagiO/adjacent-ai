@@ -35,6 +35,8 @@ def duration_bounds(research):
 
 
 def layer_format(plan):
+    if plan.format == "SILENT_UGC":
+        return plan.format
     roles = {slot.role for slot in plan.slots}
     if len(roles) == len(plan.slots):
         return FORMAT_BY_ROLES.get(frozenset(roles - {"MUSIC"}))
@@ -262,6 +264,34 @@ def validate_plan(plan, research, catalogue, *, require_reaction_audio=False):
 
     slots = {slot.role: slot for slot in plan.slots}
     roles = set(slots) - {"MUSIC"}
+    if research.get("required_format") and plan.format != research["required_format"]:
+        block("FORMAT_REQUEST_MISMATCH")
+    silent = plan.format == "SILENT_UGC"
+    if silent:
+        if re.search(
+            r"\b(guaranteed|proven|everyone|cures?|miracle|best ever)\b|\d+%", plan.hook, re.I
+        ):
+            block("UNSUPPORTED_HOOK_CLAIM")
+        cursor = 0
+        visuals = [slot for slot in plan.slots if slot.role != "MUSIC"]
+        if [s.role for s in visuals] not in (["BACKGROUND"], ["BACKGROUND", "PICTURE"]) or len(
+            slots
+        ) != len(plan.slots):
+            block("SILENT_SCENES")
+        for index, scene in enumerate(visuals):
+            item = catalogue.get(scene.ref, {})
+            if (
+                item.get("kind") != ("demo" if index else "footage")
+                or scene.audio != "MUTE"
+                or not scene.source
+                or scene.output.start_ms != cursor
+                or scene.source.start_ms < item.get("start", 0)
+                or scene.source.end_ms > item.get("start", 0) + item.get("available", 0)
+            ):
+                block("SILENT_SOURCE")
+            cursor = scene.output.end_ms
+        if cursor != plan.duration_ms:
+            block("SILENT_COVERAGE")
     if layer_format(plan) != plan.format:
         block("FORMAT_ROLES")
     if len({slot.ref for slot in plan.slots}) != len(plan.slots):
@@ -276,7 +306,7 @@ def validate_plan(plan, research, catalogue, *, require_reaction_audio=False):
         mode = "MUSIC" if slot.role == "MUSIC" else slot.audio
         if mode not in item["modes"] or (slot.role == "MUSIC" and not slot.ref.startswith("a")):
             block("MEDIA_MODE_UNAVAILABLE")
-        if slot.role in {"PICTURE", "FOREGROUND"}:
+        if not silent and slot.role in {"PICTURE", "FOREGROUND"}:
             if not item.get("analysis_id"):
                 block("REACTION_REQUIRES_MOMENT")
             if require_reaction_audio and slot.audio not in {"ORIGINAL", "DIALOGUE"}:
@@ -286,7 +316,7 @@ def validate_plan(plan, research, catalogue, *, require_reaction_audio=False):
         if slot.output.end_ms > plan.duration_ms:
             block("OUTPUT_RANGE_INVALID")
         if slot.role == "BACKGROUND" or slot.role == "PICTURE" and "BACKGROUND" not in slots:
-            if slot.output.start_ms or slot.output.end_ms != plan.duration_ms:
+            if not silent and (slot.output.start_ms or slot.output.end_ms != plan.duration_ms):
                 block("CANVAS_COVERAGE")
         if item["media_type"] == "VIDEO":
             if (
@@ -376,7 +406,7 @@ def validate_plan(plan, research, catalogue, *, require_reaction_audio=False):
                 anchored.add(slot.role)
     if caption_deficits(plan):
         block("CAPTION_TOO_FAST")
-    if roles.intersection({"FOREGROUND", "PICTURE"}) - anchored:
+    if not silent and roles.intersection({"FOREGROUND", "PICTURE"}) - anchored:
         block("REACTION_ANCHOR_REQUIRED")
     payoffs = [beat for beat in plan.beats if beat.role == "PAYOFF"]
     if not payoffs:

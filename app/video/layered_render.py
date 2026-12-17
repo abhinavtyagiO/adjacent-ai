@@ -147,7 +147,12 @@ def compose_picture(plan, paths, directory, processor):
         else:
             chain += ["loop=loop=-1:size=1:start=0", "setpts=N/(30*TB)", "fps=30"]
         count = layer.end_frame - layer.start_frame
-        chain += [f"trim=end_frame={count}", f"setpts=PTS+{layer.start_frame}/(30*TB)"]
+        chain += [
+            f"trim=end_frame={count}",
+            "setpts=PTS-STARTPTS"
+            if plan.format == "SILENT_UGC"
+            else f"setpts=PTS+{layer.start_frame}/(30*TB)",
+        ]
         if layer.keyed:
             diagnostics["chroma_matte_samples"] = chroma_check(
                 processor,
@@ -176,7 +181,10 @@ def compose_picture(plan, paths, directory, processor):
             ]
         filters.append(f"[{index}:v]" + ",".join(chain) + f"[v{index}]")
     output = "[v0]"
-    if len(layers) == 2:
+    if len(layers) == 2 and plan.format == "SILENT_UGC":
+        filters.append("[v0][v1]concat=n=2:v=1:a=0[out]")
+        output = "[out]"
+    elif len(layers) == 2:
         foreground = layers[1]
         y = "H-h-48" if foreground.keyed else "0"
         filters.append(
