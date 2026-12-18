@@ -26,7 +26,7 @@ from .matching import assess, context_for, domains, opening_ms
 
 
 class Draft(Record):
-    caption_y: float | None = Field(None, ge=0.15, le=0.75)
+    caption_y: float | None = Field(None, gt=0, lt=1)
     style: HookStyle | None = None
     manual_demo: StrictBool = False
     key: RequestKey

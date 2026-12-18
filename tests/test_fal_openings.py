@@ -240,12 +240,12 @@ def test_private_editor(client, setup, factory):
         seconds=3,
         approved=True,
         hook="Why does homework suddenly make every notification interesting?",
-        caption_y=0.67,
-        style=dict(theme="black", size=54, align="left"),
+        caption_y=0.88,
+        style=dict(x=0.32, scale=0.7, theme="black", size=54, align="left"),
     )
     payload = saved(factory, client.post(base, json=draft))
     assert payload["plan"]["beats"][0]["caption_time"]["end_ms"] == 3000
-    assert payload["caption_y"] == 0.67 and payload["style"] == draft["style"]
+    assert payload["caption_y"] == 0.88 and payload["style"] == draft["style"]
     demo = client.post(
         base + "/demo",
         params=dict(feature="demo", activity="demo", problem="demo", benefit="demo", owned=True),

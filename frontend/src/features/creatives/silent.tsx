@@ -515,27 +515,12 @@ export function SilentStudio(props: Props) {
                     ]}
                     track={music ? media(music) : undefined}
                     style={style}
-                    move={move}
+                    move={(x, y, scale) => {
+                      move(y);
+                      formatHook({ ...style, x, scale });
+                    }}
                   />
                 )}
-                <label>
-                  Hook position
-                  <input
-                    type="range"
-                    min=".15"
-                    max=".75"
-                    step=".01"
-                    value={captionY}
-                    onChange={(e) => move(+e.target.value)}
-                  />
-                </label>
-                <div className="workflow-actions">
-                  {['Top', 'Middle', 'Bottom', 'Auto'].map((t, i) => (
-                    <button className="text-link" key={t} onClick={() => move([0.17, 0.45, 0.71][i])}>
-                      {t}
-                    </button>
-                  ))}
-                </div>
                 <div className="ugc-choices">
                   <label>
                     Text size

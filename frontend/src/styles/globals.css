@@ -711,3 +711,5 @@ summary { cursor: pointer; font-weight: 540; font-size: 14px; }
 .ugc-fields input[type=range]{width:100%;accent-color:#6554dc}
 .ugc-edit>div:first-child{align-self:start;position:sticky;top:12px}
 @media(max-width:850px){.ugc-edit>div:first-child{position:static}}
+.ugc-hook:is(:hover,:focus-visible,:active){outline:2px solid var(--primary)}
+.ugc-hook:is(:hover,:focus-visible,:active) [data-edge]::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:9px;height:9px;border-radius:50%;background:white;border:2px solid var(--primary)}

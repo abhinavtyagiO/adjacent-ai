@@ -78,14 +78,42 @@ it('preserves the selected hook across a manual demo and exports the edited time
   fireEvent.click(await screen.findByRole('button', { name: line }));
   expect(screen.getByText(/Fits · needs 3s/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Product demonstration'), { target: { value: 'demo' } });
-  fireEvent.click(screen.getByText('Bottom'));
+  expect(screen.queryByText('Hook position')).toBeNull();
+  const overlay = screen.getByLabelText(/Opening text/);
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height }) as DOMRect;
+  overlay.parentElement!.getBoundingClientRect = () => rect(0, 0, 300, 540);
+  overlay.getBoundingClientRect = () => rect(60, 54, 180, 54);
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  overlay.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(overlay, { pointerId: 1, clientX: 140, clientY: 70, button: 0 });
+  fireEvent.pointerMove(overlay, { pointerId: 1, clientX: 110, clientY: 340 });
+  expect(overlay.style.left).toBe('40%');
+  expect(overlay.style.top).toBe('65%');
+  fireEvent.lostPointerCapture(overlay);
+  overlay.getBoundingClientRect = () => rect(30, 324, 180, 54);
+  fireEvent.pointerDown(overlay.querySelector('[data-edge=e]')!, {
+    pointerId: 2,
+    clientX: 210,
+    clientY: 351,
+    button: 0,
+  });
+  fireEvent.pointerMove(overlay, { pointerId: 2, clientX: 255, clientY: 351 });
+  expect(overlay.style.transform).toContain('scale(1.25)');
   expect(screen.getByLabelText('Opening hook')).toHaveValue(line);
   expect(screen.getByLabelText('Total video duration (s)')).toHaveValue(9);
   fireEvent.click(screen.getByText('Create private draft'));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
       '/api/backend/v1/brands/opal/ugc',
-      expect.objectContaining({ manual_demo: true, seconds: 9, opening: 3, caption_y: 0.71, hook: line }),
+      expect.objectContaining({
+        manual_demo: true,
+        seconds: 9,
+        opening: 3,
+        caption_y: 0.65,
+        style: expect.objectContaining({ scale: 1.25, x: expect.closeTo(0.475) }),
+        hook: line,
+      }),
     ),
   );
   expect(submit).toHaveBeenCalledTimes(1);

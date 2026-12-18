@@ -58,6 +58,13 @@ class AudioLayer(Schema):
 
 
 class HookStyle(Schema):
+    x: float | None = Field(None, ge=0, le=1)
+    scale: float | None = Field(None, ge=0.45, le=2)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
     theme: Literal["white", "black", "yellow"] = "white"
     size: Literal[48, 54, 61] = 61
     align: Literal["left", "center", "right"] = "center"
