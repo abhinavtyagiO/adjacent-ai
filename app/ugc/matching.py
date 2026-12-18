@@ -65,7 +65,7 @@ def domains(value):
 def opening_ms(seconds, clip, demo, cta=None):
     """Whole-second cut points match the compiler, including CTA reading time."""
     total = seconds * 1000
-    tail = ((minimum_frames(cta) + 29) // 30) * 1000 if cta else 1000
+    tail = ((minimum_frames(cta) + 29) // 30) * 1000 if cta else (1000 if demo else 0)
     if not demo and clip["available"] < total:
         return 0
     limit = min(total - tail, clip["available"]) // 1000 * 1000

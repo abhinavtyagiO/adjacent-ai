@@ -226,3 +226,42 @@ def test_timeline(client, setup, factory):
         assert plan["slots"][0]["source"]["start_ms"] == 300
     assert client.post(base, json=dict(draft, key="overflow", demo_offset=4000)).status_code == 422
     assert not client.get(base + "/openings").json()["history"]
+
+
+def test_private_editor(client, setup, factory):
+    from tests.test_ugc_refinement import saved
+
+    base, _, _ = setup
+    clip = client.get(base).json()[0]
+    draft = dict(
+        key="full-window",
+        revision=5,
+        footage=clip["asset_id"],
+        seconds=3,
+        approved=True,
+        hook="Why does homework suddenly make every notification interesting?",
+        caption_y=0.67,
+        style=dict(theme="black", size=54, align="left"),
+    )
+    payload = saved(factory, client.post(base, json=draft))
+    assert payload["plan"]["beats"][0]["caption_time"]["end_ms"] == 3000
+    assert payload["caption_y"] == 0.67 and payload["style"] == draft["style"]
+    demo = client.post(
+        base + "/demo",
+        params=dict(feature="demo", activity="demo", problem="demo", benefit="demo", owned=True),
+        content=(FILES / "demo.mp4").read_bytes(),
+    ).json()["id"]
+    draft.update(key="manual-pair", demo=demo, seconds=7, opening=3)
+    assert client.post(base, json=draft).status_code == 422
+    draft.update(manual_demo=True)
+    payload = saved(factory, client.post(base, json=draft))
+    assert payload["compatibility"]["manual"]
+    assert payload["plan"]["slots"][1]["output"]["start_ms"] == 3000
+    for invalid in [
+        dict(variations=2),
+        dict(commercial=True),
+        dict(caption_y=1),
+        dict(demo_offset=9000),
+    ]:
+        assert client.post(base, json=dict(draft, key="invalid-pair", **invalid)).status_code == 422
+    assert not client.get(base + "/openings").json()["history"]

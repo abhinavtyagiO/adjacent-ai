@@ -60,6 +60,8 @@ def gallery(brand_id: UUID, session: DB, campaign: UUID | None = None, commercia
                 "kind",
                 "moment",
                 "available",
+                "start",
+                "cta",
                 "name",
                 "portrait",
                 "hooks",
@@ -196,6 +198,9 @@ def draft_sources(brand_id: UUID, run_id: UUID, session: DB):
         plan = row.payload["plan"]
         result.append(
             dict(
+                caption_y=row.payload.get("caption_y"),
+                style=row.payload.get("style"),
+                manual_demo=run.inputs.get("manual_demo", False),
                 supporting=run.inputs.get("supporting"),
                 hook=plan["hook"],
                 opening=run.inputs.get("opening"),
@@ -245,11 +250,11 @@ def openings(brand_id: UUID, session: DB):
             pool = structures(session)
             for ref in refs:
                 match = assess(
-                    dict(ref, available=ref["available"] + 1000),
+                    ref,
                     None,
                     ctx,
                     0,
-                    min(c.ugc_hook_duration_seconds, ref["available"] // 1000) + 1,
+                    min(c.ugc_hook_duration_seconds, ref["available"] // 1000),
                 )
                 ref["rank"] = match["total"] if match else -100
                 if match:

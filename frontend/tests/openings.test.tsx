@@ -46,3 +46,47 @@ it('keeps product recording intake optional until expanded', () => {
   expect(screen.getByText('Save recording')).not.toBeVisible();
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it('preserves the selected hook across a manual demo and exports the edited timeline without generation', async () => {
+  const submit = vi.fn();
+  const moment = { activity: 'Laptop reaction', caption_y: 0.22, feature: 'demo' };
+  const line = 'Why does homework suddenly make every notification interesting?';
+  vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
+    if (opts.method === 'POST') {
+      submit(url, JSON.parse(String(opts.body)));
+      return Response.json({ id: 'private' });
+    }
+    if (url.endsWith('/openings'))
+      return Response.json({ seconds: 3, people: [], references: [], history: [] });
+    return Response.json([
+      {
+        asset_id: 'iris',
+        kind: 'footage',
+        preview: true,
+        available: 3041,
+        creator: 'iris',
+        name: 'Iris',
+        moment,
+        hooks: { '': { 'Another tab. Same unfinished essay.': {}, [line]: {} } },
+      },
+      { asset_id: 'demo', kind: 'demo', preview: true, available: 6400, moment },
+    ]);
+  });
+  setup(<SilentStudio brand="opal" revision={5} busy={false} existing={vi.fn()} done={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText('Use Silent UGC')).toBeEnabled());
+  fireEvent.click(screen.getByText('Use Silent UGC'));
+  fireEvent.click(await screen.findByRole('button', { name: line }));
+  expect(screen.getByText(/Fits · needs 3s/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Product demonstration'), { target: { value: 'demo' } });
+  fireEvent.click(screen.getByText('Bottom'));
+  expect(screen.getByLabelText('Opening hook')).toHaveValue(line);
+  expect(screen.getByLabelText('Total video duration (s)')).toHaveValue(9);
+  fireEvent.click(screen.getByText('Create private draft'));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      '/api/backend/v1/brands/opal/ugc',
+      expect.objectContaining({ manual_demo: true, seconds: 9, opening: 3, caption_y: 0.71, hook: line }),
+    ),
+  );
+  expect(submit).toHaveBeenCalledTimes(1);
+});

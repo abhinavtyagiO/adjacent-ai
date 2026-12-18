@@ -45,11 +45,12 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
     await page.locator('input[name=' + key + ']').fill(value);
   await page.getByLabel(/I own this recording/).check();
   await page.getByRole('button', { name: 'Save recording' }).click();
+  await page.getByRole('button', {name: /Demo ·/}).click();
   await expect(page.getByLabel('Recording preview')).toBeVisible();
   await page.getByText('Add an application recording').click();
   await page.getByRole('button', { name: /Kai/ }).click();
   await page.getByLabel('Opening hook').fill('POV: The reading gets hard. Your thumb opens Instagram.');
-  await page.getByLabel('Seconds', { exact: true }).fill('6');
+  await page.getByLabel('Total video duration (s)').fill('6');
   if (process.env.UGC_BROWSER_AI) {
     await expect(page.getByText(/may incur charges/)).toBeVisible();
     await page.getByRole('button', { name: 'Request AI suggestions' }).click();
@@ -90,6 +91,7 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   await expect(page.getByLabel('Opening hook')).toHaveValue(
     'POV: The reading gets hard. Your thumb opens Instagram.',
   );
+  await page.getByRole('button', {name: /Demo ·/}).click();
   await expect(page.getByLabel('Recording preview')).toBeVisible();
 });
 

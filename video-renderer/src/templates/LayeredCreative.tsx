@@ -3,7 +3,7 @@ import {AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame, useDelayRender} fr
 import {captionFamilies, loadCaptionFonts} from "../caption-fonts";
 import {compositionMedia} from "../media-url";
 
-type Cue = {text: string; start_frame: number; end_frame: number; y: number};
+type Cue = {style?: {theme: string; size: number; align: "center"|"left"|"right"} | null; text: string; start_frame: number; end_frame: number; y: number};
 
 export type LayeredProps = {
   schema_version: 2;
@@ -39,9 +39,9 @@ export function LayeredCreative(props: LayeredProps) {
       position: "absolute", top: `${cue.y * 100}%`, left: "50%",
       transform: "translate(-50%, -50%)", width: "max-content", maxWidth: 860,
       fontFamily: `"${captionFamilies.TIKTOK_SANS}", Arial, sans-serif`, fontWeight: 700,
-      textAlign: "center", lineHeight: 1.16, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-      fontSize: dialogue ? 44 : 61, color: dialogue ? "#FFFFFF" : "#101010",
-      backgroundColor: dialogue ? "#131318" : "#FFFFFF", borderRadius: 22, padding: "12px 22px",
+      textAlign: cue.style?.align ?? "center", lineHeight: 1.16, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+      fontSize: dialogue ? 44 : cue.style?.size ?? 61, color: dialogue || cue.style?.theme === "black" ? "#FFFFFF" : "#101010",
+      backgroundColor: dialogue || cue.style?.theme === "black" ? "#131318" : cue.style?.theme === "yellow" ? "#FFE66B" : "#FFFFFF", borderRadius: 22, padding: "12px 22px",
     }}>{cue.text}</div>)}
   </AbsoluteFill>;
 }

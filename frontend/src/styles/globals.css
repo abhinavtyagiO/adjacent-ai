@@ -705,3 +705,9 @@ summary { cursor: pointer; font-weight: 540; font-size: 14px; }
 .ugc-people img {width:54px;height:64px;object-fit:cover;margin:0 auto 4px;border-radius:8px;}
 .ugc-demo {height:150px;width:100%;background:var(--canvas);border-radius:10px;}
 @media(max-width:850px){.ugc-formats,.ugc-edit{grid-template-columns:minmax(0,1fr)}.ugc-preview{margin:auto;max-width:240px}}
+.ugc-ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px}
+.ugc-ideas button,.ugc-scene{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;text-align:left;cursor:pointer}
+.ugc-ideas button[aria-pressed=true],.ugc-scene{background:#eeeafd;color:#42369a;border-color:#7565df}
+.ugc-fields input[type=range]{width:100%;accent-color:#6554dc}
+.ugc-edit>div:first-child{align-self:start;position:sticky;top:12px}
+@media(max-width:850px){.ugc-edit>div:first-child{position:static}}

@@ -1,5 +1,6 @@
 'use client';
 
+import { SilentPreview, standard, readSeconds, type HookStyle } from './silent-preview';
 import { Openings, useOpenings } from './openings';
 import { useState, useRef, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -16,6 +17,8 @@ type Moment = {
   caption_y: number;
 };
 type Item = {
+  start?: number;
+  cta?: string;
   asset_id: string;
   kind: string;
   available: number;
@@ -59,6 +62,8 @@ const formats = [
   ],
 ] as const;
 type Recipe = {
+  caption_y?: number;
+  style?: HookStyle;
   supporting?: string;
   opening?: number;
   clip_offset: number;
@@ -88,7 +93,11 @@ export function SilentStudio(props: Props) {
   const live = !!(openings.data?.people.length && openings.data.references.length);
   const [supporting, setSupporting] = useState('');
   const [length, setLength] = useState<number>();
-  const opening = length ?? openings.data?.seconds ?? 3;
+  const [requestLength, request] = useState<number>();
+  const requested = requestLength ?? openings.data?.seconds ?? 3;
+  const [reference, setReference] = useState('');
+  const [y, move] = useState<number>();
+  const [style, formatHook] = useState<HookStyle>(standard);
   const [start, trim] = useState(0),
     [offset, seek] = useState(0);
   const [open, setOpen] = useState(false);
@@ -112,7 +121,15 @@ export function SilentStudio(props: Props) {
   const [filter, setFilter] = useState('');
   const [demo, setDemo] = useState('');
   const [music, setMusic] = useState('');
-  const [hook, edit] = useState<string>();
+  const cacheKey = base + '/' + (props.campaign ?? 'private') + '/hook';
+  const [hook, setHook] = useState<string>();
+  function edit(value?: string) {
+    setHook(value);
+    try {
+      if (value === undefined) sessionStorage.removeItem(cacheKey);
+      else sessionStorage.setItem(cacheKey, value);
+    } catch {}
+  }
   const [duration, setDuration] = useState(0);
   const [count, vary] = useState(1);
   const [rotate, setRotate] = useState(false);
@@ -121,18 +138,25 @@ export function SilentStudio(props: Props) {
   const receipt = useRef({ body: '', key: '' });
   const { activities, creators } = searchActivities(clips, filter);
   const clip = activities.find((x) => x.asset_id === selected) ?? activities[0];
-  const demos = rows.filter((x) => x.kind === 'demo' && clip?.hooks[x.asset_id] && x.preview);
-  const second = demos.find((x) => x.asset_id === demo) ?? (!clip?.hooks[''] ? demos[0] : undefined);
-  const maximum = Math.min(60, Math.floor(((clip?.available ?? 0) + (second?.available ?? 0)) / 1000));
+  const demos = rows.filter(
+    (x) => x.kind === 'demo' && (!commercial || clip?.hooks[x.asset_id]) && x.preview,
+  );
+  const second =
+    demos.find((x) => x.asset_id === demo) ??
+    (!clip?.hooks[''] ? demos.find((d) => clip?.hooks[d.asset_id]) : undefined);
+  const manual = !!second && !clip?.hooks[second.asset_id];
+  const available = Math.floor((clip?.available ?? 0) / 1000 - start);
+  const demoTime = Math.floor((second?.available ?? 0) / 1000 - offset);
+  const opening = length ?? Math.min(available, 3, props.fixed ? props.fixed - 1 : 60);
+  const maximum = Math.min(60, second ? opening + demoTime : available);
   const changed = !!parent && (clip?.asset_id !== selected || (second?.asset_id || '') !== demo);
-  const seconds =
-    props.fixed ||
-    duration ||
-    Math.min(second ? opening + Math.min(5, Math.floor(second.available / 1000 - offset)) : 6, maximum);
+  const seconds = props.fixed || duration || maximum;
   const timingError =
     !!clip &&
     (start < 0 ||
       offset < 0 ||
+      !Number.isInteger(seconds) ||
+      seconds < 3 ||
       !Number.isInteger(opening) ||
       opening < 2 ||
       (start + (second ? opening : seconds)) * 1000 > clip.available + 0.1 ||
@@ -146,7 +170,7 @@ export function SilentStudio(props: Props) {
     }
     setFilter('');
     choose(row);
-    if (demo && !row.hooks[demo]) setError('Select a compatible recording for this activity.');
+    setLength(Math.min(requested, Math.floor(row.available / 1000), props.fixed ? props.fixed - 1 : 60));
   }
   const selection = {
     revision: props.revision,
@@ -160,17 +184,19 @@ export function SilentStudio(props: Props) {
   type Batch = { status: 'pending' | 'ready' | 'fallback'; id?: string; hooks?: string[]; reason?: string };
   const [batch, setBatch] = useState<{ scope: string; result: Batch }>();
   const current = batch?.scope === scope ? batch.result : undefined;
-  const adapted = current?.status === 'ready' ? (current.hooks ?? []) : [];
-  const windowSeconds = Math.min(
-    second ? opening : seconds,
-    Math.floor((clip?.available ?? 0) / 1000),
-    seconds - 1,
+  const adapted = !manual && current?.status === 'ready' ? (current.hooks ?? []) : [];
+  const cta = clip?.cta || (second ? supporting.trim() : '');
+  const windowSeconds = clip ? (second ? opening : seconds - (cta ? readSeconds(cta) : 0)) : requested;
+  const fits = (line: string) => readSeconds(line) <= windowSeconds;
+  const hooks = Object.keys(clip?.hooks[manual ? '' : (second?.asset_id ?? '')] ?? {}).filter(fits);
+  const refs = openings.data?.references;
+  const ideas = Array.from(
+    new Set([...hooks, ...((refs?.find((r) => r.id === reference) ?? refs?.[0])?.hooks ?? []).filter(fits)]),
   );
-  const fits = (line: string) =>
-    Math.max(1.4, Array.from(line).length / 21, line.trim().split(/\s+/).length / 3.2) <= windowSeconds;
-  const hooks = Object.keys(clip?.hooks[second?.asset_id ?? ''] ?? {}).filter(fits);
-  const copy = hook ?? hooks[0] ?? '';
-  const variations = Array.from(new Set([copy, ...adapted, ...hooks])).filter(Boolean);
+  const copy = hook ?? ideas[0] ?? '';
+  const variations = Array.from(new Set([copy, ...adapted.filter(fits), ...hooks])).filter(Boolean);
+  const captionY = y ?? clip?.moment.caption_y ?? 0.22;
+  const shortDemo = second && cta && readSeconds(cta) > seconds - opening;
   // Preserve the key if the network loses the response after a billable dispatch.
   const attempt = useRef(new Map<string, string>());
   async function adapt() {
@@ -204,7 +230,8 @@ export function SilentStudio(props: Props) {
     vary(1);
     setDuration(0);
     setError('');
-    if (!row.hooks[demo]) setDemo('');
+    setLength(undefined);
+    if (commercial && !row.hooks[demo]) setDemo('');
   }
   async function action(fn: () => Promise<void>) {
     setPending(true);
@@ -219,9 +246,11 @@ export function SilentStudio(props: Props) {
   }
   function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     void action(async () => {
       const result = await saveRecording(base, data, commercial);
+      form.reset();
       const updated = await library.refetch();
       const matches = searchActivities(
         (updated.data ?? []).filter((row) => row.preview && row.hooks?.[result.id]),
@@ -231,7 +260,10 @@ export function SilentStudio(props: Props) {
       if (match) {
         choose(match);
         setDemo(result.id);
-      } else setError('Recording saved. No approved activity matches its feature yet.');
+      } else if (!commercial && clip) {
+        choose(clip);
+        setDemo(result.id);
+      } else setError('Recording saved. Choose an eligible reaction to pair it with.');
     });
   }
   function render() {
@@ -243,15 +275,18 @@ export function SilentStudio(props: Props) {
         footage: clip.asset_id,
         demo: second?.asset_id,
         supporting: second && supporting.trim() ? supporting : undefined,
-        hook: copy,
+        hook: copy.trim(),
+        caption_y: captionY,
+        style,
+        manual_demo: manual,
         opening: second ? opening : undefined,
         clip_offset: Math.round(start * 1000),
         demo_offset: second ? Math.round(offset * 1000) : 0,
-        hook_run: adapted.length ? current?.id : undefined,
+        hook_run: !manual && adapted.length ? current?.id : undefined,
         seconds,
         music: music || null,
-        variations: Math.min(count, variations.length),
-        rotate,
+        variations: manual ? 1 : Math.min(count, variations.length),
+        rotate: !manual && rotate,
         approved: true,
         commercial,
       };
@@ -280,6 +315,8 @@ export function SilentStudio(props: Props) {
               setCommercial(recipe.commercial);
               select(recipe.footage);
               edit(recipe.hook);
+              move(recipe.caption_y);
+              formatHook(recipe.style ?? standard);
               setDemo(recipe.demo || '');
               setSupporting(recipe.supporting ?? '');
               setLength(recipe.opening);
@@ -343,7 +380,13 @@ export function SilentStudio(props: Props) {
                       seek(0);
                       setLength(undefined);
                       setParent(undefined);
-                      edit(undefined);
+                      move(undefined);
+                      formatHook(standard);
+                      try {
+                        setHook(sessionStorage.getItem(cacheKey) ?? undefined);
+                      } catch {
+                        setHook(undefined);
+                      }
                       setDemo('');
                       setMusic('');
                       select('');
@@ -372,7 +415,10 @@ export function SilentStudio(props: Props) {
                   setCommercial(e.target.checked);
                   vary(1);
                   setMusic('');
-                  edit(undefined);
+                  setLength(undefined);
+                  setDuration(0);
+                  trim(0);
+                  seek(0);
                   select('');
                   setDemo('');
                 }}
@@ -380,18 +426,39 @@ export function SilentStudio(props: Props) {
               Commercial assets only
             </label>
           </div>
+          <section className="ugc-fields">
+            <h3>1 · Choose your hook</h3>
+            <small>Ideas from your brand profile · Select one or write your own. Local edits are free.</small>
+            <div className="ugc-ideas">
+              {ideas.slice(0, 5).map((line) => (
+                <button key={line} aria-pressed={line === copy} onClick={() => edit(line)}>
+                  {line}
+                </button>
+              ))}
+            </div>
+            <label>
+              Opening hook
+              <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
+            </label>
+            {copy && (
+              <small role={fits(copy) ? undefined : 'alert'}>
+                {fits(copy) ? 'Fits' : 'Shorten this hook'} · needs {readSeconds(copy)}s · {windowSeconds}s
+                available
+              </small>
+            )}
+          </section>
+          <h3>2 · Choose a reaction</h3>
           {!commercial && (
             <Openings
               base={base}
               library={openings}
-              seconds={opening}
-              setSeconds={setLength}
+              seconds={requested}
+              setSeconds={request}
               useClip={useClip}
               edit={edit}
-              hook={hook}
-              demo={demo}
-              setDemo={setDemo}
-              demos={rows.filter((x) => x.kind === 'demo' && x.preview)}
+              hook={copy}
+              reference={reference}
+              select={setReference}
             />
           )}
           <div className="ugc-fields ugc-search">
@@ -414,19 +481,96 @@ export function SilentStudio(props: Props) {
           {clip ? (
             <div className="ugc-edit">
               <div>
-                <div className="ugc-preview">
-                  <video
-                    controls
-                    muted
-                    playsInline
-                    loop
-                    key={clip.asset_id}
-                    aria-label="Activity preview"
-                    src={media(clip.asset_id) + '#t=' + start + ',' + (start + (second ? opening : seconds))}
+                <h3>3 · Preview and edit</h3>
+                {!timingError && (
+                  <SilentPreview
+                    key={JSON.stringify([
+                      clip.asset_id,
+                      second?.asset_id,
+                      start,
+                      offset,
+                      seconds,
+                      opening,
+                      music,
+                    ])}
+                    scenes={[
+                      {
+                        url: media(clip.asset_id),
+                        start: (clip.start ?? 0) / 1000 + start,
+                        length: second ? opening : seconds,
+                        text: copy,
+                        y: captionY,
+                      },
+                      ...(second
+                        ? [
+                            {
+                              url: media(second.asset_id),
+                              start: (second.start ?? 0) / 1000 + offset,
+                              length: seconds - opening,
+                              text: cta,
+                              y: second.moment.caption_y,
+                            },
+                          ]
+                        : []),
+                    ]}
+                    track={music ? media(music) : undefined}
+                    style={style}
+                    move={move}
                   />
-                  <strong style={{ top: clip.moment.caption_y * 100 + '%' }}>{copy}</strong>
+                )}
+                <label>
+                  Hook position
+                  <input
+                    type="range"
+                    min=".15"
+                    max=".75"
+                    step=".01"
+                    value={captionY}
+                    onChange={(e) => move(+e.target.value)}
+                  />
+                </label>
+                <div className="workflow-actions">
+                  {['Top', 'Middle', 'Bottom', 'Auto'].map((t, i) => (
+                    <button className="text-link" key={t} onClick={() => move([0.17, 0.45, 0.71][i])}>
+                      {t}
+                    </button>
+                  ))}
                 </div>
-                <small>Existing footage · $0 reuse · Opening preview · 9:16 · Muted</small>
+                <div className="ugc-choices">
+                  <label>
+                    Text size
+                    <select
+                      value={style.size}
+                      onChange={(e) => formatHook({ ...style, size: +e.target.value })}
+                    >
+                      {[48, 54, 61].map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Background
+                    <select
+                      value={style.theme}
+                      onChange={(e) => formatHook({ ...style, theme: e.target.value })}
+                    >
+                      {['white', 'black', 'yellow'].map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Align
+                    <select
+                      value={style.align}
+                      onChange={(e) => formatHook({ ...style, align: e.target.value as HookStyle['align'] })}
+                    >
+                      {['left', 'center', 'right'].map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
               <div className="ugc-fields">
                 <div className="ugc-people">
@@ -474,35 +618,24 @@ export function SilentStudio(props: Props) {
                     {demos.map((d, index) => (
                       <option key={d.asset_id} value={d.asset_id}>
                         {d.moment.feature} · {d.moment.activity}
-                        {index === 0 ? ' · Suggested' : ''}
+                        {!clip.hooks[d.asset_id] ? ' · Manual' : index === 0 ? ' · Suggested' : ''}
                       </option>
                     ))}
                   </select>
                 </label>
-                {second && (
-                  <video
-                    className="ugc-demo"
-                    src={media(second.asset_id) + '#t=' + offset + ',' + (offset + seconds - opening)}
-                    controls
-                    muted
-                    aria-label="Recording preview"
-                  />
+                {manual && (
+                  <p role="status">
+                    Manual pairing · Check that the recording answers your hook. One private version only.
+                  </p>
                 )}
-                <label>
-                  Opening hook
-                  <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
-                </label>
-                <div className="workflow-actions">
-                  <button
-                    className="text-link"
-                    disabled={!hooks.length}
-                    onClick={() => edit(hooks[(hooks.indexOf(copy) + 1) % hooks.length])}
-                  >
-                    Try another hook
-                  </button>
-                </div>
-                <small>Local suggestions and edits use no model credits.</small>
-                {clip.adapt_enabled && (
+                {second && (
+                  <small>
+                    Recording attached · {second.moment.activity} · {seconds - opening}s. Choose Standalone
+                    reaction to remove it.
+                  </small>
+                )}
+                <RecordingForm upload={upload} pending={pending} commercial={commercial} />
+                {!manual && clip.adapt_enabled && (
                   <>
                     <small>
                       Optional AI suggestions send brand and scene details as text. One model request may
@@ -528,44 +661,60 @@ export function SilentStudio(props: Props) {
                     ))}
                   </>
                 )}
-                {copy && !fits(copy) && <p role="alert">Shorten the hook or give the opening more time.</p>}
-                <div className="ugc-choices">
-                  <label>
-                    Creator start (s)
-                    <input
-                      type="number"
-                      step=".1"
-                      min={0}
-                      value={start}
-                      onChange={(e) => trim(Number(e.target.value))}
-                    />
-                  </label>
+                <details>
+                  <summary>Trim scenes · {seconds}s total</summary>
+                  {clip.available >= 4000 && (
+                    <label>
+                      Skip start of reaction · {start}s
+                      <input
+                        type="range"
+                        min="0"
+                        step=".1"
+                        max={Math.max(0, clip.available / 1000 - (second ? 2 : 3))}
+                        value={start}
+                        onChange={(e) => {
+                          trim(+e.target.value);
+                          setLength(undefined);
+                          setDuration(0);
+                        }}
+                      />
+                    </label>
+                  )}
                   {second && (
                     <>
                       <label>
-                        Opening (s)
+                        Reaction duration · {opening}s
                         <input
-                          type="number"
+                          type="range"
                           min={2}
-                          max={Math.floor(clip.available / 1000)}
+                          max={Math.min(available, props.fixed ? props.fixed - 1 : 59)}
                           value={opening}
-                          onChange={(e) => setLength(Number(e.target.value))}
+                          onChange={(e) => {
+                            setLength(+e.target.value);
+                            setDuration(0);
+                          }}
                         />
                       </label>
                       <label>
-                        Recording start (s)
+                        Skip start of recording · {offset}s
                         <input
-                          type="number"
+                          type="range"
                           step=".1"
                           min={0}
+                          max={Math.max(0, second.available / 1000 - 1)}
                           value={offset}
-                          onChange={(e) => seek(Number(e.target.value))}
+                          onChange={(e) => {
+                            seek(+e.target.value);
+                            setDuration(0);
+                          }}
                         />
                       </label>
                     </>
                   )}
-                </div>
-                {second && (
+                </details>
+                {clip.cta && <p>Saved CTA · {clip.cta}</p>}
+                {shortDemo && <p role="alert">Allow {readSeconds(cta)}s for the demo caption.</p>}
+                {!clip.cta && second && (
                   <label>
                     Optional payoff caption or CTA
                     <input
@@ -576,7 +725,10 @@ export function SilentStudio(props: Props) {
                   </label>
                 )}
                 {timingError ? (
-                  <p role="alert">Choose shorter ranges or longer footage for this timeline.</p>
+                  <p role="alert">
+                    Choose a total duration between {second ? opening + 1 : 3}s and {maximum}s or adjust the
+                    scene trims.
+                  </p>
                 ) : (
                   second && (
                     <small>
@@ -587,10 +739,10 @@ export function SilentStudio(props: Props) {
                 )}
                 <div className="ugc-choices">
                   <label>
-                    Seconds
+                    Total video duration (s)
                     <input
                       type="number"
-                      min={3}
+                      min={second ? opening + 1 : 3}
                       max={maximum}
                       value={seconds}
                       disabled={!!props.fixed}
@@ -598,7 +750,7 @@ export function SilentStudio(props: Props) {
                     />
                   </label>
                   <label>
-                    Audio
+                    Background audio
                     <select value={music} onChange={(e) => setMusic(e.target.value)}>
                       <option value="">Silent</option>
                       {rows
@@ -611,9 +763,10 @@ export function SilentStudio(props: Props) {
                     </select>
                   </label>
                   <label>
-                    Variations
+                    Versions
                     <select
-                      value={Math.min(count, variations.length)}
+                      disabled={manual}
+                      value={manual ? 1 : Math.min(count, variations.length)}
                       onChange={(e) => vary(Number(e.target.value))}
                     >
                       {variations.slice(0, commercial ? 1 : 5).map((h, i) => (
@@ -622,7 +775,8 @@ export function SilentStudio(props: Props) {
                     </select>
                   </label>
                 </div>
-                {count > 1 && (
+                <small>Each version uses a different hook. Saved footage costs $0 to reuse.</small>
+                {!manual && count > 1 && (
                   <label>
                     <input type="checkbox" checked={rotate} onChange={(e) => setRotate(e.target.checked)} />{' '}
                     Rotate matching creators
@@ -632,8 +786,15 @@ export function SilentStudio(props: Props) {
                   <p role="alert">A saved scene is unavailable. Select a replacement or start a new draft.</p>
                 )}
                 {seconds > maximum && <p>Choose longer footage for this duration.</p>}
+                <h3>4 · Export</h3>
+                <p>
+                  {clip.name} · {second ? opening : seconds}s reaction{' '}
+                  {second ? ' + ' + (seconds - opening) + 's demo' : ''} · {seconds}s total
+                </p>
+                <small>Render privately, then use Download MP4 on the finished draft.</small>
                 <Button
                   disabled={
+                    !!shortDemo ||
                     timingError ||
                     changed ||
                     pending ||
@@ -656,7 +817,7 @@ export function SilentStudio(props: Props) {
                 : 'No matching approved clips for this use.'}
             </p>
           )}
-          <RecordingForm upload={upload} pending={pending} commercial={commercial} />
+          {!clip && <RecordingForm upload={upload} pending={pending} commercial={commercial} />}
           {error && <p role="alert">{error}</p>}
         </>
       )}

@@ -1,4 +1,5 @@
 'use client';
+import { readSeconds } from './silent-preview';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { gatewayFetch } from '@/api/client';
@@ -51,9 +52,8 @@ export function Openings({
   useClip,
   edit,
   hook,
-  demos,
-  demo,
-  setDemo,
+  reference,
+  select,
 }: {
   base: string;
   library: ReturnType<typeof useOpenings>;
@@ -62,12 +62,10 @@ export function Openings({
   useClip: (id: string) => Promise<void>;
   edit: (s: string) => void;
   hook?: string;
-  demos: { asset_id: string; moment: { feature: string; activity: string } }[];
-  demo: string;
-  setDemo: (v: string) => void;
+  reference: string;
+  select: (value: string) => void;
 }) {
-  const [person, pick] = useState(''),
-    [reference, select] = useState('');
+  const [person, pick] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [quote, save] = useState<{
@@ -86,9 +84,8 @@ export function Openings({
   const input = { creator: creator?.id, reference: ref?.id, seconds };
   const id = JSON.stringify([base, input]);
   const estimate = quote?.id === id ? quote : undefined;
-  const planned = hook ?? ref?.hooks?.[0] ?? '';
-  const tooLong = planned.length > seconds * 21 || planned.trim().split(/\s+/).length > seconds * 3.2;
-  const recording = demos.find((d) => d.asset_id === demo);
+  const planned = hook ?? '';
+  const tooLong = !!planned.trim() && readSeconds(planned) > seconds;
   async function send(action: string, job?: Job) {
     setBusy(true);
     setError('');
@@ -122,7 +119,7 @@ export function Openings({
     <>
       {creator && ref && (
         <details open={!data.history.length} className="ugc-search">
-          <summary>Choose a new opening · estimate before spending</summary>
+          <summary>Generate a new reaction · estimate before spending</summary>
           <div className="ugc-fields">
             <div className="ugc-people">
               {data.people.map((p) => (
@@ -145,7 +142,7 @@ export function Openings({
             </label>
             <video className="ugc-demo" controls muted playsInline src={media(ref.id)} />
             <label>
-              Requested opening (seconds)
+              New reaction duration (seconds)
               <input
                 type="number"
                 min={2}
@@ -154,29 +151,8 @@ export function Openings({
                 onChange={(e) => setSeconds(Number(e.target.value))}
               />
             </label>
-            <label>
-              Plan your hook
-              <textarea
-                maxLength={95}
-                value={hook ?? ref.hooks?.[0] ?? ''}
-                onChange={(e) => edit(e.target.value)}
-              />
-            </label>
-            {tooLong && <p role="alert">Shorten the hook or extend the opening before generating.</p>}
-            {demos.length > 0 && (
-              <label>
-                Optional recording
-                <select value={demo} onChange={(e) => setDemo(e.target.value)}>
-                  <option value="">Choose later</option>
-                  {demos.map((d) => (
-                    <option key={d.asset_id} value={d.asset_id}>
-                      {d.moment.feature} · {d.moment.activity}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {recording && <video className="ugc-demo" controls muted src={media(recording.asset_id)} />}
+            {tooLong && <p role="alert">Shorten the hook above before generating this reaction.</p>}
+            <small>Generation creates reusable footage. Text and demo edits are free.</small>
             <Button disabled={busy || seconds < 2 || seconds > 45} onClick={() => void send('estimate')}>
               Check reuse and cost
             </Button>
@@ -195,7 +171,7 @@ export function Openings({
                   <Button
                     disabled={busy || tooLong}
                     onClick={() => {
-                      if (hook === undefined && ref.hooks?.[0]) edit(ref.hooks[0]);
+                      if (planned.trim()) edit(planned);
                       void send('generate');
                     }}
                   >
@@ -213,8 +189,8 @@ export function Openings({
             {data.references.find((r) => r.id === job.reference)?.activity}
           </strong>
           <span role="status">
-            {labels[job.status] ?? 'Needs operator review. Check billing before retrying.'} · Estimated{' '}
-            {money(job.cost)}
+            {labels[job.status] ?? 'Needs operator review. Check billing before retrying.'} ·{' '}
+            {job.status === 'ACCEPTED' ? 'Original estimate' : 'Estimated'} {money(job.cost)}
           </span>
           {['IN_QUEUE', 'IN_PROGRESS'].includes(job.status) && (
             <Button variant="outline" disabled={busy} onClick={() => void send('cancel', job)}>

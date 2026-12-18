@@ -18,14 +18,17 @@ from app.media_library.intake import digest_json
 from app.media_library.schemas import Record
 from app.models import Brand, Profile, now
 from app.video.captions import minimum_frames
-from app.video.layered import enqueue_v2
+from app.video.layered import HookStyle, enqueue_v2
 
 from .hooks import observed_categories, structures, suggestions, terms
 from .library import catalogue
-from .matching import assess, context_for, domains
+from .matching import assess, context_for, domains, opening_ms
 
 
 class Draft(Record):
+    caption_y: float | None = Field(None, ge=0.15, le=0.75)
+    style: HookStyle | None = None
+    manual_demo: StrictBool = False
     key: RequestKey
     revision: int = Field(ge=1)
     campaign: UUID | None = None
@@ -88,7 +91,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=No
     for i in items:
         if i["kind"] != "footage":
             continue
-        i.update(hooks={}, matches={}, recommended=bool(context["areas"]))
+        i.update(cta=brief.get("cta"), hooks={}, matches={}, recommended=bool(context["areas"]))
         for d in [None, *[x for x in items if x["kind"] == "demo" and x["preview"]]]:
             duration = (
                 brief.get("duration_seconds")
@@ -124,6 +127,22 @@ def selection(db, config, brand_id, draft):
     demo = get(draft.demo, "demo") if draft.demo else None
     key = str(draft.demo or "")
     check(clip["preview"] and (not demo or demo["preview"]), "Preview permission required")
+    if isinstance(draft, Draft) and draft.manual_demo:
+        check(
+            demo
+            and not draft.commercial
+            and not draft.rotate
+            and draft.variations == 1
+            and not draft.hook_run,
+            "Manual pairing requires one private version",
+        )
+        if key not in clip["matches"]:
+            check(
+                opening_ms(draft.seconds, clip, demo, clip.get("cta")) > 0,
+                "Adjust the scene lengths to fit both recordings",
+            )
+            clip["matches"][key] = {"manual": True}
+            clip["hooks"][key] = clip["hooks"].get("", {})
     check(key in clip["matches"], "Choose a compatible activity, recording and duration")
     music = get(draft.music, "music") if getattr(draft, "music", None) else None
     if isinstance(draft, Draft):
@@ -146,7 +165,13 @@ def build(run, clip, demo, music, hook, pattern, index):
     cta = brief.get("cta") or run.inputs.get("supporting")
     read = math.ceil(minimum_frames(hook) / 30) * 1000
     tail = math.ceil(minimum_frames(cta) / 30) * 1000 if cta else 1000
-    split = max(read, total - demo["available"] if demo else total - tail)
+    full_hook = not demo and not cta
+    split = (
+        total - tail
+        if full_hook
+        else max(read, total - demo["available"] if demo else total - tail)
+    )
+    check(read <= total, "Shorten the hook or extend the opening")
     split = math.ceil(split / 1000) * 1000
     if demo and run.inputs.get("opening"):
         split = run.inputs["opening"] * 1000
@@ -184,7 +209,7 @@ def build(run, clip, demo, music, hook, pattern, index):
             visual=item["moment"]["activity"],
             output=interval(start, end),
             caption=text,
-            caption_time=interval(start, end) if text else None,
+            caption_time=interval(start, total if full_hook else end) if text else None,
             anchor_ref=None,
             anchor_frame_id=None,
             anchor_output_ms=None,
@@ -292,7 +317,16 @@ def create(db, config, brand_id, draft):
             mode="json",
             exclude={
                 k
-                for k in ("supporting", "opening", "demo_offset", "clip_offset", "hook_run")
+                for k in (
+                    "supporting",
+                    "opening",
+                    "demo_offset",
+                    "clip_offset",
+                    "hook_run",
+                    "manual_demo",
+                    "caption_y",
+                    "style",
+                )
                 if not getattr(draft, k)
             },
         )
@@ -328,6 +362,7 @@ def create(db, config, brand_id, draft):
     run.inputs = dict(
         run.inputs,
         ugc=fingerprint,
+        manual_demo=draft.manual_demo,
         supporting=draft.supporting,
         opening=draft.opening,
         clip_offset=draft.clip_offset,
@@ -370,7 +405,8 @@ def create(db, config, brand_id, draft):
             continue
         payload = dict(
             plan=plan.model_dump(mode="json"),
-            caption_y=chosen["moment"]["caption_y"],
+            caption_y=draft.caption_y or chosen["moment"]["caption_y"],
+            style=draft.style.model_dump() if draft.style else None,
             payoff_y=(demo or chosen)["moment"]["caption_y"],
             variation_group=str(run.id),
             planner="silent-v2",
