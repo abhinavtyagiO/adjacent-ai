@@ -22,6 +22,8 @@ function allow(path: string, methods: Method[], query: string[] = [], options?: 
 
 const policies = [
   allow(`${brand}/ugc`, ['GET','POST'], ['campaign','commercial']),
+  allow(`${brand}/ugc/openings`, ['GET','POST']),
+  allow(`${brand}/ugc/decision`, ['POST']),
   allow(`${brand}/ugc/hooks`, ['POST']),
   allow(`${brand}/ugc/hooks/${uuid}`, ['GET']),
   allow(`${brand}/ugc/drafts/${uuid}`, ['GET']),

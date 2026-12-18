@@ -1,5 +1,6 @@
 'use client';
 
+import { Openings, useOpenings } from './openings';
 import { useState, useRef, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { gatewayFetch } from '@/api/client';
@@ -58,6 +59,10 @@ const formats = [
   ],
 ] as const;
 type Recipe = {
+  supporting?: string;
+  opening?: number;
+  clip_offset: number;
+  demo_offset: number;
   hook: string;
   seconds: number;
   footage: string;
@@ -79,6 +84,13 @@ type Props = {
 
 export function SilentStudio(props: Props) {
   const base = '/v1/brands/' + props.brand + '/ugc';
+  const openings = useOpenings(base);
+  const live = !!(openings.data?.people.length && openings.data.references.length);
+  const [supporting, setSupporting] = useState('');
+  const [length, setLength] = useState<number>();
+  const opening = length ?? openings.data?.seconds ?? 3;
+  const [start, trim] = useState(0),
+    [offset, seek] = useState(0);
   const [open, setOpen] = useState(false);
   const [commercial, setCommercial] = useState(false);
   const query = '?commercial=' + commercial + (props.campaign ? '&campaign=' + props.campaign : '');
@@ -113,7 +125,29 @@ export function SilentStudio(props: Props) {
   const second = demos.find((x) => x.asset_id === demo) ?? (!clip?.hooks[''] ? demos[0] : undefined);
   const maximum = Math.min(60, Math.floor(((clip?.available ?? 0) + (second?.available ?? 0)) / 1000));
   const changed = !!parent && (clip?.asset_id !== selected || (second?.asset_id || '') !== demo);
-  const seconds = props.fixed || duration || Math.min(second ? 8 : 6, maximum);
+  const seconds =
+    props.fixed ||
+    duration ||
+    Math.min(second ? opening + Math.min(5, Math.floor(second.available / 1000 - offset)) : 6, maximum);
+  const timingError =
+    !!clip &&
+    (start < 0 ||
+      offset < 0 ||
+      !Number.isInteger(opening) ||
+      opening < 2 ||
+      (start + (second ? opening : seconds)) * 1000 > clip.available + 0.1 ||
+      (!!second && (seconds <= opening || (offset + seconds - opening) * 1000 > second.available + 0.1)));
+  async function useClip(id: string) {
+    const update = await library.refetch();
+    const row = update.data?.find((x) => x.asset_id === id && x.preview && Object.keys(x.hooks).length);
+    if (!row) {
+      setError('This opening needs compatible footage or a different campaign duration.');
+      return;
+    }
+    setFilter('');
+    choose(row);
+    if (demo && !row.hooks[demo]) setError('Select a compatible recording for this activity.');
+  }
   const selection = {
     revision: props.revision,
     campaign: props.campaign,
@@ -127,7 +161,11 @@ export function SilentStudio(props: Props) {
   const [batch, setBatch] = useState<{ scope: string; result: Batch }>();
   const current = batch?.scope === scope ? batch.result : undefined;
   const adapted = current?.status === 'ready' ? (current.hooks ?? []) : [];
-  const windowSeconds = Math.min(Math.floor((clip?.available ?? 0) / 1000), seconds - 1);
+  const windowSeconds = Math.min(
+    second ? opening : seconds,
+    Math.floor((clip?.available ?? 0) / 1000),
+    seconds - 1,
+  );
   const fits = (line: string) =>
     Math.max(1.4, Array.from(line).length / 21, line.trim().split(/\s+/).length / 3.2) <= windowSeconds;
   const hooks = Object.keys(clip?.hooks[second?.asset_id ?? ''] ?? {}).filter(fits);
@@ -160,6 +198,8 @@ export function SilentStudio(props: Props) {
   }
   const media = (id: string) => '/api/backend' + base + '/media/' + id + query;
   function choose(row: Item) {
+    trim(0);
+    seek(0);
     select(row.asset_id);
     vary(1);
     setDuration(0);
@@ -180,14 +220,8 @@ export function SilentStudio(props: Props) {
   function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const params = new URLSearchParams({ owned: 'true', commercial: String(commercial) });
-    for (const key of ['feature', 'activity', 'problem', 'benefit']) params.set(key, String(data.get(key)));
     void action(async () => {
-      const result = await gatewayFetch<{ id: string }>(base + '/demo?' + params, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: data.get('file') as File,
-      });
+      const result = await saveRecording(base, data, commercial);
       const updated = await library.refetch();
       const matches = searchActivities(
         (updated.data ?? []).filter((row) => row.preview && row.hooks?.[result.id]),
@@ -208,7 +242,11 @@ export function SilentStudio(props: Props) {
         campaign: props.campaign,
         footage: clip.asset_id,
         demo: second?.asset_id,
+        supporting: second && supporting.trim() ? supporting : undefined,
         hook: copy,
+        opening: second ? opening : undefined,
+        clip_offset: Math.round(start * 1000),
+        demo_offset: second ? Math.round(offset * 1000) : 0,
         hook_run: adapted.length ? current?.id : undefined,
         seconds,
         music: music || null,
@@ -243,6 +281,10 @@ export function SilentStudio(props: Props) {
               select(recipe.footage);
               edit(recipe.hook);
               setDemo(recipe.demo || '');
+              setSupporting(recipe.supporting ?? '');
+              setLength(recipe.opening);
+              trim(recipe.clip_offset / 1000);
+              seek(recipe.demo_offset / 1000);
               setDuration(recipe.seconds);
               setMusic(recipe.music || '');
               vary(1);
@@ -252,7 +294,7 @@ export function SilentStudio(props: Props) {
             Edit scenes · v{recipe.revision} · {recipe.hook.slice(0, 34)}
           </Button>
         ))}
-      {!open && !clips.length && library.isSuccess && (
+      {!open && !clips.length && !live && library.isSuccess && (
         <button className="text-link" onClick={() => setOpen(true)}>
           Add a product recording
         </button>
@@ -281,16 +323,25 @@ export function SilentStudio(props: Props) {
                       ? clips[0].recommended
                         ? 'Recommended · No model cost'
                         : 'No model cost'
-                      : 'Requires approved footage'
+                      : live
+                        ? 'Generate an opening · price before confirmation'
+                        : 'Requires approved footage'
                     : 'Uses existing inference budget'}
                 </small>
                 <Button
                   variant={id === 'silent' ? 'default' : 'outline'}
-                  disabled={props.busy || (id === 'silent' && !clips.length)}
+                  disabled={
+                    props.busy ||
+                    (id === 'silent' && !clips.length && !live && !openings.data?.history.length)
+                  }
                   onClick={() => {
                     if (format === 'SILENT_UGC') {
                       setFilter('');
                       setOpen(true);
+                      setSupporting('');
+                      trim(0);
+                      seek(0);
+                      setLength(undefined);
                       setParent(undefined);
                       edit(undefined);
                       setDemo('');
@@ -329,6 +380,20 @@ export function SilentStudio(props: Props) {
               Commercial assets only
             </label>
           </div>
+          {!commercial && (
+            <Openings
+              base={base}
+              library={openings}
+              seconds={opening}
+              setSeconds={setLength}
+              useClip={useClip}
+              edit={edit}
+              hook={hook}
+              demo={demo}
+              setDemo={setDemo}
+              demos={rows.filter((x) => x.kind === 'demo' && x.preview)}
+            />
+          )}
           <div className="ugc-fields ugc-search">
             <label>
               Find a creator or expression
@@ -357,11 +422,11 @@ export function SilentStudio(props: Props) {
                     loop
                     key={clip.asset_id}
                     aria-label="Activity preview"
-                    src={media(clip.asset_id)}
+                    src={media(clip.asset_id) + '#t=' + start + ',' + (start + (second ? opening : seconds))}
                   />
                   <strong style={{ top: clip.moment.caption_y * 100 + '%' }}>{copy}</strong>
                 </div>
-                <small>Opening preview · 9:16 · Muted</small>
+                <small>Existing footage · $0 reuse · Opening preview · 9:16 · Muted</small>
               </div>
               <div className="ugc-fields">
                 <div className="ugc-people">
@@ -399,15 +464,17 @@ export function SilentStudio(props: Props) {
                   <select
                     value={second?.asset_id ?? ''}
                     onChange={(e) => {
+                      seek(0);
                       setDemo(e.target.value);
                       vary(1);
                       setDuration(0);
                     }}
                   >
                     {clip.hooks[''] && <option value="">Standalone reaction</option>}
-                    {demos.map((d) => (
+                    {demos.map((d, index) => (
                       <option key={d.asset_id} value={d.asset_id}>
                         {d.moment.feature} · {d.moment.activity}
+                        {index === 0 ? ' · Suggested' : ''}
                       </option>
                     ))}
                   </select>
@@ -415,7 +482,7 @@ export function SilentStudio(props: Props) {
                 {second && (
                   <video
                     className="ugc-demo"
-                    src={media(second.asset_id)}
+                    src={media(second.asset_id) + '#t=' + offset + ',' + (offset + seconds - opening)}
                     controls
                     muted
                     aria-label="Recording preview"
@@ -462,6 +529,62 @@ export function SilentStudio(props: Props) {
                   </>
                 )}
                 {copy && !fits(copy) && <p role="alert">Shorten the hook or give the opening more time.</p>}
+                <div className="ugc-choices">
+                  <label>
+                    Creator start (s)
+                    <input
+                      type="number"
+                      step=".1"
+                      min={0}
+                      value={start}
+                      onChange={(e) => trim(Number(e.target.value))}
+                    />
+                  </label>
+                  {second && (
+                    <>
+                      <label>
+                        Opening (s)
+                        <input
+                          type="number"
+                          min={2}
+                          max={Math.floor(clip.available / 1000)}
+                          value={opening}
+                          onChange={(e) => setLength(Number(e.target.value))}
+                        />
+                      </label>
+                      <label>
+                        Recording start (s)
+                        <input
+                          type="number"
+                          step=".1"
+                          min={0}
+                          value={offset}
+                          onChange={(e) => seek(Number(e.target.value))}
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+                {second && (
+                  <label>
+                    Optional payoff caption or CTA
+                    <input
+                      maxLength={95}
+                      value={supporting}
+                      onChange={(e) => setSupporting(e.target.value)}
+                    />
+                  </label>
+                )}
+                {timingError ? (
+                  <p role="alert">Choose shorter ranges or longer footage for this timeline.</p>
+                ) : (
+                  second && (
+                    <small>
+                      0–{opening}s reaction · {opening}–{seconds}s {second.moment.feature} (source {offset}–
+                      {(offset + seconds - opening).toFixed(1)}s)
+                    </small>
+                  )
+                )}
                 <div className="ugc-choices">
                   <label>
                     Seconds
@@ -511,6 +634,7 @@ export function SilentStudio(props: Props) {
                 {seconds > maximum && <p>Choose longer footage for this duration.</p>}
                 <Button
                   disabled={
+                    timingError ||
                     changed ||
                     pending ||
                     props.busy ||
@@ -526,32 +650,108 @@ export function SilentStudio(props: Props) {
               </div>
             </div>
           ) : (
-            <p>No matching approved clips for this use.</p>
+            <p>
+              {live && !filter
+                ? 'Choose a performance above or add your recording below.'
+                : 'No matching approved clips for this use.'}
+            </p>
           )}
-          <details>
-            <summary>Add an application recording</summary>
-            <form className="ugc-fields" onSubmit={upload}>
-              <label>
-                Recording
-                <input required type="file" accept="video/mp4,video/webm" name="file" />
-              </label>
-              {['Feature', 'Activity', 'Problem', 'Benefit'].map((name) => (
-                <label key={name}>
-                  {name}
-                  <input name={name.toLowerCase()} required minLength={2} maxLength={70} />
-                </label>
-              ))}
-              <label>
-                <input type="checkbox" required /> I own this recording and authorize{' '}
-                {commercial ? 'commercial' : 'private draft'} use.
-              </label>
-              <Button disabled={pending}>Save recording</Button>
-            </form>
-          </details>
+          <RecordingForm upload={upload} pending={pending} commercial={commercial} />
           {error && <p role="alert">{error}</p>}
         </>
       )}
       {library.isError && <p>Creator previews unavailable. Other formats remain available.</p>}
     </Panel>
   );
+}
+
+function RecordingForm({
+  upload,
+  pending,
+  commercial,
+}: {
+  upload: (e: FormEvent<HTMLFormElement>) => void;
+  pending: boolean;
+  commercial: boolean;
+}) {
+  return (
+    <details>
+      <summary>Add an application recording</summary>
+      <form className="ugc-fields" onSubmit={upload}>
+        <p>
+          Confirm the feature and describe the visible action. Remove private information before uploading.
+          Recordings stay in your brand library.
+        </p>
+        <label>
+          Recording
+          <input required type="file" accept="video/mp4,video/webm" name="file" />
+        </label>
+        {['Feature', 'Activity', 'Problem', 'Benefit'].map((name) => (
+          <label key={name}>
+            {name}
+            <input name={name.toLowerCase()} required minLength={2} maxLength={70} />
+          </label>
+        ))}
+        <label>
+          <input type="checkbox" required /> I own this recording and authorize{' '}
+          {commercial ? 'commercial' : 'private draft'} use.
+        </label>
+        <Button disabled={pending}>Save recording</Button>
+      </form>
+    </details>
+  );
+}
+export function OptionalDemos({ brand }: { brand: string }) {
+  const base = '/v1/brands/' + brand + '/ugc';
+  const [pending, setPending] = useState(false),
+    [error, setError] = useState('');
+  const [show, toggle] = useState(false);
+  const list = useQuery({
+    queryKey: ['silent', base, '?commercial=false'],
+    queryFn: () => gatewayFetch<Item[]>(base + '?commercial=false'),
+    enabled: show,
+  });
+  async function upload(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    setPending(true);
+    setError('');
+    try {
+      await saveRecording(base, new FormData(form), false);
+      form.reset();
+      await list.refetch();
+    } catch {
+      setError('Check the recording format and feature details.');
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <details onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>Optional · Show how your product works</summary>
+      <p>Add recordings now or later. Describe what is visible and remove personal information first.</p>
+      <RecordingForm upload={upload} pending={pending} commercial={false} />
+      {error && <p role="alert">{error}</p>}
+      {list.data
+        ?.filter((x) => x.kind === 'demo' && x.preview)
+        .map((x) => (
+          <div key={x.asset_id}>
+            <strong>
+              {x.moment.feature} · {x.moment.activity}
+            </strong>
+            <video className="ugc-demo" controls muted src={'/api/backend' + base + '/media/' + x.asset_id} />
+          </div>
+        ))}
+    </details>
+  );
+}
+async function saveRecording(base: string, data: FormData, commercial: boolean) {
+  const params = new URLSearchParams({ owned: 'true', commercial: String(commercial) });
+  for (const key of ['feature', 'activity', 'problem', 'benefit']) params.set(key, String(data.get(key)));
+
+  return await gatewayFetch<{ id: string }>(base + '/demo?' + params, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: data.get('file') as File,
+  });
 }

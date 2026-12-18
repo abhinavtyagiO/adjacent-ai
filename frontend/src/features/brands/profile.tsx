@@ -1,5 +1,6 @@
 'use client';
 
+import {OptionalDemos} from '../creatives/silent';
 import {useMutation, useQueryClient} from '@tanstack/react-query';
 import Link from 'next/link';
 import {useState} from 'react';
@@ -92,6 +93,7 @@ function ProfileBody({brand, profile, reload}: {brand: BrandRecord; profile: Pro
       <ProfileTile title="Audience" description={`${segments} saved audience entries`} open={() => setPanel('audience')} />
       <ProfileTile title="Brand voice" description={data.brand_voice?.tone?.join(', ') || 'No voice guidance saved'} open={() => setPanel('voice')} />
     </div>
+    <OptionalDemos brand={brand.id}/>
     <Panel title="Review before advertising">
       <p className="text-muted-foreground">Review product claims, source material, and usage permissions before using them in an ad.</p>
       {profile.status !== 'CONFIRMED' && <p className="text-muted-foreground">Confirm the profile to start video recommendations.</p>}

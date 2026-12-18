@@ -1,0 +1,48 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SilentStudio, OptionalDemos } from '@/features/creatives/silent';
+
+afterEach(() => vi.unstubAllGlobals());
+function setup(node: React.ReactNode) {
+  render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>);
+}
+it('offers a creator without footage and only confirms after an estimate', async () => {
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (!url.endsWith('/openings')) return Response.json([]);
+    if (options.method === 'POST') {
+      requests.push(JSON.parse(String(options.body)));
+      return Response.json({ quote: 'review', cents: 18, seconds: 6 });
+    }
+    return Response.json({
+      people: [{ id: 'Kai', name: 'Kai', portrait: 'portrait' }],
+      references: [
+        {
+          id: 'ref',
+          activity: 'Checking a phone',
+          expression: 'surprised',
+          hooks: ['Why scroll during study time?'],
+        },
+      ],
+      history: [],
+      seconds: 3,
+    });
+  });
+  setup(<SilentStudio brand="opal" revision={5} busy={false} existing={vi.fn()} done={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText('Use Silent UGC')).toBeEnabled());
+  fireEvent.click(screen.getByText('Use Silent UGC'));
+  expect(screen.getByText('Kai')).toBeVisible();
+  fireEvent.click(screen.getByText('Check reuse and cost'));
+  const button = await screen.findByText(/Confirm \$0.18/);
+  expect(requests).toEqual([{ creator: 'Kai', reference: 'ref', seconds: 3 }]);
+  fireEvent.click(button);
+  await waitFor(() => expect(requests[1]).toEqual({ ...requests[0], confirm: 'review' }));
+});
+it('keeps product recording intake optional until expanded', () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  setup(<OptionalDemos brand="opal" />);
+  expect(screen.getByText('Save recording')).not.toBeVisible();
+  expect(fetcher).not.toHaveBeenCalled();
+});

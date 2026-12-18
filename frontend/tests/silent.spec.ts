@@ -92,3 +92,30 @@ test('assemble a private reaction and a customer recording', async ({ page }) =>
   );
   await expect(page.getByLabel('Recording preview')).toBeVisible();
 });
+
+test('a creator without generated footage can request a quote without purchasing', async ({ page }) => {
+  test.skip(!process.env.UGC_BROWSER, 'Uses offline fixtures');
+  await page.goto('/sign-in');
+  await page.getByLabel('Workspace passphrase').fill(fixturePassphrase);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Switch brand').waitFor();
+  const id = await page.locator('option').filter({ hasText: 'Opal' }).first().getAttribute('value');
+  await page.route('**/ugc?*', (route) => route.fulfill({ json: [] }));
+  await page.route('**/ugc/openings', (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === 'GET'
+          ? {
+              seconds: 3,
+              people: [{ id: 'Kai', name: 'Kai', portrait: 'portrait' }],
+              references: [{ id: 'ref', activity: 'Checking a phone', expression: 'surprised' }],
+              history: [],
+            }
+          : { quote: 'fixture', cents: 18, seconds: 6 },
+    }),
+  );
+  await page.goto('/workspace/' + id + '/recommendations');
+  await page.getByText('Use Silent UGC').click();
+  await page.getByText('Check reuse and cost').click();
+  await expect(page.getByRole('button', { name: /Confirm \$0.18/ })).toBeVisible();
+});

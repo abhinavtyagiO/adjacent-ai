@@ -2921,6 +2921,30 @@
         "title": "CreativeGeneration",
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "accept",
+              "reject",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DeliveryAuthorization": {
         "additionalProperties": false,
         "properties": {
@@ -2976,6 +3000,44 @@
         "title": "DialogueLink",
         "type": "object"
       },
+      "Direction": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
+          "creator": {
+            "title": "Creator",
+            "type": "string"
+          },
+          "reference": {
+            "format": "uuid",
+            "title": "Reference",
+            "type": "string"
+          },
+          "seconds": {
+            "maximum": 45.0,
+            "minimum": 2.0,
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "creator",
+          "reference",
+          "seconds"
+        ],
+        "title": "Direction",
+        "type": "object"
+      },
       "Draft": {
         "additionalProperties": false,
         "properties": {
@@ -2995,6 +3057,12 @@
             ],
             "title": "Campaign"
           },
+          "clip_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Clip Offset",
+            "type": "integer"
+          },
           "commercial": {
             "default": false,
             "title": "Commercial",
@@ -3011,6 +3079,12 @@
               }
             ],
             "title": "Demo"
+          },
+          "demo_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Demo Offset",
+            "type": "integer"
           },
           "footage": {
             "format": "uuid",
@@ -3052,6 +3126,19 @@
             ],
             "title": "Music"
           },
+          "opening": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening"
+          },
           "parent": {
             "anyOf": [
               {
@@ -3079,6 +3166,19 @@
             "minimum": 3.0,
             "title": "Seconds",
             "type": "integer"
+          },
+          "supporting": {
+            "anyOf": [
+              {
+                "maxLength": 110,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supporting"
           },
           "variations": {
             "default": 1,
@@ -13837,6 +13937,70 @@
         "summary": "Draft"
       }
     },
+    "/v1/brands/{brand_id}/ugc/decision": {
+      "post": {
+        "operationId": "decide_v1_brands__brand_id__ugc_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide"
+      }
+    },
     "/v1/brands/{brand_id}/ugc/demo": {
       "post": {
         "operationId": "upload_demo_v1_brands__brand_id__ugc_demo_post",
@@ -14264,6 +14428,122 @@
           }
         },
         "summary": "Preview"
+      }
+    },
+    "/v1/brands/{brand_id}/ugc/openings": {
+      "get": {
+        "operationId": "openings_v1_brands__brand_id__ugc_openings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Openings"
+      },
+      "post": {
+        "operationId": "estimate_v1_brands__brand_id__ugc_openings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Direction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate"
       }
     },
     "/v1/campaigns/{campaign_id}": {
