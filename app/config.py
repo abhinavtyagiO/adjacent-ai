@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     ugc_workspace_max_cents: int = Field(0, ge=0)
     ugc_output_cents_per_second: int = Field(0, ge=0)
     ugc_input_cents_per_second: int = Field(0, ge=0)
-    ugc_prompt_version: Literal["v1"] = "v1"
+    ugc_prompt_version: Literal["v1", "v2"] = "v2"
     ugc_max_cents: int = Field(0, ge=0)
     social_workspace_id: UUID | None = None
     social_brand_ids: list[UUID] = Field(default_factory=list)

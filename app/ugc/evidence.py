@@ -25,6 +25,39 @@ def analysis(db, asset):
     )
 
 
+def stage_preview(intake, source, folder, annotation, end, prefix):
+    output = folder / "preview.mp4"
+    intake.processor.ffmpeg(
+        source,
+        "-ss",
+        annotation.start_ms / 1000,
+        "-t",
+        (end - annotation.start_ms) / 1000,
+        "-map",
+        "0:v:0",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-an",
+        "-vf",
+        "scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+        "-c:v",
+        "libx264",
+        "-threads",
+        "2",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        output,
+        code="UGC_PREVIEW_FAILED",
+    )
+    return intake.storage.stage(f"{prefix}/preview.mp4", output)
+
+
 def index(db, config, asset, annotation, duration):
     intake = Intake(db, config)
     db.get(MediaAsset, asset.id, with_for_update=True)
@@ -50,37 +83,9 @@ def index(db, config, asset, annotation, duration):
         if asset.permissions.get("customer_preview") and asset.purpose in (
             "UGC_FOOTAGE",
             "UGC_DEMO",
+            "UGC_REFERENCE",
         ):
-            output = folder / "preview.mp4"
-            intake.processor.ffmpeg(
-                source,
-                "-ss",
-                annotation.start_ms / 1000,
-                "-t",
-                (end - annotation.start_ms) / 1000,
-                "-map",
-                "0:v:0",
-                "-map_metadata",
-                "-1",
-                "-map_chapters",
-                "-1",
-                "-an",
-                "-vf",
-                "scale=540:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "2",
-                "-preset",
-                "veryfast",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                output,
-                code="UGC_PREVIEW_FAILED",
-            )
-            preview = intake.storage.stage(f"{prefix}/preview.mp4", output)
+            preview = stage_preview(intake, source, folder, annotation, end, prefix)
             keys.append(preview)
     intake.storage.publish(db, keys)
     db.add(

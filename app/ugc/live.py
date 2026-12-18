@@ -98,7 +98,14 @@ def direction(db, c, creator, ref, seconds):
         resolution=c.ugc_video_resolution,
         seconds=length,
         audio="generate" if c.ugc_video_audio_enabled else "off",
-        prompt=prompt(person.data.get("appearance", {}), m, length, c.ugc_video_aspect_ratio),
+        prompt=prompt(
+            person.data.get("appearance", {}),
+            m,
+            length,
+            c.ugc_video_aspect_ratio,
+            version=c.ugc_prompt_version,
+            source_ms=end - start,
+        ),
         settings=dict(
             fal_transfer=True,
             version=c.ugc_prompt_version,

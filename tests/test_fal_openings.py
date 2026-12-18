@@ -34,7 +34,9 @@ def test_contract():
     assert (
         "3-second" in text and "tripod" in text and "private" not in text and "bedroom" not in text
     )
-    assert "selfie" in prompt({}, {"camera": "selfie"}, 5, "9:16")
+    assert "selfie" not in text and "Remove all overlaid text" in text
+    selfie = prompt({}, {"camera": "selfie"}, 3, "9:16", source_ms=3000)
+    assert "phone selfie" in selfie and "original timing exactly" in selfie
 
 
 @pytest.fixture
@@ -70,6 +72,7 @@ def setup(client, factory, tmp_path, monkeypatch):
     response = client.get(base + "/openings")
     assert "offline-secret" not in response.text
     ref = response.json()["references"][0]["id"]
+    assert client.get(base + "/media/" + ref).headers["content-type"] == "video/mp4"
     return base, c, dict(creator="Kai", reference=ref, seconds=3)
 
 
