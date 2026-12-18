@@ -297,6 +297,7 @@ def internal_candidates(session, brand_id, media_type, purpose):
         session.scalars(
             select(MediaAsset)
             .where(
+                MediaAsset.purpose != "UGC_DEMO",
                 MediaAsset.brand_id == brand_id,
                 MediaAsset.media_type == media_type,
                 MediaAsset.purpose == purpose,
@@ -471,6 +472,7 @@ def select_media(
             for row in session.scalars(
                 select(MediaAsset).where(
                     MediaAsset.id.in_(excluded),
+                    MediaAsset.purpose != "UGC_DEMO",
                     MediaAsset.brand_id == brand_id,
                     MediaAsset.source_type == "PIXABAY",
                 )

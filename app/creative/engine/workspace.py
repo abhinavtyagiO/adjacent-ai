@@ -139,7 +139,7 @@ def playback(session, job, spec, artifact_id):
 def eligible_thumbnail(session, run, ref):
     """Resolve a run-specific alias without returning its storage address."""
     item = (run.catalogue or {}).get(ref)
-    if item:
+    if item and item.get("preview", True):
         for mode in item.get("modes", []):
             try:
                 return check_live(session, run, {**item, "mode": mode}).thumbnail_key

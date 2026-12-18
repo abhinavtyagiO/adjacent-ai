@@ -34,7 +34,11 @@ class AnalysisService:
 
     def asset(self, brand_id, asset_id, *, lock=False):
         """Resolve the brand and asset together before accessing any dialogue."""
-        query = select(MediaAsset).where(MediaAsset.brand_id == brand_id, MediaAsset.id == asset_id)
+        query = select(MediaAsset).where(
+            MediaAsset.brand_id == brand_id,
+            MediaAsset.purpose != "UGC_DEMO",
+            MediaAsset.id == asset_id,
+        )
         row = self.session.scalar(query.with_for_update() if lock else query)
         if row is None:
             raise DomainError("MEDIA_NOT_FOUND", "Media is unavailable for this brand", 404)

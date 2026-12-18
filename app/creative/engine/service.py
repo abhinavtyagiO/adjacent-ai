@@ -62,6 +62,8 @@ class RunService:
             f"auto.{request.request_key}" if automatic else f"manual.{request.request_key}"
         )
         request_data = request.model_dump(mode="json")
+        if not request.preferred_format:
+            request_data.pop("preferred_format")
         if request.third_call == "RECOVERY":
             request_data.pop("third_call")  # Preserve existing idempotency fingerprints.
         fingerprint = digest_json([str(campaign_id), str(parent_id), request_data])
@@ -101,6 +103,7 @@ class RunService:
                 CreativeRun.brand_revision == brand.revision,
                 CreativeRun.brief_revision == (campaign.revision if campaign else None),
                 CreativeRun.status.in_(("PENDING", "RUNNING")),
+                CreativeRun.inputs["hook_selection"].astext.is_(None),
                 workspace_column == workspace if workspace else workspace_column.is_(None),
             )
             .limit(1)
@@ -283,6 +286,15 @@ class RunService:
                 research["duration_policy"] = duration_policy
             except DomainError as exc:
                 error = {"code": exc.code, "message": exc.message}
+        if research:
+            research = {k: v for k, v in research.items() if k != "required_format"}
+            if request.preferred_format:
+                research["required_format"] = request.preferred_format
+        from app.ugc.hooks import retrieve
+
+        if request.preferred_format:
+            inputs["preferred_format"] = request.preferred_format
+        inputs["hook_patterns"] = retrieve(self.session, [inputs["target"], brand.name])[:5]
         run = CreativeRun(
             brand_id=brand.id,
             campaign_id=campaign_id,
@@ -413,6 +425,7 @@ class RunService:
             run_id=run.id,
             candidate_key=latest.candidate_key,
             payload={
+                **latest.payload,
                 "plan": changes,
                 "caption_y": request.caption_y
                 if request.caption_y is not None
@@ -422,6 +435,17 @@ class RunService:
             if content_changed
             else {**latest.decision, "edited_from": latest.revision},
         )
+        if run.inputs.get("ugc") and plan.hook != latest.payload["plan"]["hook"]:
+            original = latest.payload.get("hook_generation", {})
+            row.payload.update(
+                hook_category="custom",
+                hook_generation=dict(
+                    method="user",
+                    derived_from=original.get("pattern") or latest.payload.get("hook_pattern"),
+                    source_revision=latest.revision,
+                ),
+                hook_pattern=None,
+            )
         if latest.approval and not content_changed:
             row.approval = approval(run, row, latest.approval["authority"])
         self.session.add(row)

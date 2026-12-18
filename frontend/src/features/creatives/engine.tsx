@@ -8,7 +8,7 @@ import {useRef, useState} from 'react';
 import {
   getCampaignRunsQueryKey, getGetCampaignQueryKey, getRecommendationsQueryKey,
   runCampaign, runRecommendations, useCampaignRuns, useGetCampaign, useRecommendations,
-  type BrandRecord, type CampaignRecord, type RunSummary,
+  type RunRequestPreferredFormat, type BrandRecord, type CampaignRecord, type RunSummary,
 } from '@/api/generated/workspace';
 import {WorkspaceApiError} from '@/api/client';
 import {EmptyState, LoadingCards} from '@/components/shared/feedback';
@@ -17,6 +17,7 @@ import {Pages, Panel, Problem} from '@/components/shared/workflow';
 import {Button} from '@/components/ui/button';
 import {brandName, briefName, workspaceHref} from '@/features/brands/labels';
 import {dateLabel, isActive, isUuid} from '@/lib/workflow';
+import {SilentStudio} from './silent';
 import {RunContent} from './engine-review';
 import {canTryAnotherDirection, runMessage} from './engine-state';
 
@@ -78,10 +79,12 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
   }
 
   const start = useMutation({
-    mutationFn: (commercial: boolean) => {
-      const attempt = `${scope}/${revision}/${selected ?? 'first'}/${commercial}`;
+    mutationFn: (choice: boolean | NonNullable<RunRequestPreferredFormat>) => {
+      const commercial = choice === true;
+      const preferred_format = typeof choice === 'string' ? choice : undefined;
+      const attempt = `${scope}/${revision}/${selected ?? 'first'}/${choice}`;
       if (pendingKey.current?.attempt !== attempt) pendingKey.current = {attempt, key: crypto.randomUUID()};
-      const request = {expected_revision: revision, request_key: pendingKey.current.key,
+      const request = {preferred_format, expected_revision: revision, request_key: pendingKey.current.key,
         parent_run_id: commercial ? null : selected ?? null, auto_render: !commercial,
         ...(commercial ? {intended_use: 'COMMERCIAL' as const, ...(campaign ? {} : {channel: 'Instagram'})} : {})};
       return campaign ? runCampaign(scope, request) : runRecommendations(scope, request);
@@ -117,6 +120,9 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
         {campaign ? 'All campaigns' : 'My videos'}
       </Link></Button>} />
     <div className="page-content workflow-stack">
+      {allowed && <SilentStudio run={selected} key={scope} brand={brand.id} revision={revision} campaign={campaign?.id}
+        fixed={brief?.duration_seconds} busy={active} existing={format=>start.mutate(format)}
+        done={id=>{setOffset(0);pick(id);void cache.invalidateQueries({queryKey:runsKey});}} />}
       {(campaign || !allowed) && <Panel title={campaign ? 'Campaign brief' : 'Confirm your brand profile'}>
         {brief && <dl className="engine-brief">
           <div><dt>Objective</dt><dd>{brief.objective}</dd></div>

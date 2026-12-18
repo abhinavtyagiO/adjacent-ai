@@ -1,0 +1,49 @@
+{
+  "fixture_origin": "Fictional application for offline creative evaluation",
+  "brief": {
+    "objective": "Awareness",
+    "audience": "Young adults tracking everyday expenses",
+    "promotion_scope": "BRAND",
+    "target_platform": "Instagram Reels",
+    "duration_seconds": 6
+  },
+  "profile": {
+    "brand_identity": {
+      "name": "Pocket Ledger",
+      "website_url": "https://budget.example/",
+      "description": "A budgeting app that shows monthly spending totals by category and lists individual purchases."
+    },
+    "business_positioning": {
+      "category": "Personal finance",
+      "industry": "Personal finance"
+    },
+    "customer_personas_and_audience_segments": {
+      "segments": [
+        {
+          "name": "Young adults tracking everyday expenses",
+          "description": "Young adults tracking everyday expenses",
+          "needs": [
+            "A budgeting app that shows monthly spending totals by category and lists individual purchases."
+          ],
+          "geography": []
+        }
+      ]
+    }
+  },
+  "provenance": [
+    {
+      "path": "/brand_identity/description",
+      "origin": "USER",
+      "citations": []
+    }
+  ],
+  "documents": [
+    {
+      "url": "https://budget.example/",
+      "title": "Pocket Ledger",
+      "text": "A budgeting app that shows monthly spending totals by category and lists individual purchases.",
+      "source_type": "website",
+      "metadata": {}
+    }
+  ]
+}

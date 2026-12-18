@@ -114,7 +114,11 @@ class VideoService:
 
     def asset(self, brand_id, asset_id, media_type, purpose):
         row = self.session.scalar(
-            select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.brand_id == brand_id)
+            select(MediaAsset).where(
+                MediaAsset.id == asset_id,
+                MediaAsset.purpose != "UGC_DEMO",
+                MediaAsset.brand_id == brand_id,
+            )
         )
         if not row:
             raise DomainError("MEDIA_NOT_FOUND", "Media is unavailable for this brand", 404)

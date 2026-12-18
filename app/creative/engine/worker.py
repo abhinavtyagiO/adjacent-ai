@@ -205,6 +205,9 @@ class RunWorker:
             RunService(session, self.settings).current(run)
             for ref in payload["media"]:
                 check_live(session, run, catalogue[ref], transfer=True)
+            if stage == "HOOKS":
+                for asset in run.catalogue.values():
+                    check_live(session, run, asset)
             budget = reservation(run, stage, payload)
             receipts = list(
                 session.scalars(select(CreativeRunCall).where(CreativeRunCall.run_id == run.id))
@@ -908,6 +911,14 @@ class RunWorker:
         if not claim:
             return False
         try:
+            with self.factory() as db:
+                candidate = db.get(CreativeRun, claim[0])
+                hooks = bool(candidate.inputs.get("hook_selection"))
+            if hooks:
+                from app.ugc.adapt import process
+
+                await process(self, claim, candidate)
+                return True
             stock_outcome = await asyncio.to_thread(self.prepare_background, claim)
             run = self.preflight(claim, stock_outcome)
             if not run:

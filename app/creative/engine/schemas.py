@@ -9,7 +9,7 @@ from app.creative.schemas import MIN_VIDEO_SECONDS, GenerationRequest, Short, Te
 from app.schemas import Schema
 
 Use = Literal["PRIVATE_DRAFT", "COMMERCIAL"]
-Format = Literal["FULL_FRAME_REACTION", "KEYED_REACTION", "TEXT_OVER_BACKGROUND"]
+Format = Literal["FULL_FRAME_REACTION", "KEYED_REACTION", "TEXT_OVER_BACKGROUND", "SILENT_UGC"]
 Role = Literal["PICTURE", "FOREGROUND", "BACKGROUND", "MUSIC"]
 Mode = Literal["MUTE", "ORIGINAL", "DIALOGUE", "SUBTITLES"]
 Millisecond = Annotated[StrictInt, Field(ge=0, le=180_000)]
@@ -21,6 +21,9 @@ RequestKey = Annotated[str, Field(pattern=r"^[a-zA-Z0-9._-]{1,100}$")]
 class RunRequest(GenerationRequest):
     """An explicit request authorizes the stated number of inference calls."""
 
+    preferred_format: (
+        Literal["FULL_FRAME_REACTION", "TEXT_OVER_BACKGROUND", "KEYED_REACTION"] | None
+    ) = None
     request_key: RequestKey
     parent_run_id: UUID | None = None
     intended_use: Use = "PRIVATE_DRAFT"
@@ -222,3 +225,12 @@ class Regenerate(Schema):
         if len({entry.beat_index for entry in self.caption_edits}) != len(self.caption_edits):
             raise ValueError("Edit each beat once")
         return self
+
+
+class HookCandidate(Schema):
+    pattern_id: Short
+    text: Copy
+
+
+class HookBatch(Schema):
+    hooks: list[HookCandidate] = Field(min_length=1, max_length=7)

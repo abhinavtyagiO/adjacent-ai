@@ -1,0 +1,49 @@
+{
+  "fixture_origin": "Fictional application for offline creative evaluation",
+  "brief": {
+    "objective": "Awareness",
+    "audience": "Weekend travelers with flexible dates",
+    "promotion_scope": "BRAND",
+    "target_platform": "Instagram Reels",
+    "duration_seconds": 6
+  },
+  "profile": {
+    "brand_identity": {
+      "name": "Departure Board",
+      "website_url": "https://travel.example/",
+      "description": "A flight discovery app for comparing fares across travel dates."
+    },
+    "business_positioning": {
+      "category": "Travel",
+      "industry": "Travel"
+    },
+    "customer_personas_and_audience_segments": {
+      "segments": [
+        {
+          "name": "Weekend travelers with flexible dates",
+          "description": "Weekend travelers with flexible dates",
+          "needs": [
+            "A flight discovery app for comparing fares across travel dates."
+          ],
+          "geography": []
+        }
+      ]
+    }
+  },
+  "provenance": [
+    {
+      "path": "/brand_identity/description",
+      "origin": "USER",
+      "citations": []
+    }
+  ],
+  "documents": [
+    {
+      "url": "https://travel.example/",
+      "title": "Departure Board",
+      "text": "A flight discovery app for comparing fares across travel dates.",
+      "source_type": "website",
+      "metadata": {}
+    }
+  ]
+}

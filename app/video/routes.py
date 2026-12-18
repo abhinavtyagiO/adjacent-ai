@@ -171,7 +171,7 @@ def list_media(
     require(session, Brand, brand_id)
     rows = session.scalars(
         select(MediaAsset)
-        .where(MediaAsset.brand_id == brand_id)
+        .where(MediaAsset.purpose != "UGC_DEMO", MediaAsset.brand_id == brand_id)
         .order_by(MediaAsset.created_at.desc(), MediaAsset.id)
         .offset(offset)
         .limit(limit)
@@ -181,7 +181,11 @@ def list_media(
 
 def scoped_asset(brand_id, asset_id, session):
     asset = session.scalar(
-        select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.brand_id == brand_id)
+        select(MediaAsset).where(
+            MediaAsset.id == asset_id,
+            MediaAsset.purpose != "UGC_DEMO",
+            MediaAsset.brand_id == brand_id,
+        )
     )
     if asset is None:
         raise DomainError("MEDIA_NOT_FOUND", "Media is unavailable for this brand", 404)
@@ -216,6 +220,7 @@ def search_media(
     if not query or (media_type == "IMAGE" and min_duration > 0):
         raise DomainError("INVALID_MEDIA_QUERY", "Provide keywords and valid media filters", 422)
     filters = [
+        MediaAsset.purpose != "UGC_DEMO",
         MediaAsset.brand_id == brand_id,
         MediaAsset.media_type == media_type,
         MediaAsset.purpose == purpose,

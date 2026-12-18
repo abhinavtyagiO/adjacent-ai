@@ -187,7 +187,9 @@ def compile_v2(session, settings, run, row):
                     start_frame=start,
                     end_frame=end,
                     keyed=slot.role == "FOREGROUND",
-                    fit="cover" if slot.role == "BACKGROUND" else "contain",
+                    fit="cover"
+                    if slot.role == "BACKGROUND" and plan.format != "SILENT_UGC"
+                    else "contain",
                 )
             )
         if slot.role == "MUSIC" or slot.audio in {"ORIGINAL", "DIALOGUE"}:
@@ -230,7 +232,9 @@ def compile_v2(session, settings, run, row):
                     text=beat.caption,
                     start_frame=start,
                     end_frame=end_frame(beat.caption_time.end_ms),
-                    y=row.payload.get("caption_y", 0.25),
+                    y=row.payload.get("payoff_y", 0.2)
+                    if plan.format == "SILENT_UGC" and beat.role == "PAYOFF"
+                    else row.payload.get("caption_y", 0.25),
                 )
             )
     subtitles.sort(key=lambda cue: cue.start_frame)
