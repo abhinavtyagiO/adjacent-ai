@@ -30,6 +30,10 @@ class Draft(Record):
     revision: int = Field(ge=1)
     campaign: UUID | None = None
     parent: UUID | None = None
+    supporting: Copy | None = None
+    opening: int | None = Field(None, ge=2, le=60)
+    clip_offset: int = Field(0, ge=0)
+    demo_offset: int = Field(0, ge=0)
     hook_run: UUID | None = None
     footage: UUID
     demo: UUID | None = None
@@ -122,6 +126,13 @@ def selection(db, config, brand_id, draft):
     check(clip["preview"] and (not demo or demo["preview"]), "Preview permission required")
     check(key in clip["matches"], "Choose a compatible activity, recording and duration")
     music = get(draft.music, "music") if getattr(draft, "music", None) else None
+    if isinstance(draft, Draft):
+        for item, offset in [(clip, draft.clip_offset), (demo, draft.demo_offset)]:
+            if not item:
+                continue
+            item["start"] += offset
+            item["available"] -= offset
+            check(item["available"] > 0, "Choose an earlier trim point")
     return items, clip, demo, music, key
 
 
@@ -132,11 +143,14 @@ def interval(start, end):
 def build(run, clip, demo, music, hook, pattern, index):
     brief = run.research["brief"]
     total = brief["duration_seconds"] * 1000
-    cta = brief.get("cta")
+    cta = brief.get("cta") or run.inputs.get("supporting")
     read = math.ceil(minimum_frames(hook) / 30) * 1000
     tail = math.ceil(minimum_frames(cta) / 30) * 1000 if cta else 1000
     split = max(read, total - demo["available"] if demo else total - tail)
     split = math.ceil(split / 1000) * 1000
+    if demo and run.inputs.get("opening"):
+        split = run.inputs["opening"] * 1000
+        check(read <= split, "Shorten the hook or extend the opening")
     check(
         split + tail <= total and (split if demo else total) <= clip["available"],
         "Choose a shorter hook or longer footage for this duration",
@@ -274,7 +288,14 @@ def create(db, config, brand_id, draft):
     )
     run = RunService(db, config).submit(request, {}, brand_id=brand_id, campaign_id=draft.campaign)
     fingerprint = digest_json(
-        draft.model_dump(mode="json", exclude={"hook_run"} if not draft.hook_run else set())
+        draft.model_dump(
+            mode="json",
+            exclude={
+                k
+                for k in ("supporting", "opening", "demo_offset", "clip_offset", "hook_run")
+                if not getattr(draft, k)
+            },
+        )
     )
     if run.status == "FINISHED":
         check(
@@ -287,6 +308,10 @@ def create(db, config, brand_id, draft):
         "Use the saved campaign duration",
     )
     items, clip, demo, music, key = selection(db, config, brand_id, draft)
+    check(
+        not draft.supporting or not run.research["brief"].get("cta"),
+        "Use the saved CTA or remove the extra caption",
+    )
     hooks = clip["hooks"][key].copy()
     if draft.hook_run:
         from .adapt import verified_hooks
@@ -303,13 +328,19 @@ def create(db, config, brand_id, draft):
     run.inputs = dict(
         run.inputs,
         ugc=fingerprint,
+        supporting=draft.supporting,
+        opening=draft.opening,
+        clip_offset=draft.clip_offset,
+        demo_offset=draft.demo_offset,
         planner="silent-v2",
         require_reaction_audio=False,
-        provider="manual",
-        model=None,
+        provider=clip["provider"],
+        model=clip["model"],
     )
     candidates = [clip] + (
-        [i for i in items if i != clip and key in i.get("hooks", {})] if draft.rotate else []
+        [i for i in items if i != clip and key in i.get("hooks", {})]
+        if draft.rotate and not draft.clip_offset
+        else []
     )
     used = set()
     count = 0

@@ -342,6 +342,13 @@ def main():
     try:
         while not stop.is_set():
             try:
+                if settings.ugc_live_generation_enabled:
+                    from app.ugc.live import tick
+
+                    try:
+                        tick(factory, settings)
+                    except Exception as exc:
+                        logger.error("opening_poll_failed type=%s", type(exc).__name__)
                 if worker.process_once():
                     continue
             except Exception as error:
