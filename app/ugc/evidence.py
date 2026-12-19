@@ -1,12 +1,13 @@
 """Index operator observations against sampled source frames without a model request."""
 
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from sqlalchemy import select
 
-from app.media_library.intake import Intake, digest_json
+from app.media_library.intake import Intake, digest_json, sha256
 from app.media_understanding.evidence import audio_context
 from app.media_understanding.frames import extract_frames
 from app.media_understanding.models import UnderstandingJob, VisualEvidence
@@ -58,7 +59,7 @@ def stage_preview(intake, source, folder, annotation, end, prefix):
     return intake.storage.stage(f"{prefix}/preview.mp4", output)
 
 
-def index(db, config, asset, annotation, duration):
+def index(db, config, asset, annotation, duration, *, local=None):
     intake = Intake(db, config)
     db.get(MediaAsset, asset.id, with_for_update=True)
     if analysis(db, asset):
@@ -68,7 +69,13 @@ def index(db, config, asset, annotation, duration):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         source = folder / "original"
-        stage_original(intake.storage, asset, source)
+        if local is None:
+            stage_original(intake.storage, asset, source)
+        else:
+            # Folder imports publish the object and evidence together at commit.
+            shutil.copyfile(local, source)
+            if sha256(source) != asset.content_hash:
+                raise ValueError("Source changed during indexing")
         sampled = extract_frames(intake.processor, source, folder, duration)
         frames = [sample.frame.model_dump() for sample in sampled]
         end = annotation.end_ms or duration

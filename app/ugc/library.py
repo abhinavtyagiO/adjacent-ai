@@ -45,14 +45,17 @@ class Moment(Record):
     angles: list[str] = []
 
 
-class Identity(Record):
+class CreatorProfile(Record):
     name: str = Field(min_length=1)
     description: str
-    portraits: list[UUID] = Field(min_length=1)
     appearance: dict = {}
     personality: str = ""
     presentation: str = ""
     contexts: list[str] = []
+
+
+class Identity(CreatorProfile):
+    portraits: list[UUID] = Field(min_length=1)
 
 
 class Asset(Record):
@@ -73,7 +76,7 @@ def ensure(ok, message):
         raise ValueError(message)
 
 
-def ingest(db, config, item, brand_id=None, *, live=False):
+def ingest(db, config, item, brand_id=None, *, live=False, expected_hash=None):
     kind = item.kind
     ensure(
         (kind == "demo" or live and kind == "footage") == bool(brand_id),
@@ -123,6 +126,8 @@ def ingest(db, config, item, brand_id=None, *, live=False):
         [],
         item.rights.model_dump(mode="json"),
         {"source": item.source},
+        expected_hash=expected_hash,
+        defer_commit=expected_hash is not None,
     )
     if kind in ("demo", "reference", "footage"):
         duration = int(row.details["duration_seconds"] * 1000)
@@ -130,7 +135,7 @@ def ingest(db, config, item, brand_id=None, *, live=False):
             item.moment.start_ms < (item.moment.end_ms or duration) <= duration,
             "Invalid usable range",
         )
-        index(db, config, row, item.moment, duration)
+        index(db, config, row, item.moment, duration, local=item.path if expected_hash else None)
     if kind == "footage":
         job = locked(db, item.job)
         ensure(
