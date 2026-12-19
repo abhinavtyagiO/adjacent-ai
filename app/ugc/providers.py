@@ -1,4 +1,4 @@
-"""No network adapters. An ambiguous dispatch must be reconciled before any retry."""
+"""Local generation providers and common request contract."""
 
 from datetime import timedelta
 from typing import Literal, Protocol
@@ -148,6 +148,8 @@ def transition(session, config, key, action, provider="manual", request=None):
     if not job:
         raise ValueError("Unknown generation key")
     data = job.data.copy()
+    if data["provider"] == "fal":
+        raise ValueError("Use the live opening workflow")
     adapter = {"mock": Mock, "manual": Manual}[data["provider"]]()
     attempts = data["attempts"]
     if action == "cancel" and not adapter.cancellable:

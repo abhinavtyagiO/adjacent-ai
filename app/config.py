@@ -57,6 +57,23 @@ class Settings(BaseSettings):
     creative_workspace_id: UUID | None = None
     ugc_hook_inference_enabled: bool = False
     ugc_mock_enabled: bool = False
+    fal_key: SecretStr | None = None
+    ugc_live_generation_enabled: bool = False
+    ugc_video_provider: Literal["fal", "manual", "mock"] = "fal"
+    ugc_video_model: str = "alibaba/happy-wan/prime/reference-to-video"
+    ugc_hook_duration_seconds: int = Field(3, ge=2, le=45)
+    ugc_generation_seconds: int = Field(3, ge=2, le=45)
+    ugc_video_resolution: Literal["480p", "720p", "1080p", "4k"] = "720p"
+    ugc_video_aspect_ratio: Literal["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"] = "9:16"
+    ugc_video_audio_enabled: bool = False
+    ugc_generation_timeout_seconds: int = Field(600, ge=30, le=7200)
+    ugc_generation_poll_interval_seconds: int = Field(5, ge=2, le=300)
+    ugc_generation_max_attempts: int = Field(1, ge=1, le=10)
+    ugc_generation_max_concurrency: int = Field(2, ge=1, le=16)
+    ugc_workspace_max_cents: int = Field(0, ge=0)
+    ugc_output_cents_per_second: int = Field(0, ge=0)
+    ugc_input_cents_per_second: int = Field(0, ge=0)
+    ugc_prompt_version: Literal["v1", "v2"] = "v2"
     ugc_max_cents: int = Field(0, ge=0)
     social_workspace_id: UUID | None = None
     social_brand_ids: list[UUID] = Field(default_factory=list)

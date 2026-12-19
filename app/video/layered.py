@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -57,13 +57,35 @@ class AudioLayer(Schema):
     gain: float
 
 
+class HookStyle(Schema):
+    x: float | None = Field(None, ge=0, le=1)
+    scale: float | None = Field(None, ge=0.45, le=2)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+    theme: Literal["white", "black", "yellow"] = "white"
+    size: Literal[48, 54, 61] = 61
+    align: Literal["left", "center", "right"] = "center"
+
+
 class TextCue(Schema):
+    style: HookStyle | None = None
     text: str
     start_frame: int
     end_frame: int
     y: float
     segment_id: int | None = None
     transcript_revision: int | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # Previously frozen specs compare by value and omit unstyled cue fields.
+        data = handler(self)
+        if self.style is None:
+            data.pop("style", None)
+        return data
 
 
 class VideoPlanV2(Schema):
@@ -230,6 +252,9 @@ def compile_v2(session, settings, run, row):
             captions.append(
                 TextCue(
                     text=beat.caption,
+                    style=row.payload.get("style")
+                    if plan.format == "SILENT_UGC" and beat.role == "HOOK"
+                    else None,
                     start_frame=start,
                     end_frame=end_frame(beat.caption_time.end_ms),
                     y=row.payload.get("payoff_y", 0.2)

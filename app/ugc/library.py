@@ -29,6 +29,9 @@ class Moment(Record):
     framing: str = ""
     lighting: str = ""
     styling: str = ""
+    gaze: str = ""
+    gestures: str = ""
+    sequence: list[str] = []
     props: list[str] = []
     quality: str = ""
     patterns: list[str] = []
@@ -57,6 +60,7 @@ class Asset(Record):
     kind: Literal["portrait", "reference", "footage", "music", "demo"]
     source: str = Field(min_length=1)
     rights: Permissions
+    fal_authorized: StrictBool = False
     generation_authorized: StrictBool = False
     replacement_authorized: StrictBool = False
     moment: Moment | None = None
@@ -69,9 +73,12 @@ def ensure(ok, message):
         raise ValueError(message)
 
 
-def ingest(db, config, item, brand_id=None):
+def ingest(db, config, item, brand_id=None, *, live=False):
     kind = item.kind
-    ensure((kind == "demo") == bool(brand_id), "Demos require a brand and a private library")
+    ensure(
+        (kind == "demo" or live and kind == "footage") == bool(brand_id),
+        "Demos require a brand and a private library",
+    )
     ensure(item.rights.license_reference, "Record a license or ownership reference")
     if kind in ("portrait", "reference"):
         ensure(item.generation_authorized, "Explicit permission for generation required")
@@ -85,9 +92,19 @@ def ingest(db, config, item, brand_id=None):
     if kind == "footage":
         ensure(item.job, "Link the generation request")
         job = db.get(Generation, item.job)
-        ensure(job and job.data["provider"] == "manual", "Expected manual generation request")
+        ensure(
+            job and job.data["provider"] == ("fal" if live else "manual"),
+            "Expected manual generation request",
+        )
         authorize(db, Request.model_validate(job.data["request"]))
     metadata = item.model_dump(mode="json", exclude={"path", "rights"})
+    # Preserve acquisition fingerprints for pre-provider manual imports.
+    if not metadata["fal_authorized"]:
+        metadata.pop("fal_authorized")
+    if metadata["moment"]:
+        for field in ("gaze", "gestures", "sequence"):
+            if not metadata["moment"][field]:
+                metadata["moment"].pop(field)
     scope = str(config.creative_workspace_id or "")
     if brand_id:
         metadata["workspace"] = scope
@@ -180,6 +197,11 @@ def authorize(db, request, inputs=None):
         ensure(asset and valid_grant(asset, inputs), "Input unavailable")
         card = asset.details.get("ugc", {})
         ensure(card.get("generation_authorized"), "Generation grant missing")
+        if request.settings.get("fal_transfer"):
+            ensure(
+                card.get("fal_authorized") and asset.permissions.get("transfer_frames"),
+                "Provider transfer unavailable",
+            )
         if uid == request.reference:
             ensure(card["kind"] == "reference", "Select an authorized reference")
             if request.mode == "identity_replacement":
@@ -194,6 +216,7 @@ def review(db, key, reviewer, approve):
         "Import footage and identify reviewer",
     )
     authorize(db, Request.model_validate(job.data["request"]))
+    ensure(job.data["provider"] != "fal", "Private footage cannot enter shared review")
     job.status = "APPROVED" if approve else "REJECTED"
     job.data = dict(
         job.data,
@@ -207,13 +230,22 @@ def review(db, key, reviewer, approve):
 def eligible(db, row, brand, inputs):
     card = row.details["ugc"]
     kind = card["kind"]
-    if kind == "demo" and (
+    if (kind == "demo" or row.brand_id is not None) and (
         row.brand_id != brand or card["workspace"] != (inputs.get("workspace_id") or "")
     ):
         return False
     if kind == "footage":
         job = db.get(Generation, card["job"], populate_existing=True)
-        if not job or job.status != "APPROVED" or job.data["asset"] != str(row.id):
+        if not job or job.data.get("asset") != str(row.id):
+            return False
+        if job.data["provider"] == "fal":
+            if (
+                job.status != "ACCEPTED"
+                or row.brand_id != brand
+                or job.data["workspace"] != inputs.get("workspace_id")
+            ):
+                return False
+        elif job.status != "APPROVED":
             return False
         try:
             authorize(db, Request.model_validate(job.data["request"]), inputs)

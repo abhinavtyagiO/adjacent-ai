@@ -36,8 +36,22 @@ class Outcome(Record):
 def execute(db, config, cmd):
     action = cmd["action"]
     key = cmd.get("key")
+    if action in ("reconcile", "settle", "benchmark"):
+        from .live import operator
+
+        return operator(db, config, cmd)
     if action == "capabilities":
+        from .live import MODEL, Fal, enabled
+
         return {
+            "fal": dict(
+                modes=sorted(Fal.modes),
+                cancel=True,
+                enabled=enabled(config),
+                paid=True,
+                model=MODEL,
+            )
+        } | {
             k: dict(
                 modes=sorted(adapter.modes),
                 cancel=adapter.cancellable,

@@ -114,12 +114,15 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
       : firstRunMissing ? 'Start recommendations' : 'Generate fresh recommendations';
 
   return <>
-    <PageHead section={campaign ? 'Campaigns' : 'Videos'} title={campaign ? briefName(campaign) : 'Video recommendations'}
-      subtitle={campaign ? 'Turn your saved brief into videos.' : `Find video ideas based on ${brandName(brand)}’s confirmed profile.`}
-      action={<Button asChild variant="outline"><Link href={workspaceHref(brand.id, campaign ? 'campaigns' : 'videos')}>
-        {campaign ? 'All campaigns' : 'My videos'}
-      </Link></Button>} />
+    <PageHead section={campaign ? 'Campaigns' : 'Videos'} title={campaign ? briefName(campaign) : 'Create'}
+      subtitle={campaign ? 'Turn your saved brief into videos.' : 'Choose a format for ' + brandName(brand) + '.'}
+      action={campaign && <Button asChild variant="outline"><Link href={workspaceHref(brand.id, 'campaigns')}>All campaigns</Link></Button>} />
     <div className="page-content workflow-stack">
+      {!campaign && <div className="workflow-actions" aria-label="Video workspace views">
+        <Button aria-pressed={true} asChild><Link href={workspaceHref(brand.id, 'recommendations')}>Create</Link></Button>
+        <Button variant="outline" asChild><Link href={workspaceHref(brand.id, 'videos')}>My videos</Link></Button>
+        <Button variant="outline" asChild><Link href={workspaceHref(brand.id, 'videos') + '?view=scheduled'}>Scheduled</Link></Button>
+      </div>}
       {allowed && <SilentStudio run={selected} key={scope} brand={brand.id} revision={revision} campaign={campaign?.id}
         fixed={brief?.duration_seconds} busy={active} existing={format=>start.mutate(format)}
         done={id=>{setOffset(0);pick(id);void cache.invalidateQueries({queryKey:runsKey});}} />}
@@ -144,6 +147,9 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
           </>}
         </div>
       </Panel>}
+      <details open={!!campaign || !!requestedRun || active || !!start.error || !!query.error || !rows.length}>
+        <summary hidden={!!campaign}>Previous runs and generation options</summary>
+        <div className="workflow-stack">
       {allowed && <div className="workflow-actions">
         <Button variant="outline" disabled={active || query.isPending || !!query.error}
           onClick={() => start.mutate(true)}>Generate for commercial use</Button>
@@ -180,6 +186,8 @@ function GenerationPage({brand, campaign}: {brand: BrandRecord; campaign?: Campa
         <Pages limit={pageSize} offset={offset} more={rows.length === pageSize}
           change={value => {pick(); setOffset(value);}} />
       </Panel>}
+        </div>
+      </details>
     </div>
   </>;
 }

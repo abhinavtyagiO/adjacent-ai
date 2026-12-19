@@ -47,7 +47,7 @@ INTENTS = {
         ("frustration", "regret", "relatability"),
     ),
     "relief": (
-        {"happy", "smiling", "relieved", "excited", "proud", "delighted"},
+        {"happy", "smile", "smiling", "relieved", "excited", "proud", "delighted"},
         ("aspiration", "discovery", "humor"),
     ),
     "fatigue": (
@@ -65,7 +65,7 @@ def domains(value):
 def opening_ms(seconds, clip, demo, cta=None):
     """Whole-second cut points match the compiler, including CTA reading time."""
     total = seconds * 1000
-    tail = ((minimum_frames(cta) + 29) // 30) * 1000 if cta else 1000
+    tail = ((minimum_frames(cta) + 29) // 30) * 1000 if cta else (1000 if demo else 0)
     if not demo and clip["available"] < total:
         return 0
     limit = min(total - tail, clip["available"]) // 1000 * 1000
@@ -169,6 +169,8 @@ def assess(item, demo, context, uses, seconds, cta=None):
     )
     words = terms(visible)
     emotions = terms([m.get("emotion"), m.get("expression"), m.get("transition"), signals])
+    if "eyebrows" in emotions and emotions & {"rise", "raise", "raised", "lift"}:
+        emotions.add("surprised")
     mood = next((key for key, (names, _) in INTENTS.items() if emotions & names), None)
     cues = list(INTENTS[mood][1]) if mood else []
     areas = set(context["areas"])

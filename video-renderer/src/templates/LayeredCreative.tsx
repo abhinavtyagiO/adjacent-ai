@@ -3,7 +3,11 @@ import {AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame, useDelayRender} fr
 import {captionFamilies, loadCaptionFonts} from "../caption-fonts";
 import {compositionMedia} from "../media-url";
 
-type Cue = {text: string; start_frame: number; end_frame: number; y: number};
+type Cue = {style?: {x?:number;scale?:number;theme: string; size: number; align: "center"|"left"|"right"} | null; text: string; start_frame: number; end_frame: number; y: number};
+
+function bounds(center: number, extent: number, scale: number) {
+  return 'clamp(calc(' + scale * 50 + '% - ' + center * extent + 'px), 0px, calc(' + (1 - center) * extent + 'px - ' + scale * 50 + '%))';
+}
 
 export type LayeredProps = {
   schema_version: 2;
@@ -36,12 +40,13 @@ export function LayeredCreative(props: LayeredProps) {
     />
     {props.sound_file && <Audio src={compositionMedia(props.sound_file)}/>}
     {active.map(({cue, dialogue}) => <div key={`${dialogue}-${cue.start_frame}`} style={{
-      position: "absolute", top: `${cue.y * 100}%`, left: "50%",
-      transform: "translate(-50%, -50%)", width: "max-content", maxWidth: 860,
+      position: "absolute", top: `${cue.y * 100}%`, left: `${(cue.style?.x ?? 0.5)*100}%`,
+      transform: `translate(-50%, -50%) scale(${cue.style?.scale ?? 1})`, boxSizing: cue.style ? "border-box" : undefined, width: "max-content", maxWidth: Math.min(860, 1080 / (cue.style?.scale ?? 1)),
+      translate: cue.style?.scale ? bounds(cue.style.x ?? 0.5, 1080, cue.style.scale) + ' ' + bounds(cue.y, 1920, cue.style.scale) : undefined,
       fontFamily: `"${captionFamilies.TIKTOK_SANS}", Arial, sans-serif`, fontWeight: 700,
-      textAlign: "center", lineHeight: 1.16, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-      fontSize: dialogue ? 44 : 61, color: dialogue ? "#FFFFFF" : "#101010",
-      backgroundColor: dialogue ? "#131318" : "#FFFFFF", borderRadius: 22, padding: "12px 22px",
+      textAlign: cue.style?.align ?? "center", lineHeight: 1.16, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+      fontSize: dialogue ? 44 : cue.style?.size ?? 61, color: dialogue || cue.style?.theme === "black" ? "#FFFFFF" : "#101010",
+      backgroundColor: dialogue || cue.style?.theme === "black" ? "#131318" : cue.style?.theme === "yellow" ? "#FFE66B" : "#FFFFFF", borderRadius: 22, padding: "12px 22px",
     }}>{cue.text}</div>)}
   </AbsoluteFill>;
 }

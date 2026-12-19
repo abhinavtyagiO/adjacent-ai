@@ -4,7 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {gatewayFetch} from '@/api/client';
 import {ArrowLeft, ArrowRight} from 'lucide-react';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
+import {useSearchParams, useRouter} from 'next/navigation';
 import {useEffect, useState} from 'react';
 import {useListRendersV1BrandsBrandIdRendersGet, type BrandRecord, type PageRenderRecord, type RenderRecord} from '@/api/generated/workspace';
 import {WorkspaceShell, type WorkspaceSection} from '@/components/layout/workspace-shell';
@@ -115,7 +115,14 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   const [status, setStatus] = useState<RenderRecord['status']>();
   const limit = 12;
   const videos = section === 'videos';
-  const [videoView, setVideoView] = useState<'videos' | 'scheduled' | 'ads'>('videos');
+  const view = useSearchParams().get('view');
+  const videoView = view === 'scheduled' || view === 'ads' ? view : 'videos';
+  function setVideoView(next: 'videos' | 'scheduled' | 'ads') {
+    const url = new URL(window.location.href);
+    if (next === 'videos') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    window.history.replaceState(null, '', url);
+  }
   const adAccess = useAdAccess(brand.id, videos);
   const ads = useQuery({
     queryKey: ['metaAds', brand.id], enabled: videos, retry: false,
@@ -136,11 +143,10 @@ function History({brand, section}: {brand: BrandRecord; section: 'campaigns' | '
   return <>
     <PageHead title={videos ? 'My videos' : 'Campaigns'} section={videos ? 'Videos' : 'Campaigns'}
       subtitle={videos ? 'Your generated videos and previous render versions.' : `Saved campaign briefs for ${brandName(brand)}.`}
-      action={<Button asChild variant={videos ? 'outline' : 'default'}><Link href={workspaceHref(brand.id, videos ? 'recommendations' : 'campaigns/new')}>
-        {videos ? 'Video recommendations' : 'New campaign'}
-      </Link></Button>} />
+      action={!videos && <Button asChild><Link href={workspaceHref(brand.id, 'campaigns/new')}>New campaign</Link></Button>} />
     <div className="page-content workflow-stack">
       {videos && <div className="workflow-actions" aria-label="Video workspace views">
+        <Button variant="outline" asChild><Link href={workspaceHref(brand.id, 'recommendations')}>Create</Link></Button>
         <Button variant={videoView === 'videos' ? 'default' : 'outline'} aria-pressed={videoView === 'videos'}
           onClick={() => setVideoView('videos')}>My videos</Button>
         <Button variant={videoView === 'scheduled' ? 'default' : 'outline'} aria-pressed={videoView === 'scheduled'}

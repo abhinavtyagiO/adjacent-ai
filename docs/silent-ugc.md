@@ -2,6 +2,8 @@
 
 Use a confirmed brand or saved campaign to make a vertical reaction video. Choose an existing creator, edit the text and optionally show a real recording of the feature. This path needs no social login or paid model call. The examples in the gallery are original illustrations.
 
+For optional paid openings, follow the [supervised generation runbook](fal-openings.md).
+
 ## Try it locally
 
 1. Follow the [workspace setup](phase2c.md) and [renderer setup](media-aware-creative.md). Use Python 3.12+, PostgreSQL, FFmpeg, FFprobe, a local Chrome executable and both locked Node dependency trees. Set `DATABASE_URL`, `API_ACCESS_TOKEN`, `MEDIA_STORAGE_PATH` and `RENDER_BROWSER_EXECUTABLE`. Use the same private object store and `CREATIVE_WORKSPACE_ID` on the API, operator shell and workers. Run `alembic upgrade head` after backing up your database.
@@ -93,11 +95,10 @@ Trace a publication from `reel_publications.render_id` through `render_jobs.spec
 
 ### Recover a job
 
-- Check `{"action":"capabilities"}`. Manual import is always available. `UGC_MOCK_ENABLED=true` enables fixture tickets. `UGC_MAX_CENTS` defaults to zero. All positive dispatch estimates are blocked even if this limit increases.
+- Check `{"action":"capabilities"}`. Manual import is always available. `UGC_MOCK_ENABLED=true` enables fixture tickets. `UGC_MAX_CENTS` defaults to zero.
 - Manual jobs wait at `AWAITING_IMPORT`. Repeat an interrupted import with the same file and metadata. Intake can commit the acquisition before evidence or review. Incomplete footage stays unavailable. For a different completed result use a new key.
 - For mock jobs use `{"action":"poll","key":"job-key"}`. Polling advances status. Use `retry` after failure or `cancel` while running. Mock attempts expire after ten minutes and stop after three tries. `settings.fail_first` exercises retry. Mock results are identifiers only. No provider is contacted.
 - If a choice disappears, check grants, creator version, approval, the recording’s relevance to the saved profile, range length and campaign timing. Shorten the hook or select longer footage. No generation is dispatched on a miss.
-- Before enabling a real provider, benchmark each supported mode, verify transfer and derivative permissions, implement provider-side idempotency and reconciliation of ambiguous responses, reserve budget before dispatch, and verify costs against receipts. Do not reuse mock retry semantics for a billable network operation.
 
 ## Offline verification
 
