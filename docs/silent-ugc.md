@@ -60,7 +60,22 @@ All default suggestions, scene changes, revisions and renders use zero new model
 
 The optional **Request AI suggestions** button needs a confirmed profile, the usual application worker, a configured marketing account or explicitly enabled provider, and `UGC_HOOK_INFERENCE_ENABLED=true` on API and worker. Keep it off for a zero-inference deployment. It permits one structured text request per explicit click, subject to the creative engine request and token ceilings. Usage may incur provider charges or consume plan quota, including when the answer is unusable. The model receives brand research, selected scene descriptions and patterns. It gets no video or portrait bytes. Review the metadata for sensitive text before enabling the option.
 
-Clients POST to `/v1/brands/{brand_id}/ugc/hooks` with `allow_inference: true`, a unique key, revision, footage UUID, seconds and optional demo, campaign and commercial settings. Poll GET on the same path plus `/{run_id}`. Retry a lost POST with the original key and identical selection. Do not automatically resubmit on timeout. Check the creative run and its HOOKS receipt for pending, failed or uncertain dispatch. A new click authorizes another request. The UI keeps the current text while waiting. Choose a returned line to use it, or edit it. Preserve the batch ID as `hook_run` on the matching draft. Local copy remains available on failure, rejection or budget exhaustion.
+Clients POST to `/v1/brands/{brand_id}/ugc/hooks` with `allow_inference: true`, a unique key, revision, footage UUID, seconds and optional demo, campaign and commercial settings. Poll GET on the same path plus `/{run_id}`. Retry a lost POST with the original key and identical selection. Do not automatically resubmit on timeout. Check the creative run and its HOOKS receipt for pending, failed or uncertain dispatch. The editor reuses the same successful batch for an unchanged selection during the session. An explicit retry after a reported fallback can authorize another request. The UI keeps the current text while waiting. Choose a returned line to use it, or edit it. Preserve the batch ID as `hook_run` on the matching draft. Local copy remains available on failure, rejection or budget exhaustion.
+
+## Offline hook research
+
+Apply migration 0019 with `alembic upgrade head`. Extract the library JSON outside the repository. Use the same source namespace for successive exports.
+
+```sh
+python -m app.ugc.research /private/path/library-500.json --dry-run
+python -m app.ugc.research /private/path/library-500.json --apply
+```
+
+The default source is `ugcformats`. Pass `--source` for other publishers with the same JSON layout. Each hook links to a pattern within its export. A rejected row prevents the entire commit. Incomplete metadata produces a warning. Newer post snapshots append metrics. Older or same-day observations leave existing rows intact. Original post copy is discarded. The importer grants no rights.
+
+All imported structures stay pending review. Review and version original adaptations in `app/ugc/patterns.py`. The ranker uses capped post rates from matching platforms and industries as a weak signal. These rates describe whole posts. They cannot establish hook effectiveness.
+
+At draft submission the editor reports visible options, explicit selection and edits. The server records the final copy and its matching structure on the revision. A download request is recorded once per render. Neither event contributes to observed completion.
 
 ## Hooks and outcomes
 

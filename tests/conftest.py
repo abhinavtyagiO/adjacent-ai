@@ -107,7 +107,8 @@ def factory(database_url, monkeypatch):
         session.execute(text("SET LOCAL statement_timeout = '60s'"))
         session.execute(
             text(
-                "TRUNCATE ugc_creators, ugc_generation, ugc_hooks, ugc_observations, "
+                "TRUNCATE ugc_hook_metrics, ugc_hook_references, ugc_research_patterns, "
+                "ugc_creators, ugc_generation, ugc_hooks, ugc_observations, "
                 "meta_advertisements, reel_publications, "
                 "social_login_attempts, social_connections, "
                 "creative_plan_media, creative_plan_revisions, "

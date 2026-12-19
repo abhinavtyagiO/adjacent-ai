@@ -110,6 +110,7 @@ it('preserves the selected hook across a manual demo and exports the edited time
   expect(overlay.style.transform).toContain('scale(1.25)');
   expect(screen.getByLabelText('Opening hook')).toHaveValue(line);
   expect(screen.getByLabelText('Total video duration (s)')).toHaveValue(9);
+  fireEvent.change(screen.getByLabelText('Opening hook'), { target: { value: 'Another study break?' } });
   fireEvent.click(screen.getByText('Create private draft'));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
@@ -120,7 +121,8 @@ it('preserves the selected hook across a manual demo and exports the edited time
         opening: 3,
         caption_y: 0.65,
         style: expect.objectContaining({ scale: 1.25, x: expect.closeTo(0.475) }),
-        hook: line,
+        hook: 'Another study break?',
+        choice: expect.objectContaining({ selected: line, edited: true }),
       }),
     ),
   );
@@ -155,4 +157,30 @@ it('loads nearby previews by page and flags a demo-only opening before purchase'
   fireEvent.click(screen.getByText('Check reuse and cost'));
   expect(await screen.findByText(/To export this 2-second opening/)).toBeVisible();
   expect(screen.getByText(/Confirm \$0.18/)).toBeVisible();
+});
+
+it('keeps a saved scene intact when browsing different angles', async () => {
+  const hook = 'My saved opening';
+  const lines = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
+  const hooks = Object.fromEntries(lines.map((line) => [line, { category: 'humor' }]));
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/drafts/old'))
+      return Response.json([
+        { hook, revision: 2, footage: 'iris', commercial: false, clip_offset: 0, demo_offset: 0, seconds: 3 },
+      ]);
+    if (url.endsWith('/openings'))
+      return Response.json({ seconds: 3, people: [], references: [], history: [] });
+    return Response.json([
+      {
+        asset_id: 'iris', kind: 'footage', preview: true, available: 3000, creator: 'iris',
+        name: 'Iris', moment: { activity: 'Laptop reaction' }, hooks: { '': hooks },
+      },
+    ]);
+  });
+  setup(<SilentStudio run="old" brand="opal" revision={5} busy={false} existing={vi.fn()} done={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Edit previous draft'));
+  fireEvent.click(screen.getByText(/Edit scenes/));
+  fireEvent.click(await screen.findByText('Show other angles'));
+  expect(screen.getByRole('button', { name: 'Sixth' })).toBeVisible();
+  expect(screen.getByLabelText('Opening hook')).toHaveValue(hook);
 });
