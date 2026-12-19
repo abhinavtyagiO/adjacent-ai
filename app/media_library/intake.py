@@ -61,6 +61,7 @@ class Intake:
         *,
         expected_hash=None,
         private_reference=True,
+        defer_commit=False,
     ):
         """Validate a staged original, deduplicate it, and record its acquisition."""
         if not path.is_file():
@@ -84,7 +85,8 @@ class Intake:
             return existing
         file_id = (library_id, content_hash)
         known_file = self.session.get(MediaFile, file_id)
-        self.session.commit()  # Store objects outside the acquisition transaction.
+        if not defer_commit:
+            self.session.commit()  # Store objects outside the acquisition transaction.
         with tempfile.TemporaryDirectory(prefix="adjacent-intake-") as temp:
             if known_file is None:
                 known_file = self.stage_file(
@@ -96,7 +98,8 @@ class Intake:
                 {"key": f"{library_id}/{content_hash}"},
             )
             if existing := self.session.scalar(query):
-                self.session.commit()
+                if not defer_commit:
+                    self.session.commit()
                 return existing
             physical = self.session.get(MediaFile, file_id)
             if physical is None:
@@ -129,7 +132,10 @@ class Intake:
                 provenance=provenance,
             )
             self.session.add(row)
-            self.session.commit()
+            if defer_commit:
+                self.session.flush()
+            else:
+                self.session.commit()
             return row
 
     @staticmethod

@@ -45,3 +45,5 @@ Use the operator CLI with `{"action":"list","kind":"job"}` then `{"action":"get"
 A lost submission receipt, failure or timeout keeps the reservation. Check the provider history first. For a verified matching request use `{"action":"reconcile","key":"JOB_KEY","ticket":"ORIGINAL_REQUEST_ID"}` to resume polling or download. Never guess a ticket. After billing is final use `{"action":"settle","key":"JOB_KEY","actual_cents":12,"evidence":"INVOICE_REFERENCE"}` with the actual amount. Zero releases a failed job for a new confirmation only after verified non-billing. The workspace ceiling is cumulative and relies on configured estimates until settlement.
 
 Only trusted CLI operators may force a fresh benchmark. Use `{"action":"benchmark","key":"UNIQUE_EXPERIMENT","brand":"BRAND_UUID","creator":"mia","reference":"REFERENCE_UUID","seconds":3,"confirmed_cents":12}` with the actual quoted estimate. This reserves paid work. Never use it for the one-generation UI acceptance test.
+
+[Bulk creator and reaction import](ugc-folder.md)
