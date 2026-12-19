@@ -174,6 +174,13 @@ export function SilentStudio(props: Props) {
   const [music, setMusic] = useState('');
   const cacheKey = base + '/' + (props.campaign ?? 'private') + '/hook';
   const [hook, setHook] = useState<string>();
+  const [picked, setPicked] = useState<string>();
+  const [edited, setEdited] = useState(false);
+  function pickHook(line: string) {
+    setPicked(line);
+    setEdited(false);
+    edit(line);
+  }
   function edit(value?: string) {
     setHook(value);
     try {
@@ -354,6 +361,11 @@ export function SilentStudio(props: Props) {
         demo: second?.asset_id,
         supporting: second && supporting.trim() ? supporting : undefined,
         hook: copy.trim(),
+        choice: {
+          presented: [...new Set([...visible, ...adapted, ...(picked ? [picked] : [])])].slice(0, 12),
+          selected: picked,
+          edited,
+        },
         caption_y: captionY,
         style,
         manual_demo: manual,
@@ -401,6 +413,8 @@ export function SilentStudio(props: Props) {
                 setEditing(true);
                 setCommercial(recipe.commercial);
                 select(recipe.footage);
+                setPicked(undefined);
+                setEdited(false);
                 edit(recipe.hook);
                 move(recipe.caption_y);
                 formatHook(recipe.style ?? standard);
@@ -483,6 +497,8 @@ export function SilentStudio(props: Props) {
                       move(undefined);
                       formatHook(standard);
                       try {
+                        setPicked(undefined);
+                        setEdited(false);
                         setHook(sessionStorage.getItem(cacheKey) ?? undefined);
                       } catch {
                         setHook(undefined);
@@ -636,7 +652,7 @@ export function SilentStudio(props: Props) {
                           key={line}
                           aria-label={line}
                           aria-pressed={line === copy}
-                          onClick={() => edit(line)}
+                          onClick={() => pickHook(line)}
                         >
                           <small className="block mb-1 font-semibold">
                             {line === ideas[0] ? 'Recommended · ' : ''}
@@ -658,7 +674,15 @@ export function SilentStudio(props: Props) {
                     )}
                     <label>
                       Opening hook
-                      <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
+                      <textarea
+                        maxLength={95}
+                        value={copy}
+                        onChange={(e) => {
+                          if (!edited && !picked && ideas.includes(copy)) setPicked(copy);
+                          setEdited(true);
+                          edit(e.target.value);
+                        }}
+                      />
                     </label>
                     {copy && (
                       <small role={fits(copy) ? undefined : 'alert'}>
@@ -834,7 +858,7 @@ export function SilentStudio(props: Props) {
                               </p>
                             )}
                             {adapted.map((line) => (
-                              <button className="text-link" key={line} onClick={() => edit(line)}>
+                              <button className="text-link" key={line} onClick={() => pickHook(line)}>
                                 {line}
                               </button>
                             ))}

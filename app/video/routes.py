@@ -576,12 +576,30 @@ def video(
     download: bool = False,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
 ):
-    render_access(session, job_id, check_grants=True)
+    job = render_access(session, job_id, check_grants=True)
     artifact = require(session, VideoArtifact, job_id)
     mode = "attachment" if download else "inline"
-    return object_response(
+    response = object_response(
         artifact.output_key, "video/mp4", range_header, f'{mode}; filename="{job_id}.mp4"'
     )
+    if download and job.inputs.get("schema_version") == 2 and response.status_code in (200, 206):
+        from sqlalchemy.dialects.postgresql import insert
+
+        from app.ugc.models import Observation
+
+        spec = require(session, VideoSpec, job.spec_id)
+        session.execute(
+            insert(Observation)
+            .values(
+                key=f"download.{job.id}",
+                plan_id=spec.plan_id,
+                revision=spec.plan_revision,
+                data=dict(kind="download_requested", render=str(job.id), at=now().isoformat()),
+            )
+            .on_conflict_do_nothing()
+        )
+        session.commit()
+    return response
 
 
 @router.get("/renders/{job_id}/preview")
