@@ -9,7 +9,13 @@ type Job = { key: string; status: string; asset?: string; creator: string; refer
 type Library = {
   seconds: number;
   people: { id: string; name: string; portrait: string }[];
-  references: { id: string; activity: string; expression: string; hooks?: string[] }[];
+  references: {
+    id: string;
+    activity: string;
+    expression: string;
+    hooks?: string[];
+    angles?: Record<string, string>;
+  }[];
   history: Job[];
 };
 const labels: Record<string, string> = {
@@ -35,10 +41,13 @@ const active = [
   'AWAITING_IMPORT',
   'CANCELLING',
 ];
-export function useOpenings(base: string) {
+export function useOpenings(base: string, campaign?: string) {
   return useQuery({
-    queryKey: ['openings', base],
-    queryFn: () => gatewayFetch<Library>(base + '/openings'),
+    queryKey: ['openings', base, campaign],
+    queryFn: () =>
+      gatewayFetch<Library>(
+        base + '/openings' + (campaign ? '?campaign=' + encodeURIComponent(campaign) : ''),
+      ),
     retry: false,
     refetchInterval: (q) => (q.state.data?.history.some((j) => active.includes(j.status)) ? 4500 : false),
   });
