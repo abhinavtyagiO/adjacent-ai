@@ -23,9 +23,17 @@ from app.video.layered import HookStyle, enqueue_v2
 from .hooks import observed_categories, structures, suggestions, terms
 from .library import catalogue
 from .matching import assess, context_for, domains, opening_ms
+from .ranking import priors
+
+
+class HookChoice(Record):
+    presented: list[Copy] = Field(max_length=12)
+    selected: Copy | None = None
+    edited: StrictBool = False
 
 
 class Draft(Record):
+    choice: HookChoice | None = None
     caption_y: float | None = Field(None, gt=0, lt=1)
     style: HookStyle | None = None
     manual_demo: StrictBool = False
@@ -87,6 +95,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=No
     )
     pool = structures(db)
     context = context_for(profile, brief, brand)
+    prior = priors(db, context, brand_id, workspace)
     history = observed_categories(db, brand_id, workspace, context)
     for i in items:
         if i["kind"] != "footage":
@@ -103,7 +112,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=No
                 continue
             key = d["asset_id"] if d else ""
             hooks, patterns = suggestions(
-                db, context, match, i["moment"], d["moment"] if d else {}, history, pool
+                db, context, match, i["moment"], d["moment"] if d else {}, history, pool, prior
             )
             i["hooks"][key] = hooks
             i["matches"][key] = dict(match, patterns=patterns)
@@ -318,6 +327,7 @@ def create(db, config, brand_id, draft):
             exclude={
                 k
                 for k in (
+                    "choice",
                     "supporting",
                     "opening",
                     "demo_offset",
@@ -431,7 +441,39 @@ def create(db, config, brand_id, draft):
         row.approval = approval(run, row, "WORKSPACE_OPERATOR")
         db.add(row)
         save_media(db, row, plan, selected)
-        enqueue_v2(db, config, run, row, f"ugc.{run.id}.{count}")
+        render = enqueue_v2(db, config, run, row, f"ugc.{run.id}.{count}")
+        from .models import Observation
+
+        # Editorial history is never counted as observed publication performance.
+        choice = draft.choice if count == 0 else None
+        shown = choice.presented if choice else []
+        picked = choice.selected if choice else None
+        db.add(
+            Observation(
+                key=digest_json(["draft", str(row.plan_id), row.revision]),
+                plan_id=row.plan_id,
+                revision=row.revision,
+                data=dict(
+                    kind="draft_requested",
+                    at=now().isoformat(),
+                    recommendation=str(run.id),
+                    workspace=run.inputs.get("workspace_id"),
+                    brand=str(brand_id),
+                    campaign=str(draft.campaign) if draft.campaign else None,
+                    presented=[dict(text=t, origin=hooks.get(t)) for t in shown],
+                    selected=picked,
+                    selected_origin=hooks.get(picked),
+                    edited=bool(choice and choice.edited),
+                    final=hook,
+                    origin=lineage,
+                    reaction=chosen["asset_id"],
+                    creator=chosen.get("creator"),
+                    demo=key or None,
+                    render=str(render.id),
+                ),
+            )
+        )
+
         used.add(hook)
         count += 1
     check(

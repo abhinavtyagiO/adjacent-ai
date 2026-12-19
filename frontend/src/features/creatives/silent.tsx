@@ -117,7 +117,7 @@ function ReferenceVideo({ src }: { src: string }) {
 
 export function SilentStudio(props: Props) {
   const base = '/v1/brands/' + props.brand + '/ugc';
-  const openings = useOpenings(base);
+  const openings = useOpenings(base, props.campaign);
   const live = !!(openings.data?.people.length && openings.data.references.length);
   const [supporting, setSupporting] = useState('');
   const [length, setLength] = useState<number>();
@@ -174,6 +174,13 @@ export function SilentStudio(props: Props) {
   const [music, setMusic] = useState('');
   const cacheKey = base + '/' + (props.campaign ?? 'private') + '/hook';
   const [hook, setHook] = useState<string>();
+  const [picked, setPicked] = useState<string>();
+  const [edited, setEdited] = useState(false);
+  function pickHook(line: string) {
+    setPicked(line);
+    setEdited(false);
+    edit(line);
+  }
   function edit(value?: string) {
     setHook(value);
     try {
@@ -252,11 +259,26 @@ export function SilentStudio(props: Props) {
   const cta = clip?.cta || (second ? supporting.trim() : '');
   const windowSeconds = clip ? (second ? opening : seconds - (cta ? readSeconds(cta) : 0)) : requested;
   const fits = (line: string) => readSeconds(line) <= windowSeconds;
-  const hooks = Object.keys(clip?.hooks[manual ? '' : (second?.asset_id ?? '')] ?? {}).filter(fits);
-  const ideas = Array.from(
-    new Set([...hooks, ...((refs?.find((r) => r.id === reference) ?? refs?.[0])?.hooks ?? []).filter(fits)]),
-  );
+  const choices = clip?.hooks[manual ? '' : (second?.asset_id ?? '')] ?? {};
+  const hooks = Object.keys(choices).filter(fits);
+  const ideas = hooks.length ? hooks : (performance?.hooks ?? []).filter(fits);
+  const [rotation, rotateIdeas] = useState({ scope: '', offset: 0 });
+  const group = JSON.stringify([scope, reference, windowSeconds, ideas]);
+  const offsetIndex = group === rotation.scope ? rotation.offset : 0;
+  const visible = [...ideas.slice(offsetIndex), ...ideas.slice(0, offsetIndex)].slice(0, 5);
   const copy = hook ?? ideas[0] ?? '';
+  const labels: Record<string, string> = {
+    relatability: 'Relatable',
+    problem: 'Problem-focused',
+    frustration: 'Frustration',
+    curiosity: 'Curiosity',
+    identity: 'Audience',
+    discovery: 'Discovery',
+    humor: 'Humor',
+    surprise: 'Surprise',
+    regret: 'Regret',
+    aspiration: 'Aspiration',
+  };
   const variations = Array.from(new Set([copy, ...adapted.filter(fits), ...hooks])).filter(Boolean);
   const captionY = y ?? clip?.moment.caption_y ?? 0.22;
   const shortDemo = second && cta && readSeconds(cta) > seconds - opening;
@@ -276,7 +298,7 @@ export function SilentStudio(props: Props) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         result = await gatewayFetch<Batch>(base + '/hooks/' + result.id);
       }
-      if (result.status !== 'pending') attempt.current.delete(scope);
+      if (result.status === 'fallback') attempt.current.delete(scope);
       setBatch({
         scope,
         result: result.status === 'pending' ? { status: 'fallback', reason: 'Still processing' } : result,
@@ -339,6 +361,11 @@ export function SilentStudio(props: Props) {
         demo: second?.asset_id,
         supporting: second && supporting.trim() ? supporting : undefined,
         hook: copy.trim(),
+        choice: {
+          presented: [...new Set([...visible, ...adapted, ...(picked ? [picked] : [])])].slice(0, 12),
+          selected: picked,
+          edited,
+        },
         caption_y: captionY,
         style,
         manual_demo: manual,
@@ -386,6 +413,8 @@ export function SilentStudio(props: Props) {
                 setEditing(true);
                 setCommercial(recipe.commercial);
                 select(recipe.footage);
+                setPicked(undefined);
+                setEdited(false);
                 edit(recipe.hook);
                 move(recipe.caption_y);
                 formatHook(recipe.style ?? standard);
@@ -468,6 +497,8 @@ export function SilentStudio(props: Props) {
                       move(undefined);
                       formatHook(standard);
                       try {
+                        setPicked(undefined);
+                        setEdited(false);
                         setHook(sessionStorage.getItem(cacheKey) ?? undefined);
                       } catch {
                         setHook(undefined);
@@ -616,15 +647,42 @@ export function SilentStudio(props: Props) {
                       Ideas from your brand profile · Select one or write your own. Local edits are free.
                     </small>
                     <div className="ugc-ideas">
-                      {ideas.slice(0, 5).map((line) => (
-                        <button key={line} aria-pressed={line === copy} onClick={() => edit(line)}>
+                      {visible.map((line) => (
+                        <button
+                          key={line}
+                          aria-label={line}
+                          aria-pressed={line === copy}
+                          onClick={() => pickHook(line)}
+                        >
+                          <small className="block mb-1 font-semibold">
+                            {line === ideas[0] ? 'Recommended · ' : ''}
+                            {labels[choices[line]?.category ?? performance?.angles?.[line] ?? ''] ?? 'Idea'}
+                          </small>
                           {line}
                         </button>
                       ))}
                     </div>
+                    {ideas.length > 5 && (
+                      <button
+                        className="text-link"
+                        onClick={() =>
+                          rotateIdeas({ scope: group, offset: (offsetIndex + 5) % ideas.length })
+                        }
+                      >
+                        Show other angles
+                      </button>
+                    )}
                     <label>
                       Opening hook
-                      <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
+                      <textarea
+                        maxLength={95}
+                        value={copy}
+                        onChange={(e) => {
+                          if (!edited && !picked && ideas.includes(copy)) setPicked(copy);
+                          setEdited(true);
+                          edit(e.target.value);
+                        }}
+                      />
                     </label>
                     {copy && (
                       <small role={fits(copy) ? undefined : 'alert'}>
@@ -800,7 +858,7 @@ export function SilentStudio(props: Props) {
                               </p>
                             )}
                             {adapted.map((line) => (
-                              <button className="text-link" key={line} onClick={() => edit(line)}>
+                              <button className="text-link" key={line} onClick={() => pickHook(line)}>
                                 {line}
                               </button>
                             ))}

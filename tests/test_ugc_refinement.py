@@ -14,6 +14,7 @@ from app.models import Profile
 from app.ugc.cli import execute
 from app.ugc.hooks import acceptable, completion_signal, observed_categories, retrieve
 from app.ugc.matching import assess
+from app.ugc.models import Observation
 from app.video.worker import RenderWorker
 from tests.test_creative_workflow import seed
 from tests.test_silent_ugc import FILES, setup_library
@@ -108,6 +109,7 @@ def test_shared_reaction(client, factory, studio):
             base,
             json=dict(
                 key="story-" + name,
+                choice=dict(selected=hook, presented=[hook]),
                 revision=5,
                 footage=shared[0],
                 demo=demo,
@@ -117,6 +119,14 @@ def test_shared_reaction(client, factory, studio):
             ),
         )
         payload = saved(factory, res)
+        with factory() as db:
+            trace = db.scalar(
+                select(Observation).where(
+                    Observation.data["recommendation"].astext == res.json()["id"]
+                )
+            )
+            assert trace.data["selected_origin"] == hooks[hook]
+            assert trace.data["demo"] == demo and trace.data["final"] == hook
         assert payload["hook_generation"] == hooks[hook]
         assert payload["plan"]["hook"] == hook and payload["compatibility"]["score"]["payoff"] > 0
         if out := os.getenv("UGC_SHOWCASE"):
@@ -202,7 +212,10 @@ def test_optional_batch(client, studio, factory, monkeypatch):
                     and payload["plan"]["hook"] == text
                 )
         else:
-            assert status["status"] == "fallback" and status["hooks"] == list(clip["hooks"][""])
+            # Recent drafts affect novelty even when inference is disabled.
+            current = list(reaction(client, base)["hooks"][""])
+            assert status["status"] == "fallback" and status["hooks"] == current
+            assert set(current) == set(clip["hooks"][""])
     assert len(calls) == 3
 
 
@@ -312,3 +325,43 @@ def test_observation_context(client, factory, studio):
         assert not observed_categories(db, brand, "outside", context)
         for other in [dict(context, platform="TikTok"), dict(context, objective="Sales")]:
             assert not observed_categories(db, brand, workspace, other)
+
+
+def test_download_is_separate_from_performance(client, factory, studio, monkeypatch):
+    from fastapi import Response
+
+    from app.video.models import VideoArtifact
+
+    brand, _ = studio
+    base = f"/v1/brands/{brand}/ugc"
+    clip = reaction(client, base)
+    hook = next(iter(clip["hooks"][""]))
+    result = client.post(
+        base,
+        json=dict(
+            footage=clip["asset_id"],
+            revision=5,
+            key="download",
+            hook=hook,
+            seconds=6,
+            approved=True,
+        ),
+    )
+    assert result.status_code == 200
+    with factory.begin() as db:
+        draft = db.scalar(
+            select(Observation).where(Observation.data["kind"].astext == "draft_requested")
+        )
+        uid = UUID(draft.data["render"])
+        db.add(
+            VideoArtifact(id=uid, output_key="fixture", thumbnail_key="preview", metadata_json={})
+        )
+    monkeypatch.setattr("app.video.routes.object_response", lambda *args: Response(content=b"test"))
+    url = f"/v1/renders/{uid}/video"
+    assert client.get(url).status_code == 200
+    with factory() as db:
+        assert db.get(Observation, f"download.{uid}") is None
+    for _ in range(2):
+        assert client.get(url + "?download=true").status_code == 200
+    with factory() as db:
+        assert db.get(Observation, f"download.{uid}").data["kind"] == "download_requested"

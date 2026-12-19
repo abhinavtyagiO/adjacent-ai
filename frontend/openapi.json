@@ -3070,6 +3070,16 @@
             ],
             "title": "Caption Y"
           },
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "clip_offset": {
             "default": 0,
             "minimum": 0.0,
@@ -3619,6 +3629,44 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HookChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "presented": {
+            "items": {
+              "maxLength": 110,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Presented",
+            "type": "array"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "maxLength": 110,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          }
+        },
+        "required": [
+          "presented"
+        ],
+        "title": "HookChoice",
         "type": "object"
       },
       "HookStyle": {
@@ -14533,6 +14581,23 @@
               "format": "uuid",
               "title": "Brand Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "campaign",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
             }
           },
           {

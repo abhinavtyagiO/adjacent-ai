@@ -11,6 +11,8 @@ from app.media_library.intake import digest_json
 from app.media_library.schemas import Record
 
 from .models import Hook, Observation
+from .patterns import resolve, variables
+from .ranking import rank as rank_candidates
 
 PATTERNS = {
     "discovery": "Reveal the overlooked choice at the moment it matters.",
@@ -168,6 +170,10 @@ def structures(db):
     ]
 
 
+# These need explicit proof that our current brief does not establish.
+PROOF_REQUIRED = {"comparison", "before-after", "testimonial", "social-proof"}
+
+
 def retrieve(db, context, history=None, rows=None):
     words = terms(context)
 
@@ -198,6 +204,7 @@ def retrieve(db, context, history=None, rows=None):
     return [
         {k: r[k] for k in ("id", "category", "structure")}
         for r in sorted(rows if rows is not None else structures(db), key=rank, reverse=True)
+        if r["category"].casefold().replace("_", "-") not in PROOF_REQUIRED
     ]
 
 
@@ -289,7 +296,9 @@ def acceptable(text, window_ms, existing):
             r"changed my life|never again|doubled|saved me|users say|rated|"
             r"this app|the app|testimonials?|results?|boosts?|triples?|percent|"
             r"life.changing|revolutionize|effortless|customers? say|saves? you)\b|"
-            r"[0-9%$€£{}]|https?://"
+            r"\b(guaranteed|diagnos\w*|profits?|risk.free|miracle|heals?|treats?|"
+            r"eliminates?|clinically|customers? say|doctors? recommend)\b|"
+            r"[0-9%$€£{}\[\]<>]|https?://"
         ),
         text,
         re.I,
@@ -304,7 +313,7 @@ def acceptable(text, window_ms, existing):
     return True
 
 
-def suggestions(db, context, match, moment, demo, history, pool):
+def suggestions(db, context, match, moment, demo, history, pool, prior):
     cues = match["cues"]
     patterns = retrieve(
         db,
@@ -335,15 +344,11 @@ def suggestions(db, context, match, moment, demo, history, pool):
         if not text:
             continue
         if not row["id"].startswith("seed."):
-            if not any(x in text for x in ("{problem}", "{feature}", "{audience}")):
+            if "{" not in text:
                 continue
-            for k, v in dict(
-                feature=demo.get("feature"),
-                problem=demo.get("problem"),
-                audience=context["audience"],
-            ).items():
-                if v:
-                    text = text.replace("{" + k + "}", v)
+            text = resolve(text, variables(context, demo))
+            if not text:
+                continue
         if acceptable(text, match["window_ms"], hooks):
             hooks[text] = dict(pattern=row["id"], category=category, method="deterministic")
     if not hooks:
@@ -365,4 +370,5 @@ def suggestions(db, context, match, moment, demo, history, pool):
                 hooks[line] = dict(
                     pattern="seed.curiosity", category="curiosity", method="deterministic"
                 )
-    return hooks, patterns[:12]
+    hooks, editorial = rank_candidates(hooks, context, match, moment, demo, history, prior)
+    return hooks, (editorial + patterns)[:12]

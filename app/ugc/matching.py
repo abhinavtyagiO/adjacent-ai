@@ -121,6 +121,7 @@ def context_for(profile, brief, brand):
     target = domains([brief.get("concern"), objective])
     return dict(
         brand=brand.name,
+        industry=positioning.get("industry") or positioning.get("category"),
         description=identity.get("description"),
         audience=audience,
         objective=objective,
