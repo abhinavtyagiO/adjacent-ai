@@ -20,7 +20,7 @@ export function Dashboard({brand}: {brand: BrandRecord}) {
   return <>
     <PageHead section="Overview" title="Let's create something." subtitle="Your brand, ideas and videos in one place."
       action={<div className="workflow-actions">
-        {brand.profile_status === 'CONFIRMED' && <Button asChild><Link href={workspaceHref(brand.id, 'recommendations')}>Video recommendations</Link></Button>}
+        {brand.profile_status === 'CONFIRMED' && <Button asChild><Link href={workspaceHref(brand.id, 'recommendations')}>Create</Link></Button>}
         <Button asChild variant={brand.profile_status === 'CONFIRMED' ? 'outline' : 'default'}>
           <Link href={workspaceHref(brand.id, 'campaigns/new')}>New campaign</Link>
         </Button>

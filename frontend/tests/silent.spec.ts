@@ -118,6 +118,7 @@ test('a creator without generated footage can request a quote without purchasing
   );
   await page.goto('/workspace/' + id + '/recommendations');
   await page.getByText('Use Silent UGC').click();
+  await page.getByText('Checking a phone').click();
   await page.getByText('Check reuse and cost').click();
   await expect(page.getByRole('button', { name: /Confirm \$0.18/ })).toBeVisible();
 });

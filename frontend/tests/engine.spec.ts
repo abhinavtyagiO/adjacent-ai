@@ -58,7 +58,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await onboard(page, true);
   await page.getByRole('link', {name: 'View recommendations'}).click();
   await expect(page).toHaveURL(/\/recommendations$/);
-  await expect(page.getByRole('heading', {name: 'Video recommendations', exact: true, level: 1})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Create', exact: true, level: 1})).toBeVisible();
   await page.setViewportSize({width: 390, height: 844});
   await page.reload();
   const first = await checkPlayback(page);
@@ -80,7 +80,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await expect(page.getByText('Recommendation discarded.')).toBeVisible();
   await page.getByRole('link', {name: 'My videos', exact: true}).last().click();
   await expect(page.getByRole('link', {name: /Make room for a study session/})).toHaveCount(0);
-  await page.getByRole('link', {name: 'Video recommendations'}).click();
+  await page.getByRole('link', {name: 'Create'}).click();
   await page.getByRole('button', {name: 'Generate another video', exact: true}).click();
   await expect.poll(async () => {
     const video = page.getByLabel('Rendered video');

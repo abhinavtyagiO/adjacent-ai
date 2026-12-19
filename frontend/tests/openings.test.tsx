@@ -18,6 +18,7 @@ it('offers a creator without footage and only confirms after an estimate', async
     return Response.json({
       people: [{ id: 'Kai', name: 'Kai', portrait: 'portrait' }],
       references: [
+        { id: 'other', activity: 'Double take', expression: 'excited' },
         {
           id: 'ref',
           activity: 'Checking a phone',
@@ -32,6 +33,13 @@ it('offers a creator without footage and only confirms after an estimate', async
   setup(<SilentStudio brand="opal" revision={5} busy={false} existing={vi.fn()} done={vi.fn()} />);
   await waitFor(() => expect(screen.getByText('Use Silent UGC')).toBeEnabled());
   fireEvent.click(screen.getByText('Use Silent UGC'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByText('Double take'));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Close editor'));
+  expect(requests).toEqual([]);
+  fireEvent.click(screen.getByText('Checking a phone'));
+  expect(screen.getByLabelText('Opening hook')).toHaveValue('Why scroll during study time?');
   expect(screen.getByText('Kai')).toBeVisible();
   fireEvent.click(screen.getByText('Check reuse and cost'));
   const button = await screen.findByText(/Confirm \$0.18/);

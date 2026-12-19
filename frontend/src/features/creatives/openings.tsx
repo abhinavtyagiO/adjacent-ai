@@ -53,7 +53,8 @@ export function Openings({
   edit,
   hook,
   reference,
-  select,
+  person,
+  pick,
 }: {
   base: string;
   library: ReturnType<typeof useOpenings>;
@@ -63,9 +64,9 @@ export function Openings({
   edit: (s: string) => void;
   hook?: string;
   reference: string;
-  select: (value: string) => void;
+  person: string;
+  pick: (value: string) => void;
 }) {
-  const [person, pick] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [quote, save] = useState<{
@@ -118,104 +119,103 @@ export function Openings({
   return (
     <>
       {creator && ref && (
-        <details open={!data.history.length} className="ugc-search">
-          <summary>Generate a new reaction · estimate before spending</summary>
-          <div className="ugc-fields">
-            <div className="ugc-people">
-              {data.people.map((p) => (
-                <button key={p.id} aria-pressed={creator.id === p.id} onClick={() => pick(p.id)}>
-                  <img alt="" src={media(p.portrait)} />
-                  {p.name}
-                </button>
-              ))}
-            </div>
-            <label>
-              Reference performance
-              <select value={ref.id} onChange={(e) => select(e.target.value)}>
-                {data.references.map((r, i) => (
-                  <option key={r.id} value={r.id}>
-                    {r.activity} · {r.expression}
-                    {i === 0 && r.hooks?.length ? ' · Suggested' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <video className="ugc-demo" controls muted playsInline src={media(ref.id)} />
-            <label>
-              New reaction duration (seconds)
-              <input
-                type="number"
-                min={2}
-                max={45}
-                value={seconds}
-                onChange={(e) => setSeconds(Number(e.target.value))}
-              />
-            </label>
-            {tooLong && <p role="alert">Shorten the hook above before generating this reaction.</p>}
-            <small>Generation creates reusable footage. Text and demo edits are free.</small>
-            <Button disabled={busy || seconds < 2 || seconds > 45} onClick={() => void send('estimate')}>
-              Check reuse and cost
-            </Button>
-            {estimate &&
-              (estimate.existing ? (
-                <Button disabled={busy} onClick={() => void useClip(estimate.existing!)}>
-                  Reuse matching footage · $0
-                </Button>
-              ) : (
-                <>
-                  <p>
-                    {estimate.seconds}s of footage for a {seconds}s opening. Estimated {money(estimate.cents)}{' '}
-                    including {estimate.input_cents ? money(estimate.input_cents) : 'the fee'} for the
-                    reference. Only the portrait and performance are shared.
-                  </p>
-                  <Button
-                    disabled={busy || tooLong}
-                    onClick={() => {
-                      if (planned.trim()) edit(planned);
-                      void send('generate');
-                    }}
-                  >
-                    Confirm {money(estimate.cents)} and generate opening
-                  </Button>
-                </>
-              ))}
+        <div className="ugc-fields">
+          <div className="ugc-people">
+            {data.people.map((p) => (
+              <button key={p.id} aria-pressed={creator.id === p.id} onClick={() => pick(p.id)}>
+                <img alt="" src={media(p.portrait)} />
+                {p.name}
+              </button>
+            ))}
           </div>
-        </details>
-      )}
-      {data.history.map((job) => (
-        <div key={job.key} className="ugc-fields ugc-search">
-          <strong>
-            {data.people.find((p) => p.id === job.creator)?.name ?? 'Private opening'} ·{' '}
-            {data.references.find((r) => r.id === job.reference)?.activity}
-          </strong>
-          <span role="status">
-            {labels[job.status] ?? 'Needs operator review. Check billing before retrying.'} ·{' '}
-            {job.status === 'ACCEPTED' ? 'Original estimate' : 'Estimated'} {money(job.cost)}
-          </span>
-          {['IN_QUEUE', 'IN_PROGRESS'].includes(job.status) && (
-            <Button variant="outline" disabled={busy} onClick={() => void send('cancel', job)}>
-              Request cancellation
-            </Button>
-          )}
-          {job.status === 'REVIEW' && job.asset && (
-            <>
-              <video className="ugc-demo" src={media(job.asset)} controls muted />
-              <p>Check identity, motion and expression. Activity labels come from the reference.</p>
-              <Button disabled={busy} onClick={() => void send('accept', job)}>
-                Approve for private drafts
+          <details
+            open={
+              !data.history.some(
+                (j) => j.creator === creator.id && j.reference === ref.id && j.status === 'ACCEPTED',
+              )
+            }
+          >
+            <summary>Generate new footage</summary>
+            <div className="ugc-fields">
+              <label>
+                New reaction duration (seconds)
+                <input
+                  type="number"
+                  min={2}
+                  max={45}
+                  value={seconds}
+                  onChange={(e) => setSeconds(Number(e.target.value))}
+                />
+              </label>
+              {tooLong && <p role="alert">Shorten the hook above before generating this reaction.</p>}
+              <small>Generation creates reusable footage. Text and demo edits are free.</small>
+              <Button disabled={busy || seconds < 2 || seconds > 45} onClick={() => void send('estimate')}>
+                Check reuse and cost
               </Button>
-              <Button variant="outline" disabled={busy} onClick={() => void send('reject', job)}>
-                Reject opening
-              </Button>
-            </>
-          )}
-          {job.status === 'ACCEPTED' && job.asset && (
-            <Button variant="outline" onClick={() => void useClip(job.asset!)}>
-              Use saved opening · $0
-            </Button>
-          )}
+              {estimate &&
+                (estimate.existing ? (
+                  <Button disabled={busy} onClick={() => void useClip(estimate.existing!)}>
+                    Reuse matching footage · $0
+                  </Button>
+                ) : (
+                  <>
+                    <p>
+                      {estimate.seconds}s of footage for a {seconds}s opening. Estimated{' '}
+                      {money(estimate.cents)} including{' '}
+                      {estimate.input_cents ? money(estimate.input_cents) : 'the fee'} for the reference. Only
+                      the portrait and performance are shared.
+                    </p>
+                    <Button
+                      disabled={busy || tooLong}
+                      onClick={() => {
+                        if (planned.trim()) edit(planned);
+                        void send('generate');
+                      }}
+                    >
+                      Confirm {money(estimate.cents)} and generate opening
+                    </Button>
+                  </>
+                ))}
+            </div>
+          </details>
         </div>
-      ))}
+      )}
+      {data.history
+        .filter((j) => j.reference === ref?.id && j.creator === creator?.id)
+        .map((job) => (
+          <div key={job.key} className="ugc-fields ugc-search">
+            <strong>
+              {data.people.find((p) => p.id === job.creator)?.name ?? 'Private opening'} ·{' '}
+              {data.references.find((r) => r.id === job.reference)?.activity}
+            </strong>
+            <span role="status">
+              {labels[job.status] ?? 'Needs operator review. Check billing before retrying.'} ·{' '}
+              {job.status === 'ACCEPTED' ? 'Original estimate' : 'Estimated'} {money(job.cost)}
+            </span>
+            {['IN_QUEUE', 'IN_PROGRESS'].includes(job.status) && (
+              <Button variant="outline" disabled={busy} onClick={() => void send('cancel', job)}>
+                Request cancellation
+              </Button>
+            )}
+            {job.status === 'REVIEW' && job.asset && (
+              <>
+                <video className="ugc-demo" src={media(job.asset)} controls muted />
+                <p>Check identity, motion and expression. Activity labels come from the reference.</p>
+                <Button disabled={busy} onClick={() => void send('accept', job)}>
+                  Approve for private drafts
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => void send('reject', job)}>
+                  Reject opening
+                </Button>
+              </>
+            )}
+            {job.status === 'ACCEPTED' && job.asset && (
+              <Button variant="outline" onClick={() => void useClip(job.asset!)}>
+                Use saved opening · $0
+              </Button>
+            )}
+          </div>
+        ))}
       {error && <p role="alert">{error}</p>}
     </>
   );

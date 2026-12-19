@@ -101,6 +101,26 @@ export function SilentStudio(props: Props) {
   const [start, trim] = useState(0),
     [offset, seek] = useState(0);
   const [open, setOpen] = useState(false);
+
+  const [editing, setEditing] = useState(false);
+  const [person, setPerson] = useState('');
+  const refs = openings.data?.references;
+  const performance = refs?.find((r) => r.id === reference);
+  function closeEditor() {
+    setEditing(false);
+    setError('');
+    if (!live || parent) setOpen(false);
+  }
+  function switchCreator(id: string) {
+    setPerson(id);
+    select('');
+    setDuration(0);
+    trim(0);
+    seek(0);
+    setLength(undefined);
+    vary(1);
+    setError('');
+  }
   const [commercial, setCommercial] = useState(false);
   const query = '?commercial=' + commercial + (props.campaign ? '&campaign=' + props.campaign : '');
   const library = useQuery({
@@ -136,7 +156,20 @@ export function SilentStudio(props: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const receipt = useRef({ body: '', key: '' });
-  const { activities, creators } = searchActivities(clips, filter);
+  const { activities, creators } = searchActivities(
+    performance && !commercial
+      ? clips.filter((c) =>
+          openings.data?.history.some(
+            (j) =>
+              j.status === 'ACCEPTED' &&
+              j.asset === c.asset_id &&
+              j.reference === reference &&
+              j.creator === person,
+          ),
+        )
+      : clips,
+    filter,
+  );
   const clip = activities.find((x) => x.asset_id === selected) ?? activities[0];
   const demos = rows.filter(
     (x) => x.kind === 'demo' && (!commercial || clip?.hooks[x.asset_id]) && x.preview,
@@ -189,7 +222,6 @@ export function SilentStudio(props: Props) {
   const windowSeconds = clip ? (second ? opening : seconds - (cta ? readSeconds(cta) : 0)) : requested;
   const fits = (line: string) => readSeconds(line) <= windowSeconds;
   const hooks = Object.keys(clip?.hooks[manual ? '' : (second?.asset_id ?? '')] ?? {}).filter(fits);
-  const refs = openings.data?.references;
   const ideas = Array.from(
     new Set([...hooks, ...((refs?.find((r) => r.id === reference) ?? refs?.[0])?.hooks ?? []).filter(fits)]),
   );
@@ -303,53 +335,72 @@ export function SilentStudio(props: Props) {
   }
   return (
     <Panel title={open ? 'Silent UGC' : 'Choose a video format'}>
-      {!open &&
-        previous.data?.map((recipe, i) => (
-          <Button
-            key={i}
-            variant="outline"
-            onClick={() => {
-              setParent(props.run);
-              setFilter('');
-              setOpen(true);
-              setCommercial(recipe.commercial);
-              select(recipe.footage);
-              edit(recipe.hook);
-              move(recipe.caption_y);
-              formatHook(recipe.style ?? standard);
-              setDemo(recipe.demo || '');
-              setSupporting(recipe.supporting ?? '');
-              setLength(recipe.opening);
-              trim(recipe.clip_offset / 1000);
-              seek(recipe.demo_offset / 1000);
-              setDuration(recipe.seconds);
-              setMusic(recipe.music || '');
-              vary(1);
-              setError('');
-            }}
-          >
-            Edit scenes · v{recipe.revision} · {recipe.hook.slice(0, 34)}
-          </Button>
-        ))}
+      {!open && !!previous.data?.length && (
+        <details>
+          <summary>Edit previous draft</summary>
+          {previous.data?.map((recipe, i) => (
+            <Button
+              key={i}
+              variant="outline"
+              onClick={() => {
+                setParent(props.run);
+                setFilter('');
+                setOpen(true);
+                setReference('');
+                switchCreator('');
+                setFilter('');
+                setCommercial(false);
+                setDemo('');
+                setMusic('');
+                setEditing(true);
+                setCommercial(recipe.commercial);
+                select(recipe.footage);
+                edit(recipe.hook);
+                move(recipe.caption_y);
+                formatHook(recipe.style ?? standard);
+                setDemo(recipe.demo || '');
+                setSupporting(recipe.supporting ?? '');
+                setLength(recipe.opening);
+                trim(recipe.clip_offset / 1000);
+                seek(recipe.demo_offset / 1000);
+                setDuration(recipe.seconds);
+                setMusic(recipe.music || '');
+                vary(1);
+                setError('');
+              }}
+            >
+              Edit scenes · v{recipe.revision} · {recipe.hook.slice(0, 34)}
+            </Button>
+          ))}
+        </details>
+      )}
       {!open && !clips.length && !live && library.isSuccess && (
-        <button className="text-link" onClick={() => setOpen(true)}>
+        <button
+          className="text-link"
+          onClick={() => {
+            setOpen(true);
+            setEditing(true);
+            setReference('');
+          }}
+        >
           Add a product recording
         </button>
       )}
       {!open ? (
         <div className="ugc-formats">
           {formats.map(([id, title, detail, use, format]) => (
-            <article key={id}>
-              <video
-                aria-label={title + ' example'}
-                src={'/formats/' + id + '.mp4'}
-                muted
-                loop
-                controls
-                playsInline
-                onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
-                onMouseLeave={(e) => e.currentTarget.pause()}
-              />
+            <article
+              key={id}
+              className={id === 'silent' ? 'ugc-silent' : undefined}
+              onMouseEnter={(e) =>
+                void e.currentTarget
+                  .querySelector('video')
+                  ?.play()
+                  ?.catch(() => {})
+              }
+              onMouseLeave={(e) => e.currentTarget.querySelector('video')?.pause()}
+            >
+              <video aria-label={title + ' example'} src={'/formats/' + id + '.mp4'} muted loop playsInline />
               <div>
                 <strong>{title}</strong>
                 <p>{detail}</p>
@@ -375,6 +426,9 @@ export function SilentStudio(props: Props) {
                     if (format === 'SILENT_UGC') {
                       setFilter('');
                       setOpen(true);
+                      setEditing(!live);
+                      setReference('');
+                      setCommercial(false);
                       setSupporting('');
                       trim(0);
                       seek(0);
@@ -404,406 +458,541 @@ export function SilentStudio(props: Props) {
       ) : (
         <>
           <div className="workflow-actions">
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              Change format
-            </Button>
-            <label>
-              <input
-                type="checkbox"
-                checked={commercial}
-                onChange={(e) => {
-                  setCommercial(e.target.checked);
-                  vary(1);
-                  setMusic('');
-                  setLength(undefined);
-                  setDuration(0);
-                  trim(0);
-                  seek(0);
-                  select('');
-                  setDemo('');
-                }}
-              />{' '}
-              Commercial assets only
-            </label>
+            <button className="text-link" onClick={() => setOpen(false)}>
+              ← Formats
+            </button>
+            {live && <h3>Choose a reaction</h3>}
           </div>
-          <section className="ugc-fields">
-            <h3>1 · Choose your hook</h3>
-            <small>Ideas from your brand profile · Select one or write your own. Local edits are free.</small>
-            <div className="ugc-ideas">
-              {ideas.slice(0, 5).map((line) => (
-                <button key={line} aria-pressed={line === copy} onClick={() => edit(line)}>
-                  {line}
+          <div className="ugc-formats">
+            {live &&
+              refs?.map((r) => (
+                <button
+                  className="ugc-reference"
+                  key={r.id}
+                  onMouseEnter={(e) =>
+                    void e.currentTarget
+                      .querySelector('video')
+                      ?.play()
+                      ?.catch(() => {})
+                  }
+                  onMouseLeave={(e) => {
+                    const v = e.currentTarget.querySelector('video');
+                    if (v) {
+                      v.pause();
+                      v.currentTime = 0;
+                    }
+                  }}
+                  onClick={(e) => {
+                    const v = e.currentTarget.querySelector('video');
+                    if (v?.readyState) v.pause();
+                    const saved = openings.data?.history.find(
+                      (j) => j.reference === r.id && j.status === 'ACCEPTED',
+                    );
+                    setReference(r.id);
+                    switchCreator(saved?.creator ?? openings.data?.people[0]?.id ?? '');
+                    setCommercial(false);
+                    setDemo('');
+                    setMusic('');
+                    setFilter('');
+                    setEditing(true);
+                  }}
+                >
+                  <video
+                    muted
+                    playsInline
+                    loop
+                    preload="auto"
+                    src={'/api/backend' + base + '/media/' + r.id}
+                  />
+                  <strong>{r.activity}</strong>
+                  <small>{r.expression}</small>
                 </button>
               ))}
-            </div>
-            <label>
-              Opening hook
-              <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
-            </label>
-            {copy && (
-              <small role={fits(copy) ? undefined : 'alert'}>
-                {fits(copy) ? 'Fits' : 'Shorten this hook'} · needs {readSeconds(copy)}s · {windowSeconds}s
-                available
-              </small>
-            )}
-          </section>
-          <h3>2 · Choose a reaction</h3>
-          {!commercial && (
-            <Openings
-              base={base}
-              library={openings}
-              seconds={requested}
-              setSeconds={request}
-              useClip={useClip}
-              edit={edit}
-              hook={copy}
-              reference={reference}
-              select={setReference}
-            />
-          )}
-          <div className="ugc-fields ugc-search">
-            <label>
-              Find a creator or expression
-              <input
-                type="search"
-                value={filter}
-                placeholder="Name, expression or setting"
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setFilter(value);
-                  const matches = searchActivities(clips, value).activities;
-                  if (matches.length && !matches.includes(clip))
-                    choose(matches.find((x) => x.asset_id === selected) ?? matches[0]);
-                }}
-              />
-            </label>
           </div>
-          {clip ? (
-            <div className="ugc-edit">
-              <div>
-                <h3>3 · Preview and edit</h3>
-                {!timingError && (
-                  <SilentPreview
-                    key={JSON.stringify([
-                      clip.asset_id,
-                      second?.asset_id,
-                      start,
-                      offset,
-                      seconds,
-                      opening,
-                      music,
-                    ])}
-                    scenes={[
-                      {
-                        url: media(clip.asset_id),
-                        start: (clip.start ?? 0) / 1000 + start,
-                        length: second ? opening : seconds,
-                        text: copy,
-                        y: captionY,
-                      },
-                      ...(second
-                        ? [
-                            {
-                              url: media(second.asset_id),
-                              start: (second.start ?? 0) / 1000 + offset,
-                              length: seconds - opening,
-                              text: cta,
-                              y: second.moment.caption_y,
-                            },
-                          ]
-                        : []),
-                    ]}
-                    track={music ? media(music) : undefined}
-                    style={style}
-                    move={(x, y, scale) => {
-                      move(y);
-                      formatHook({ ...style, x, scale });
-                    }}
-                  />
-                )}
-                <div className="ugc-choices">
-                  <label>
-                    Text size
-                    <select
-                      value={style.size}
-                      onChange={(e) => formatHook({ ...style, size: +e.target.value })}
-                    >
-                      {[48, 54, 61].map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Background
-                    <select
-                      value={style.theme}
-                      onChange={(e) => formatHook({ ...style, theme: e.target.value })}
-                    >
-                      {['white', 'black', 'yellow'].map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Align
-                    <select
-                      value={style.align}
-                      onChange={(e) => formatHook({ ...style, align: e.target.value as HookStyle['align'] })}
-                    >
-                      {['left', 'center', 'right'].map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </div>
-              <div className="ugc-fields">
-                <div className="ugc-people">
-                  {creators.map((row) => (
-                    <button
-                      key={row.creator}
-                      aria-pressed={clip.creator === row.creator}
-                      onClick={() => choose(row.creator === clip.creator ? clip : row)}
-                    >
-                      {row.portrait && <img src={media(row.portrait)} alt="" />}
-                      {row.name}
-                      {row === clips[0] && <small>Recommended</small>}
-                    </button>
-                  ))}
-                </div>
-                <label>
-                  Activity · Expression · Environment
-                  <select
-                    value={clip.asset_id}
-                    onChange={(e) => choose(activities.find((x) => x.asset_id === e.target.value)!)}
-                  >
-                    {activities
-                      .filter((x) => x.creator === clip.creator)
-                      .map((x) => (
-                        <option key={x.asset_id} value={x.asset_id}>
-                          {[x.moment.activity, x.moment.expression, x.moment.environment]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label>
-                  Product demonstration
-                  <select
-                    value={second?.asset_id ?? ''}
-                    onChange={(e) => {
-                      seek(0);
-                      setDemo(e.target.value);
-                      vary(1);
-                      setDuration(0);
-                    }}
-                  >
-                    {clip.hooks[''] && <option value="">Standalone reaction</option>}
-                    {demos.map((d, index) => (
-                      <option key={d.asset_id} value={d.asset_id}>
-                        {d.moment.feature} · {d.moment.activity}
-                        {!clip.hooks[d.asset_id] ? ' · Manual' : index === 0 ? ' · Suggested' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {manual && (
-                  <p role="status">
-                    Manual pairing · Check that the recording answers your hook. One private version only.
-                  </p>
-                )}
-                {second && (
-                  <small>
-                    Recording attached · {second.moment.activity} · {seconds - opening}s. Choose Standalone
-                    reaction to remove it.
-                  </small>
-                )}
-                <RecordingForm upload={upload} pending={pending} commercial={commercial} />
-                {!manual && clip.adapt_enabled && (
-                  <>
-                    <small>
-                      Optional AI suggestions send brand and scene details as text. One model request may
-                      incur charges.
-                    </small>
-                    <Button
-                      variant="outline"
-                      disabled={batch?.result.status === 'pending' || seconds > maximum || seconds < 3}
-                      onClick={() => void adapt()}
-                    >
-                      {current?.status === 'pending' ? 'Writing hooks…' : 'Request AI suggestions'}
-                    </Button>
-                    {current?.status === 'fallback' && (
-                      <p role="status">
-                        AI suggestions unavailable ({current.reason}). Keep using local hooks or edit your
-                        own.
-                      </p>
-                    )}
-                    {adapted.map((line) => (
-                      <button className="text-link" key={line} onClick={() => edit(line)}>
-                        {line}
-                      </button>
-                    ))}
-                  </>
-                )}
-                <details>
-                  <summary>Trim scenes · {seconds}s total</summary>
-                  {clip.available >= 4000 && (
+          {live && clips.length > 0 && (
+            <button
+              className="text-link"
+              onClick={() => {
+                setReference('');
+                switchCreator('');
+                setFilter('');
+                setCommercial(false);
+                setDemo('');
+                setMusic('');
+                setEditing(true);
+              }}
+            >
+              Browse saved footage
+            </button>
+          )}
+          {editing && (
+            <dialog
+              className="ugc-dialog"
+              aria-label="Create Silent UGC"
+              ref={(node) => {
+                if (node && !node.open) {
+                  if (node.showModal) node.showModal();
+                  else node.open = true;
+                }
+              }}
+              onCancel={(e) => {
+                e.preventDefault();
+                if (!pending) closeEditor();
+              }}
+            >
+              <header>
+                <strong>Silent UGC · {performance?.activity ?? 'Saved footage'}</strong>
+                <button disabled={pending} onClick={closeEditor} aria-label="Close editor">
+                  ×
+                </button>
+              </header>
+              <div className="ugc-layout">
+                <div className="ugc-fields ugc-steps">
+                  <div className="workflow-actions">
                     <label>
-                      Skip start of reaction · {start}s
                       <input
-                        type="range"
-                        min="0"
-                        step=".1"
-                        max={Math.max(0, clip.available / 1000 - (second ? 2 : 3))}
-                        value={start}
+                        type="checkbox"
+                        checked={commercial}
                         onChange={(e) => {
-                          trim(+e.target.value);
+                          setCommercial(e.target.checked);
+                          vary(1);
+                          setMusic('');
                           setLength(undefined);
                           setDuration(0);
+                          trim(0);
+                          seek(0);
+                          select('');
+                          setDemo('');
                         }}
-                      />
+                      />{' '}
+                      Commercial assets only
                     </label>
-                  )}
-                  {second && (
-                    <>
-                      <label>
-                        Reaction duration · {opening}s
-                        <input
-                          type="range"
-                          min={2}
-                          max={Math.min(available, props.fixed ? props.fixed - 1 : 59)}
-                          value={opening}
-                          onChange={(e) => {
-                            setLength(+e.target.value);
-                            setDuration(0);
-                          }}
-                        />
-                      </label>
-                      <label>
-                        Skip start of recording · {offset}s
-                        <input
-                          type="range"
-                          step=".1"
-                          min={0}
-                          max={Math.max(0, second.available / 1000 - 1)}
-                          value={offset}
-                          onChange={(e) => {
-                            seek(+e.target.value);
-                            setDuration(0);
-                          }}
-                        />
-                      </label>
-                    </>
-                  )}
-                </details>
-                {clip.cta && <p>Saved CTA · {clip.cta}</p>}
-                {shortDemo && <p role="alert">Allow {readSeconds(cta)}s for the demo caption.</p>}
-                {!clip.cta && second && (
-                  <label>
-                    Optional payoff caption or CTA
-                    <input
-                      maxLength={95}
-                      value={supporting}
-                      onChange={(e) => setSupporting(e.target.value)}
-                    />
-                  </label>
-                )}
-                {timingError ? (
-                  <p role="alert">
-                    Choose a total duration between {second ? opening + 1 : 3}s and {maximum}s or adjust the
-                    scene trims.
-                  </p>
-                ) : (
-                  second && (
+                  </div>
+                  <section className="ugc-fields">
+                    <h3>1 · Choose your hook</h3>
                     <small>
-                      0–{opening}s reaction · {opening}–{seconds}s {second.moment.feature} (source {offset}–
-                      {(offset + seconds - opening).toFixed(1)}s)
+                      Ideas from your brand profile · Select one or write your own. Local edits are free.
                     </small>
-                  )
-                )}
-                <div className="ugc-choices">
-                  <label>
-                    Total video duration (s)
-                    <input
-                      type="number"
-                      min={second ? opening + 1 : 3}
-                      max={maximum}
-                      value={seconds}
-                      disabled={!!props.fixed}
-                      onChange={(e) => setDuration(Number(e.target.value))}
-                    />
-                  </label>
-                  <label>
-                    Background audio
-                    <select value={music} onChange={(e) => setMusic(e.target.value)}>
-                      <option value="">Silent</option>
-                      {rows
-                        .filter((x) => x.kind === 'music' && x.available >= seconds * 1000)
-                        .map((x) => (
-                          <option value={x.asset_id} key={x.asset_id}>
-                            {x.moment?.activity || 'Licensed music'}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label>
-                    Versions
-                    <select
-                      disabled={manual}
-                      value={manual ? 1 : Math.min(count, variations.length)}
-                      onChange={(e) => vary(Number(e.target.value))}
-                    >
-                      {variations.slice(0, commercial ? 1 : 5).map((h, i) => (
-                        <option key={h}>{i + 1}</option>
+                    <div className="ugc-ideas">
+                      {ideas.slice(0, 5).map((line) => (
+                        <button key={line} aria-pressed={line === copy} onClick={() => edit(line)}>
+                          {line}
+                        </button>
                       ))}
-                    </select>
-                  </label>
+                    </div>
+                    <label>
+                      Opening hook
+                      <textarea maxLength={95} value={copy} onChange={(e) => edit(e.target.value)} />
+                    </label>
+                    {copy && (
+                      <small role={fits(copy) ? undefined : 'alert'}>
+                        {fits(copy) ? 'Fits' : 'Shorten this hook'} · needs {readSeconds(copy)}s ·{' '}
+                        {windowSeconds}s available
+                      </small>
+                    )}
+                  </section>
+                  <h3>{performance && !commercial ? '2 · Choose a creator' : '2 · Choose a reaction'}</h3>
+                  {performance && !commercial && (
+                    <Openings
+                      base={base}
+                      library={openings}
+                      seconds={requested}
+                      setSeconds={request}
+                      useClip={useClip}
+                      edit={edit}
+                      hook={copy}
+                      reference={reference}
+                      person={person}
+                      pick={switchCreator}
+                    />
+                  )}
+                  {(!performance || commercial) && (
+                    <div className="ugc-fields ugc-search">
+                      <label>
+                        Find a creator or expression
+                        <input
+                          type="search"
+                          value={filter}
+                          placeholder="Name, expression or setting"
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setFilter(value);
+                            const matches = searchActivities(clips, value).activities;
+                            if (matches.length && !matches.includes(clip))
+                              choose(matches.find((x) => x.asset_id === selected) ?? matches[0]);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}{' '}
+                  {clip ? (
+                    <>
+                      <h3>3 · Edit video</h3>{' '}
+                      <div className="ugc-choices">
+                        <label>
+                          Text size
+                          <select
+                            value={style.size}
+                            onChange={(e) => formatHook({ ...style, size: +e.target.value })}
+                          >
+                            {[48, 54, 61].map((n) => (
+                              <option key={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Background
+                          <select
+                            value={style.theme}
+                            onChange={(e) => formatHook({ ...style, theme: e.target.value })}
+                          >
+                            {['white', 'black', 'yellow'].map((t) => (
+                              <option key={t}>{t}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Align
+                          <select
+                            value={style.align}
+                            onChange={(e) =>
+                              formatHook({ ...style, align: e.target.value as HookStyle['align'] })
+                            }
+                          >
+                            {['left', 'center', 'right'].map((t) => (
+                              <option key={t}>{t}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="ugc-fields">
+                        {(!performance || commercial) && (
+                          <>
+                            {' '}
+                            <div className="ugc-people">
+                              {creators.map((row) => (
+                                <button
+                                  key={row.creator}
+                                  aria-pressed={clip.creator === row.creator}
+                                  onClick={() => choose(row.creator === clip.creator ? clip : row)}
+                                >
+                                  {row.portrait && <img src={media(row.portrait)} alt="" />}
+                                  {row.name}
+                                  {row === clips[0] && <small>Recommended</small>}
+                                </button>
+                              ))}
+                            </div>
+                            <label>
+                              Activity · Expression · Environment
+                              <select
+                                value={clip.asset_id}
+                                onChange={(e) =>
+                                  choose(activities.find((x) => x.asset_id === e.target.value)!)
+                                }
+                              >
+                                {activities
+                                  .filter((x) => x.creator === clip.creator)
+                                  .map((x) => (
+                                    <option key={x.asset_id} value={x.asset_id}>
+                                      {[x.moment.activity, x.moment.expression, x.moment.environment]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                          </>
+                        )}{' '}
+                        <label>
+                          Product demonstration
+                          <select
+                            value={second?.asset_id ?? ''}
+                            onChange={(e) => {
+                              seek(0);
+                              setDemo(e.target.value);
+                              vary(1);
+                              setDuration(0);
+                            }}
+                          >
+                            {clip.hooks[''] && <option value="">Standalone reaction</option>}
+                            {demos.map((d, index) => (
+                              <option key={d.asset_id} value={d.asset_id}>
+                                {d.moment.feature} · {d.moment.activity}
+                                {!clip.hooks[d.asset_id] ? ' · Manual' : index === 0 ? ' · Suggested' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {manual && (
+                          <p role="status">
+                            Manual pairing · Check that the recording answers your hook. One private version
+                            only.
+                          </p>
+                        )}
+                        {second && (
+                          <small>
+                            Recording attached · {second.moment.activity} · {seconds - opening}s. Choose
+                            Standalone reaction to remove it.
+                          </small>
+                        )}
+                        <RecordingForm upload={upload} pending={pending} commercial={commercial} />
+                        {!manual && clip.adapt_enabled && (
+                          <>
+                            <small>
+                              Optional AI suggestions send brand and scene details as text. One model request
+                              may incur charges.
+                            </small>
+                            <Button
+                              variant="outline"
+                              disabled={
+                                batch?.result.status === 'pending' || seconds > maximum || seconds < 3
+                              }
+                              onClick={() => void adapt()}
+                            >
+                              {current?.status === 'pending' ? 'Writing hooks…' : 'Request AI suggestions'}
+                            </Button>
+                            {current?.status === 'fallback' && (
+                              <p role="status">
+                                AI suggestions unavailable ({current.reason}). Keep using local hooks or edit
+                                your own.
+                              </p>
+                            )}
+                            {adapted.map((line) => (
+                              <button className="text-link" key={line} onClick={() => edit(line)}>
+                                {line}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        <details>
+                          <summary>Trim scenes · {seconds}s total</summary>
+                          {clip.available >= 4000 && (
+                            <label>
+                              Skip start of reaction · {start}s
+                              <input
+                                type="range"
+                                min="0"
+                                step=".1"
+                                max={Math.max(0, clip.available / 1000 - (second ? 2 : 3))}
+                                value={start}
+                                onChange={(e) => {
+                                  trim(+e.target.value);
+                                  setLength(undefined);
+                                  setDuration(0);
+                                }}
+                              />
+                            </label>
+                          )}
+                          {second && (
+                            <>
+                              <label>
+                                Reaction duration · {opening}s
+                                <input
+                                  type="range"
+                                  min={2}
+                                  max={Math.min(available, props.fixed ? props.fixed - 1 : 59)}
+                                  value={opening}
+                                  onChange={(e) => {
+                                    setLength(+e.target.value);
+                                    setDuration(0);
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                Skip start of recording · {offset}s
+                                <input
+                                  type="range"
+                                  step=".1"
+                                  min={0}
+                                  max={Math.max(0, second.available / 1000 - 1)}
+                                  value={offset}
+                                  onChange={(e) => {
+                                    seek(+e.target.value);
+                                    setDuration(0);
+                                  }}
+                                />
+                              </label>
+                            </>
+                          )}
+                        </details>
+                        {clip.cta && <p>Saved CTA · {clip.cta}</p>}
+                        {shortDemo && <p role="alert">Allow {readSeconds(cta)}s for the demo caption.</p>}
+                        {!clip.cta && second && (
+                          <label>
+                            Optional payoff caption or CTA
+                            <input
+                              maxLength={95}
+                              value={supporting}
+                              onChange={(e) => setSupporting(e.target.value)}
+                            />
+                          </label>
+                        )}
+                        {timingError ? (
+                          <p role="alert">
+                            Choose a total duration between {second ? opening + 1 : 3}s and {maximum}s or
+                            adjust the scene trims.
+                          </p>
+                        ) : (
+                          second && (
+                            <small>
+                              0–{opening}s reaction · {opening}–{seconds}s {second.moment.feature} (source{' '}
+                              {offset}–{(offset + seconds - opening).toFixed(1)}s)
+                            </small>
+                          )
+                        )}
+                        <div className="ugc-choices">
+                          <label>
+                            Total video duration (s)
+                            <input
+                              type="number"
+                              min={second ? opening + 1 : 3}
+                              max={maximum}
+                              value={seconds}
+                              disabled={!!props.fixed}
+                              onChange={(e) => setDuration(Number(e.target.value))}
+                            />
+                          </label>
+                          <label>
+                            Background audio
+                            <select value={music} onChange={(e) => setMusic(e.target.value)}>
+                              <option value="">Silent</option>
+                              {rows
+                                .filter((x) => x.kind === 'music' && x.available >= seconds * 1000)
+                                .map((x) => (
+                                  <option value={x.asset_id} key={x.asset_id}>
+                                    {x.moment?.activity || 'Licensed music'}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label>
+                            Versions
+                            <select
+                              disabled={manual}
+                              value={manual ? 1 : Math.min(count, variations.length)}
+                              onChange={(e) => vary(Number(e.target.value))}
+                            >
+                              {variations.slice(0, commercial ? 1 : 5).map((h, i) => (
+                                <option key={h}>{i + 1}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <small>Each version uses a different hook. Saved footage costs $0 to reuse.</small>
+                        {!manual && count > 1 && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={rotate}
+                              onChange={(e) => setRotate(e.target.checked)}
+                            />{' '}
+                            Rotate matching creators
+                          </label>
+                        )}
+                        {changed && (
+                          <p role="alert">
+                            A saved scene is unavailable. Select a replacement or start a new draft.
+                          </p>
+                        )}
+                        {seconds > maximum && <p>Choose longer footage for this duration.</p>}
+                        <h3>4 · Export</h3>
+                        <p>
+                          {clip.name} · {second ? opening : seconds}s reaction{' '}
+                          {second ? ' + ' + (seconds - opening) + 's demo' : ''} · {seconds}s total
+                        </p>
+                        <small>Render privately, then use Download MP4 on the finished draft.</small>
+                        <Button
+                          disabled={
+                            !!shortDemo ||
+                            timingError ||
+                            changed ||
+                            pending ||
+                            props.busy ||
+                            seconds > maximum ||
+                            seconds < 3 ||
+                            !copy.trim() ||
+                            !fits(copy)
+                          }
+                          onClick={render}
+                        >
+                          {pending
+                            ? 'Saving…'
+                            : commercial
+                              ? 'Approve commercial render'
+                              : 'Create private draft'}
+                        </Button>
+                      </div>
+                    </>
+                  ) : performance && !commercial ? (
+                    <p>Choose a creator and check the cost to make this reaction.</p>
+                  ) : (
+                    <p>No matching approved clips for this use.</p>
+                  )}
+                  {!clip && <RecordingForm upload={upload} pending={pending} commercial={commercial} />}
+                  {error && <p role="alert">{error}</p>}
                 </div>
-                <small>Each version uses a different hook. Saved footage costs $0 to reuse.</small>
-                {!manual && count > 1 && (
-                  <label>
-                    <input type="checkbox" checked={rotate} onChange={(e) => setRotate(e.target.checked)} />{' '}
-                    Rotate matching creators
-                  </label>
-                )}
-                {changed && (
-                  <p role="alert">A saved scene is unavailable. Select a replacement or start a new draft.</p>
-                )}
-                {seconds > maximum && <p>Choose longer footage for this duration.</p>}
-                <h3>4 · Export</h3>
-                <p>
-                  {clip.name} · {second ? opening : seconds}s reaction{' '}
-                  {second ? ' + ' + (seconds - opening) + 's demo' : ''} · {seconds}s total
-                </p>
-                <small>Render privately, then use Download MP4 on the finished draft.</small>
-                <Button
-                  disabled={
-                    !!shortDemo ||
-                    timingError ||
-                    changed ||
-                    pending ||
-                    props.busy ||
-                    seconds > maximum ||
-                    seconds < 3 ||
-                    !copy.trim() ||
-                    !fits(copy)
-                  }
-                  onClick={render}
-                >
-                  {pending ? 'Saving…' : commercial ? 'Approve commercial render' : 'Create private draft'}
-                </Button>
+                <aside className="ugc-screen">
+                  {clip ? (
+                    <>
+                      <strong>Preview · {clip.name}</strong>{' '}
+                      {!timingError && (
+                        <SilentPreview
+                          key={JSON.stringify([
+                            clip.asset_id,
+                            second?.asset_id,
+                            start,
+                            offset,
+                            seconds,
+                            opening,
+                            music,
+                          ])}
+                          scenes={[
+                            {
+                              url: media(clip.asset_id),
+                              start: (clip.start ?? 0) / 1000 + start,
+                              length: second ? opening : seconds,
+                              text: copy,
+                              y: captionY,
+                            },
+                            ...(second
+                              ? [
+                                  {
+                                    url: media(second.asset_id),
+                                    start: (second.start ?? 0) / 1000 + offset,
+                                    length: seconds - opening,
+                                    text: cta,
+                                    y: second.moment.caption_y,
+                                  },
+                                ]
+                              : []),
+                          ]}
+                          track={music ? media(music) : undefined}
+                          style={style}
+                          move={(x, y, scale) => {
+                            move(y);
+                            formatHook({ ...style, x, scale });
+                          }}
+                        />
+                      )}
+                      {timingError && <p>Adjust scene timing to preview.</p>}
+                    </>
+                  ) : (
+                    performance && (
+                      <>
+                        <strong>Reference performance</strong>
+                        <video
+                          controls
+                          playsInline
+                          muted
+                          src={'/api/backend' + base + '/media/' + reference}
+                        />
+                      </>
+                    )
+                  )}
+                </aside>
               </div>
-            </div>
-          ) : (
-            <p>
-              {live && !filter
-                ? 'Choose a performance above or add your recording below.'
-                : 'No matching approved clips for this use.'}
-            </p>
+            </dialog>
           )}
-          {!clip && <RecordingForm upload={upload} pending={pending} commercial={commercial} />}
-          {error && <p role="alert">{error}</p>}
         </>
       )}
       {library.isError && <p>Creator previews unavailable. Other formats remain available.</p>}
