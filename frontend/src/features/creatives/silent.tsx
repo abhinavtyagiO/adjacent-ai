@@ -2,7 +2,7 @@
 
 import { SilentPreview, standard, readSeconds, type HookStyle } from './silent-preview';
 import { Openings, useOpenings } from './openings';
-import { useState, useRef, type FormEvent } from 'react';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { gatewayFetch } from '@/api/client';
 import { searchActivities } from './activity-search';
@@ -87,6 +87,34 @@ type Props = {
   done: (id: string) => void;
 };
 
+const pageSize = 8;
+
+// Ingestion trims the preview to the annotated interval. Its first frame is the
+// performance start even when the original recording has a long lead-in.
+function ReferenceVideo({ src }: { src: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const node = video.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      node.src = src;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          if (!node.hasAttribute('src')) node.src = src;
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [src]);
+  return <video ref={video} muted playsInline loop preload="metadata" data-src={src} />;
+}
+
 export function SilentStudio(props: Props) {
   const base = '/v1/brands/' + props.brand + '/ugc';
   const openings = useOpenings(base);
@@ -105,6 +133,9 @@ export function SilentStudio(props: Props) {
   const [editing, setEditing] = useState(false);
   const [person, setPerson] = useState('');
   const refs = openings.data?.references;
+  const [page, setPage] = useState(0);
+  const pages = Math.ceil((refs?.length ?? 0) / pageSize);
+  const currentPage = Math.min(page, Math.max(0, pages - 1));
   const performance = refs?.find((r) => r.id === reference);
   function closeEditor() {
     setEditing(false);
@@ -465,16 +496,16 @@ export function SilentStudio(props: Props) {
           </div>
           <div className="ugc-formats">
             {live &&
-              refs?.map((r) => (
+              refs?.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((r) => (
                 <button
                   className="ugc-reference"
                   key={r.id}
-                  onMouseEnter={(e) =>
-                    void e.currentTarget
-                      .querySelector('video')
-                      ?.play()
-                      ?.catch(() => {})
-                  }
+                  onMouseEnter={(e) => {
+                    const video = e.currentTarget.querySelector('video');
+                    if (!video) return;
+                    if (!video.hasAttribute('src')) video.src = video.dataset.src!;
+                    void video.play()?.catch(() => {});
+                  }}
                   onMouseLeave={(e) => {
                     const v = e.currentTarget.querySelector('video');
                     if (v) {
@@ -497,18 +528,29 @@ export function SilentStudio(props: Props) {
                     setEditing(true);
                   }}
                 >
-                  <video
-                    muted
-                    playsInline
-                    loop
-                    preload="auto"
-                    src={'/api/backend' + base + '/media/' + r.id}
-                  />
+                  <ReferenceVideo src={'/api/backend' + base + '/media/' + r.id} />
                   <strong>{r.activity}</strong>
                   <small>{r.expression}</small>
                 </button>
               ))}
           </div>
+          {live && pages > 1 && (
+            <nav className="workflow-actions" aria-label="Reaction pages">
+              <Button variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>
+                Previous
+              </Button>
+              <span aria-live="polite">
+                Page {currentPage + 1} of {pages}
+              </span>
+              <Button
+                variant="outline"
+                disabled={currentPage + 1 >= pages}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
           {live && clips.length > 0 && (
             <button
               className="text-link"

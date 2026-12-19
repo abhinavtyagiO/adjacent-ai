@@ -147,6 +147,10 @@ export function Openings({
                   onChange={(e) => setSeconds(Number(e.target.value))}
                 />
               </label>
+              <small>
+                Standalone exports need at least 3 seconds. A 2-second reaction needs a product demo to reach
+                3 seconds.
+              </small>
               {tooLong && <p role="alert">Shorten the hook above before generating this reaction.</p>}
               <small>Generation creates reusable footage. Text and demo edits are free.</small>
               <Button disabled={busy || seconds < 2 || seconds > 45} onClick={() => void send('estimate')}>
@@ -165,6 +169,12 @@ export function Openings({
                       {estimate.input_cents ? money(estimate.input_cents) : 'the fee'} for the reference. Only
                       the portrait and performance are shared.
                     </p>
+                    {seconds === 2 && (
+                      <p role="alert">
+                        To export this 2-second opening, add at least 1 second of demo footage or choose a
+                        longer reaction before purchasing.
+                      </p>
+                    )}
                     <Button
                       disabled={busy || tooLong}
                       onClick={() => {

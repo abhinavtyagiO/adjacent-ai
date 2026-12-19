@@ -126,3 +126,33 @@ it('preserves the selected hook across a manual demo and exports the edited time
   );
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+it('loads nearby previews by page and flags a demo-only opening before purchase', async () => {
+  const observe = vi.fn();
+  vi.stubGlobal('IntersectionObserver', class {
+    observe = observe;
+    disconnect = vi.fn();
+  });
+  const references = Array.from({length: 9}, (_, i) => ({
+    id: String(i), activity: 'Reaction ' + i, expression: 'surprise',
+  }));
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (!url.endsWith('/openings')) return Response.json([]);
+    if (options.method === 'POST') return Response.json({quote: 'review', cents: 18, seconds: 6});
+    return Response.json({people: [{id: 'Kai', name: 'Kai', portrait: 'portrait'}], references, history: [], seconds: 3});
+  });
+  setup(<SilentStudio brand="opal" revision={5} busy={false} existing={vi.fn()} done={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText('Use Silent UGC')).toBeEnabled());
+  fireEvent.click(screen.getByText('Use Silent UGC'));
+  expect(observe).toHaveBeenCalledTimes(8);
+  expect(observe.mock.calls[0][0]).not.toHaveAttribute('src');
+  expect(screen.queryByText('Reaction 8')).toBeNull();
+  fireEvent.click(screen.getByText('Next'));
+  expect(screen.queryByText('Reaction 0')).toBeNull();
+  fireEvent.click(screen.getByText('Reaction 8'));
+  fireEvent.change(screen.getByLabelText('New reaction duration (seconds)'), {target: {value: '2'}});
+  expect(screen.getByText(/Standalone exports need/)).toBeVisible();
+  fireEvent.click(screen.getByText('Check reuse and cost'));
+  expect(await screen.findByText(/To export this 2-second opening/)).toBeVisible();
+  expect(screen.getByText(/Confirm \$0.18/)).toBeVisible();
+});

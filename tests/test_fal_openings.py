@@ -265,3 +265,50 @@ def test_private_editor(client, setup, factory):
     ]:
         assert client.post(base, json=dict(draft, key="invalid-pair", **invalid)).status_code == 422
     assert not client.get(base + "/openings").json()["history"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Requires FFmpeg")
+def test_reference_preview_starts_at_selected_moment(tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+
+    from app.ugc.evidence import stage_preview
+    from app.video.process import MediaProcessor
+
+    # A white performance between black lead-in and tail footage.
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:s=90x160:r=10:d=4,drawbox=color=white:t=fill:enable='gte(t,1)*lt(t,3)'",
+            str(source),
+        ],
+        check=True,
+    )
+    intake = SimpleNamespace(
+        processor=MediaProcessor(30), storage=SimpleNamespace(stage=lambda key, path: path)
+    )
+    preview = stage_preview(intake, source, tmp_path, SimpleNamespace(start_ms=1000), 3000, "ref")
+    frames = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(preview),
+            "-vf",
+            "scale=1:1",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]
+    )
+    assert len(frames) == 20
+    assert min(frames) > 240
