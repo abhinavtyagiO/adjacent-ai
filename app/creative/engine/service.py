@@ -294,7 +294,18 @@ class RunService:
 
         if request.preferred_format:
             inputs["preferred_format"] = request.preferred_format
-        inputs["hook_patterns"] = retrieve(self.session, [inputs["target"], brand.name])[:5]
+        from app.ugc.patterns import APPROVED
+
+        existing = retrieve(self.session, [inputs["target"], brand.name])
+        # General ideation has no verified demo yet. Send directions, never research text.
+        directions = [
+            dict(id=p.key, category=p.angle, structure=p.direction)
+            for p in APPROVED
+            if not p.demo
+            and not p.expressions
+            and (not request.preferred_format or request.preferred_format in p.formats)
+        ]
+        inputs["hook_patterns"] = (existing[:3] + directions + existing[3:])[:5]
         run = CreativeRun(
             brand_id=brand.id,
             campaign_id=campaign_id,

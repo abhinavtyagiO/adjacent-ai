@@ -11,6 +11,7 @@ from app.media_library.intake import digest_json
 from app.media_library.schemas import Record
 
 from .models import Hook, Observation
+from .ranking import rank as rank_candidates
 
 PATTERNS = {
     "discovery": "Reveal the overlooked choice at the moment it matters.",
@@ -289,7 +290,9 @@ def acceptable(text, window_ms, existing):
             r"changed my life|never again|doubled|saved me|users say|rated|"
             r"this app|the app|testimonials?|results?|boosts?|triples?|percent|"
             r"life.changing|revolutionize|effortless|customers? say|saves? you)\b|"
-            r"[0-9%$€£{}]|https?://"
+            r"\b(guaranteed|diagnos\w*|profits?|risk.free|miracle|heals?|treats?|"
+            r"eliminates?|clinically|customers? say|doctors? recommend)\b|"
+            r"[0-9%$€£{}\[\]<>]|https?://"
         ),
         text,
         re.I,
@@ -304,7 +307,7 @@ def acceptable(text, window_ms, existing):
     return True
 
 
-def suggestions(db, context, match, moment, demo, history, pool):
+def suggestions(db, context, match, moment, demo, history, pool, prior):
     cues = match["cues"]
     patterns = retrieve(
         db,
@@ -365,4 +368,5 @@ def suggestions(db, context, match, moment, demo, history, pool):
                 hooks[line] = dict(
                     pattern="seed.curiosity", category="curiosity", method="deterministic"
                 )
-    return hooks, patterns[:12]
+    hooks, editorial = rank_candidates(hooks, context, match, moment, demo, history, prior)
+    return hooks, (editorial + patterns)[:12]

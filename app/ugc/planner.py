@@ -23,6 +23,7 @@ from app.video.layered import HookStyle, enqueue_v2
 from .hooks import observed_categories, structures, suggestions, terms
 from .library import catalogue
 from .matching import assess, context_for, domains, opening_ms
+from .ranking import priors
 
 
 class Draft(Record):
@@ -87,6 +88,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=No
     )
     pool = structures(db)
     context = context_for(profile, brief, brand)
+    prior = priors(db, context, brand_id, workspace)
     history = observed_categories(db, brand_id, workspace, context)
     for i in items:
         if i["kind"] != "footage":
@@ -103,7 +105,7 @@ def options(db, config, brand_id, campaign_id=None, commercial=False, seconds=No
                 continue
             key = d["asset_id"] if d else ""
             hooks, patterns = suggestions(
-                db, context, match, i["moment"], d["moment"] if d else {}, history, pool
+                db, context, match, i["moment"], d["moment"] if d else {}, history, pool, prior
             )
             i["hooks"][key] = hooks
             i["matches"][key] = dict(match, patterns=patterns)

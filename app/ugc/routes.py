@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.api.routes import DB, authorize
 from app.config import get_settings
+from app.creative.models import Campaign
 from app.creative.service import require
 from app.errors import DomainError
 from app.media_library.schemas import Permissions, Record
@@ -19,13 +20,14 @@ from app.video.routes import object_response, private_media
 from . import live
 from .adapt import Adapt, enabled, queue, status
 from .evidence import analysis
-from .hooks import structures, suggestions
+from .hooks import observed_categories, structures, suggestions
 from .library import Asset, Moment, ingest, valid_grant
 from .library import authorize as authorize_inputs
 from .matching import assess, context_for
 from .models import Creator, Generation
 from .planner import Draft, check, create, options
 from .providers import Request as GenerationRequest
+from .ranking import priors
 
 router = APIRouter(
     prefix="/v1/brands/{brand_id}/ugc", dependencies=[Depends(private_media), Depends(authorize)]
@@ -216,7 +218,7 @@ def draft_sources(brand_id: UUID, run_id: UUID, session: DB):
 
 
 @router.get("/openings")
-def openings(brand_id: UUID, session: DB):
+def openings(brand_id: UUID, session: DB, campaign: UUID | None = None):
     require(session, Brand, brand_id)
     c = get_settings()
     people = []
@@ -246,7 +248,12 @@ def openings(brand_id: UUID, session: DB):
                     )
         profile = session.get(Profile, brand_id)
         if profile and refs:
-            ctx = context_for(profile, {}, session.get(Brand, brand_id))
+            record = require(session, Campaign, campaign) if campaign else None
+            check(not record or record.brand_id == brand_id, "Campaign unavailable")
+            ctx = context_for(profile, record.brief if record else {}, session.get(Brand, brand_id))
+            workspace = str(c.creative_workspace_id)
+            prior = priors(session, ctx, brand_id, workspace)
+            feedback = observed_categories(session, brand_id, workspace, ctx)
             pool = structures(session)
             for ref in refs:
                 match = assess(
@@ -258,11 +265,15 @@ def openings(brand_id: UUID, session: DB):
                 )
                 ref["rank"] = match["total"] if match else -100
                 if match:
-                    ref["hooks"] = list(
-                        suggestions(session, ctx, match, ref["moment"], {}, None, pool)[0]
+                    choices, _ = suggestions(
+                        session, ctx, match, ref["moment"], {}, feedback, pool, prior
                     )
-                del ref["moment"]
+                    ref["hooks"] = list(choices)
+                    ref["angles"] = {line: v["category"] for line, v in choices.items()}
+
             refs.sort(key=lambda r: r["rank"], reverse=True)
+    for ref in refs:
+        ref.pop("moment")
     if c.creative_workspace_id:
         for job in session.scalars(
             live.jobs(session, c)
