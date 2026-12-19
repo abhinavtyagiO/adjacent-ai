@@ -3057,6 +3057,19 @@
             ],
             "title": "Campaign"
           },
+          "caption_y": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Y"
+          },
           "clip_offset": {
             "default": 0,
             "minimum": 0.0,
@@ -3114,6 +3127,11 @@
             "title": "Key",
             "type": "string"
           },
+          "manual_demo": {
+            "default": false,
+            "title": "Manual Demo",
+            "type": "boolean"
+          },
           "music": {
             "anyOf": [
               {
@@ -3166,6 +3184,16 @@
             "minimum": 3.0,
             "title": "Seconds",
             "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "supporting": {
             "anyOf": [
@@ -3591,6 +3619,69 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HookStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "align": {
+            "default": "center",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "title": "Align",
+            "type": "string"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.45,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "size": {
+            "default": 61,
+            "enum": [
+              48,
+              54,
+              61
+            ],
+            "title": "Size",
+            "type": "integer"
+          },
+          "theme": {
+            "default": "white",
+            "enum": [
+              "white",
+              "black",
+              "yellow"
+            ],
+            "title": "Theme",
+            "type": "string"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          }
+        },
+        "title": "HookStyle",
         "type": "object"
       },
       "ImportStock": {

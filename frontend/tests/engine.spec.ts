@@ -34,6 +34,12 @@ async function onboard(page: Page, auto: boolean) {
   await expect(page.getByText('Confirmed profile', {exact: true})).toBeVisible();
 }
 
+async function revealPreviousRun(page: Page) {
+  await expect(page.getByLabel('Rendered video')).toBeAttached({timeout: 60_000});
+  const summary = page.getByText('Previous runs and generation options', {exact: true});
+  if (!(await summary.locator('..').evaluate(el => el.hasAttribute('open')))) await summary.click();
+}
+
 async function checkPlayback(page: Page) {
   const video = page.getByLabel('Rendered video');
   await expect(video).toBeVisible({timeout: 60_000});
@@ -61,6 +67,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await expect(page.getByRole('heading', {name: 'Create', exact: true, level: 1})).toBeVisible();
   await page.setViewportSize({width: 390, height: 844});
   await page.reload();
+  await revealPreviousRun(page);
   const first = await checkPlayback(page);
   await expect.poll(() => page.getByLabel('Rendered video').evaluate(
     (video: HTMLVideoElement) => video.duration,
@@ -81,6 +88,7 @@ test('confirmation leads to an automatic recommendation and the saved brand can 
   await page.getByRole('link', {name: 'My videos', exact: true}).last().click();
   await expect(page.getByRole('link', {name: /Make room for a study session/})).toHaveCount(0);
   await page.getByRole('link', {name: 'Create'}).click();
+  await revealPreviousRun(page);
   await page.getByRole('button', {name: 'Generate another video', exact: true}).click();
   await expect.poll(async () => {
     const video = page.getByLabel('Rendered video');
